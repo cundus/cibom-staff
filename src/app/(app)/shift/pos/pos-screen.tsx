@@ -1,0 +1,1189 @@
+"use client";
+
+import {
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Banknote,
+  CheckCircle2,
+  ChevronLeft,
+  CircleAlert,
+  Minus,
+  PackageOpen,
+  Plus,
+  QrCode,
+  ReceiptText,
+  Search,
+  ShoppingBag,
+  Sparkles,
+  Store,
+  Trash2,
+  Wallet,
+  X,
+} from "lucide-react";
+import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Input } from "@/components/ui/field";
+import { MoneyInput } from "@/components/ui/money-input";
+import { Modal } from "@/components/ui/modal";
+import { apiRequest } from "@/lib/client-api";
+import type { OpenShiftData } from "@/lib/queries";
+import {
+  categoryMeta,
+  cn,
+  formatRupiah,
+  formatTime,
+} from "@/lib/format";
+
+type StockItem = OpenShiftData["stock"][number];
+type ShiftTransaction = OpenShiftData["recentTransactions"][number];
+
+type SuccessPayment = {
+  invoiceNumber: string;
+  total: number;
+  paymentMethod: "CASH" | "QRIS";
+  cashReceived: number;
+  changeAmount: number;
+};
+
+type SaleResponse = {
+  transaction: {
+    id: string;
+    invoiceNumber: string;
+    total: number;
+    paymentMethod: "CASH" | "QRIS";
+    cashReceived: number;
+    changeAmount: number;
+    createdAt: string;
+  };
+  items: {
+    shiftStockId: string;
+    productName: string;
+    quantity: number;
+    unitPrice: number;
+    subtotal: number;
+  }[];
+};
+
+export function PosScreen({
+  initialShift,
+  staffName,
+}: {
+  initialShift: OpenShiftData;
+  staffName: string;
+}) {
+  const router = useRouter();
+  const searchRef = useRef<HTMLInputElement>(null);
+  const [stock, setStock] = useState(initialShift.stock);
+  const [cart, setCart] = useState<Record<string, number>>({});
+  const [totals, setTotals] = useState(initialShift.totals);
+  const [recentTransactions, setRecentTransactions] = useState(
+    initialShift.recentTransactions,
+  );
+  const [search, setSearch] = useState("");
+  const [category, setCategory] = useState("Semua");
+
+  const [cartOpen, setCartOpen] = useState(false);
+  const [paymentOpen, setPaymentOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [closeConfirmOpen, setCloseConfirmOpen] = useState(false);
+  const [successPayment, setSuccessPayment] = useState<SuccessPayment | null>(
+    null,
+  );
+
+  const [paymentMethod, setPaymentMethod] = useState<"CASH" | "QRIS">("CASH");
+  const [cashReceived, setCashReceived] = useState(0);
+  const [paying, setPaying] = useState(false);
+  const [paymentError, setPaymentError] = useState<string | null>(null);
+
+  const categories = useMemo(
+    () => ["Semua", ...Array.from(new Set(stock.map((item) => item.category)))],
+    [stock],
+  );
+
+  const filteredStock = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return stock.filter((item) => {
+      const matchCategory = category === "Semua" || item.category === category;
+      const matchQuery =
+        !query || item.productName.toLowerCase().includes(query);
+      return matchCategory && matchQuery;
+    });
+  }, [stock, search, category]);
+
+  const cartLines = useMemo(
+    () =>
+      stock
+        .filter((item) => (cart[item.id] ?? 0) > 0)
+        .map((item) => ({ ...item, quantity: cart[item.id] })),
+    [stock, cart],
+  );
+  const itemCount = cartLines.reduce((sum, item) => sum + item.quantity, 0);
+  const total = cartLines.reduce(
+    (sum, item) => sum + item.quantity * item.unitPrice,
+    0,
+  );
+  const expectedCash = initialShift.openingCash + totals.totalCashSales;
+
+  function addToCart(item: StockItem) {
+    if (item.remaining <= 0) {
+      toast.error(`Stok ${item.productName} sudah habis.`);
+      return;
+    }
+    const current = cart[item.id] ?? 0;
+    if (current >= item.remaining) {
+      toast.error(`Sisa stok ${item.productName} hanya ${item.remaining}.`);
+      return;
+    }
+    setCart((previous) => ({ ...previous, [item.id]: current + 1 }));
+  }
+
+  function changeQuantity(item: StockItem, delta: number) {
+    setCart((previous) => {
+      const current = previous[item.id] ?? 0;
+      const next = Math.max(0, Math.min(item.remaining, current + delta));
+      const updated = { ...previous };
+      if (next <= 0) delete updated[item.id];
+      else updated[item.id] = next;
+      return updated;
+    });
+  }
+
+  function clearCart() {
+    setCart({});
+    toast.success("Pesanan dikosongkan.");
+  }
+
+  function openPayment() {
+    if (itemCount === 0 || paying) return;
+    setPaymentMethod("CASH");
+    setCashReceived(total);
+    setPaymentError(null);
+    setPaymentOpen(true);
+    setCartOpen(false);
+  }
+
+  async function handlePayment() {
+    if (paying || itemCount === 0) return;
+    if (paymentMethod === "CASH" && cashReceived < total) {
+      setPaymentError("Uang tunai yang diterima belum cukup.");
+      return;
+    }
+
+    setPaying(true);
+    setPaymentError(null);
+
+    const result = await apiRequest<SaleResponse>(
+      `/api/shifts/${initialShift.id}/transactions`,
+      {
+        method: "POST",
+        json: {
+          items: cartLines.map((item) => ({
+            shiftStockId: item.id,
+            quantity: item.quantity,
+          })),
+          paymentMethod,
+          cashReceived:
+            paymentMethod === "CASH" ? cashReceived : total,
+        },
+      },
+    );
+
+    if (!result.ok) {
+      setPaymentError(result.error);
+      setPaying(false);
+      return;
+    }
+
+    const sale = result.data;
+    const transaction: ShiftTransaction = {
+      id: sale.transaction.id,
+      invoiceNumber: sale.transaction.invoiceNumber,
+      paymentMethod: sale.transaction.paymentMethod,
+      total: sale.transaction.total,
+      cashReceived: sale.transaction.cashReceived,
+      changeAmount: sale.transaction.changeAmount,
+      note: null,
+      createdAt: sale.transaction.createdAt,
+      items: sale.items.map((item) => ({
+        productName: item.productName,
+        quantity: item.quantity,
+        unitPrice: item.unitPrice,
+        subtotal: item.subtotal,
+      })),
+    };
+
+    setStock((previous) =>
+      previous.map((item) => {
+        const sold =
+          sale.items.find((saleItem) => saleItem.shiftStockId === item.id)
+            ?.quantity ?? 0;
+        if (!sold) return item;
+        return {
+          ...item,
+          soldQty: item.soldQty + sold,
+          remaining: Math.max(0, item.remaining - sold),
+        };
+      }),
+    );
+
+    setTotals((previous) => ({
+      ...previous,
+      totalSales: previous.totalSales + sale.transaction.total,
+      totalCashSales:
+        previous.totalCashSales +
+        (sale.transaction.paymentMethod === "CASH"
+          ? sale.transaction.total
+          : 0),
+      totalQrisSales:
+        previous.totalQrisSales +
+        (sale.transaction.paymentMethod === "QRIS"
+          ? sale.transaction.total
+          : 0),
+      totalTransactions: previous.totalTransactions + 1,
+      totalItemsSold:
+        previous.totalItemsSold +
+        sale.items.reduce((sum, item) => sum + item.quantity, 0),
+    }));
+    setRecentTransactions((previous) => [transaction, ...previous].slice(0, 8));
+    setCart({});
+    setPaymentOpen(false);
+    setPaying(false);
+    setSuccessPayment({
+      invoiceNumber: sale.transaction.invoiceNumber,
+      total: sale.transaction.total,
+      paymentMethod: sale.transaction.paymentMethod,
+      cashReceived: sale.transaction.cashReceived,
+      changeAmount: sale.transaction.changeAmount,
+    });
+  }
+
+  function finishSuccess() {
+    setSuccessPayment(null);
+    window.setTimeout(() => searchRef.current?.focus(), 120);
+  }
+
+  function requestCloseShift() {
+    setCloseConfirmOpen(true);
+  }
+
+  const cashSuggestions = useMemo(() => {
+    if (total <= 0) return [];
+    const rounded = [
+      total,
+      Math.ceil(total / 5_000) * 5_000,
+      Math.ceil(total / 10_000) * 10_000,
+      Math.ceil(total / 20_000) * 20_000,
+      Math.ceil(total / 50_000) * 50_000,
+      Math.ceil(total / 100_000) * 100_000,
+    ];
+    return [...new Set(rounded)].slice(0, 6);
+  }, [total]);
+
+  return (
+    <div className="min-h-dvh bg-canvas">
+      <header className="sticky top-0 z-30 border-b border-line/80 bg-canvas/95 backdrop-blur-xl">
+        <div className="mx-auto max-w-[1320px] px-3 sm:px-6 lg:px-8">
+          <div className="flex h-[64px] items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <Link
+                href="/dashboard"
+                aria-label="Kembali ke beranda"
+                className="grid size-9 shrink-0 place-items-center rounded-full border border-line bg-white text-muted transition hover:border-[#d8c5b4] hover:text-ink"
+              >
+                <ArrowLeft className="size-4" />
+              </Link>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span className="relative flex size-1.5">
+                    <span className="absolute inline-flex size-full animate-ping rounded-full bg-leaf opacity-50" />
+                    <span className="relative inline-flex size-1.5 rounded-full bg-leaf" />
+                  </span>
+                  <p className="text-[9px] font-bold tracking-[0.12em] text-leaf uppercase">
+                    Shift aktif
+                  </p>
+                </div>
+                <p className="mt-0.5 flex items-center gap-1 truncate font-display text-[15px] leading-tight font-bold text-ink sm:text-base">
+                  <Store className="hidden size-3.5 shrink-0 text-brand sm:block" />
+                  {initialShift.branch.name}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <div className="mr-2 hidden items-center gap-5 border-r border-line pr-5 xl:flex">
+                <div>
+                  <p className="text-[9px] font-semibold tracking-wide text-muted uppercase">
+                    Omzet shift
+                  </p>
+                  <p className="mt-0.5 text-[15px] font-bold text-ink">
+                    {formatRupiah(totals.totalSales)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[9px] font-semibold tracking-wide text-muted uppercase">
+                    Transaksi
+                  </p>
+                  <p className="mt-0.5 text-[15px] font-bold text-ink">
+                    {totals.totalTransactions}×
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setHistoryOpen(true)}
+                className="relative grid size-9 place-items-center rounded-full border border-line bg-white text-muted transition hover:border-[#d8c5b4] hover:text-ink"
+                aria-label="Lihat transaksi shift"
+              >
+                <ReceiptText className="size-4" />
+                {recentTransactions.length > 0 ? (
+                  <span className="absolute -top-0.5 -right-0.5 grid size-4 place-items-center rounded-full bg-brand text-[8px] font-bold text-white">
+                    {Math.min(recentTransactions.length, 9)}
+                  </span>
+                ) : null}
+              </button>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={requestCloseShift}
+                className="h-9 border-[#e7cdbd] bg-white px-2.5 text-[#8d5f4b] hover:bg-[#fff3ea] sm:px-3"
+              >
+                <Wallet className="size-3.5" />
+                <span className="hidden sm:inline">Tutup shift</span>
+                <span className="sm:hidden">Tutup</span>
+              </Button>
+            </div>
+          </div>
+
+          <div className="no-scrollbar -mx-3 flex items-center gap-4 overflow-x-auto border-t border-line/60 px-3 py-2 sm:-mx-6 sm:px-6 lg:hidden">
+            <MobileStat label="Omzet" value={formatRupiah(totals.totalSales)} />
+            <MobileStat label="Transaksi" value={`${totals.totalTransactions}×`} />
+            <MobileStat label="Kas seharusnya" value={formatRupiah(expectedCash)} />
+            <MobileStat label="Dibuka" value={formatTime(initialShift.openedAt)} />
+          </div>
+        </div>
+      </header>
+
+      <div className="mx-auto max-w-[1320px] px-3 pt-4 pb-28 sm:px-6 lg:px-8 lg:pt-6 lg:pb-8">
+        <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between lg:mb-5">
+          <div>
+            <div className="flex items-center gap-2">
+              <h1 className="font-display text-[clamp(1.5rem,3.6vw,2rem)] leading-tight font-extrabold tracking-[-0.03em] text-ink">
+                Pilih produk
+              </h1>
+              <Badge tone="brand" className="hidden sm:inline-flex">
+                {stock.length} produk
+              </Badge>
+            </div>
+            <p className="mt-1 text-[12px] text-muted sm:text-sm">
+              Ketuk produk untuk menambah pesanan. Stok langsung menyesuaikan.
+            </p>
+          </div>
+          <div className="hidden items-center gap-2 rounded-full border border-line bg-white px-3 py-1.5 text-[10px] font-semibold text-muted sm:flex">
+            <Sparkles className="size-3.5 text-brand" />
+            {staffName} · buka {formatTime(initialShift.openedAt)}
+          </div>
+        </div>
+
+        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start">
+          <div className="min-w-0">
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-1/2 left-3.5 size-[18px] -translate-y-1/2 text-[#ab9685]" />
+              <Input
+                ref={searchRef}
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Cari snack atau minuman..."
+                className="h-[52px] rounded-2xl border-transparent bg-white pl-11 text-[14px] shadow-card focus:border-brand"
+                aria-label="Cari produk"
+              />
+              {search ? (
+                <button
+                  type="button"
+                  onClick={() => setSearch("")}
+                  className="absolute top-1/2 right-2.5 grid size-8 -translate-y-1/2 place-items-center rounded-lg text-muted hover:bg-[#f5ece2] hover:text-ink"
+                  aria-label="Hapus pencarian"
+                >
+                  <X className="size-4" />
+                </button>
+              ) : null}
+            </div>
+
+            <div className="no-scrollbar -mx-3 mt-3 flex gap-2 overflow-x-auto px-3 pb-0.5 sm:mx-0 sm:px-0">
+              {categories.map((item) => {
+                const active = category === item;
+                const count =
+                  item === "Semua"
+                    ? stock.length
+                    : stock.filter((product) => product.category === item).length;
+                return (
+                  <button
+                    key={item}
+                    type="button"
+                    onClick={() => setCategory(item)}
+                    className={cn(
+                      "flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-2 text-[11px] font-semibold transition",
+                      active
+                        ? "border-espresso bg-espresso text-white shadow-sm"
+                        : "border-line bg-white text-muted hover:border-[#d8c5b4] hover:text-ink",
+                    )}
+                  >
+                    {item === "Semua" ? null : (
+                      <span className="text-[13px]">
+                        {categoryMeta(item).emoji}
+                      </span>
+                    )}
+                    {item}
+                    <span
+                      className={cn(
+                        "grid min-w-4 place-items-center rounded-full px-1 text-[9px]",
+                        active
+                          ? "bg-white/15 text-white/80"
+                          : "bg-[#f5ede4] text-[#8c7664]",
+                      )}
+                    >
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {filteredStock.length > 0 ? (
+              <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 xl:grid-cols-4">
+                {filteredStock.map((item) => {
+                  const meta = categoryMeta(item.category);
+                  const quantity = cart[item.id] ?? 0;
+                  const soldOut = item.remaining <= 0;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      disabled={soldOut}
+                      onClick={() => addToCart(item)}
+                      className={cn(
+                        "group relative flex min-h-[145px] flex-col overflow-hidden rounded-2xl border bg-white p-3 text-left shadow-[0_2px_10px_-6px_rgba(58,38,22,0.12)] transition-all duration-150 active:scale-[0.975] disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-[158px] sm:p-3.5",
+                        quantity > 0
+                          ? "border-brand ring-2 ring-brand/10"
+                          : "border-line hover:border-[#d8c5b4] hover:shadow-md",
+                      )}
+                    >
+                      <div className="flex items-start justify-between">
+                        <span className="grid size-9 place-items-center rounded-xl bg-[#f8f1e7] text-lg sm:size-10 sm:text-xl">
+                          {meta.emoji}
+                        </span>
+                        {quantity > 0 ? (
+                          <span className="grid size-6 place-items-center rounded-full bg-brand text-[11px] font-bold text-white shadow-sm animate-pop">
+                            {quantity}
+                          </span>
+                        ) : (
+                          <span
+                            className={cn(
+                              "grid size-6 place-items-center rounded-full border border-line bg-[#fffaf3] text-[#a8917d] transition group-hover:border-brand group-hover:bg-brand group-hover:text-white",
+                              soldOut && "opacity-40",
+                            )}
+                          >
+                            <Plus className="size-3.5" />
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="mt-2.5 min-w-0">
+                        <p className="line-clamp-2 text-[12px] leading-snug font-bold text-ink sm:text-[13px]">
+                          {item.productName}
+                        </p>
+                        <p className="mt-0.5 text-[9px] text-muted sm:text-[10px]">
+                          {item.category}
+                        </p>
+                      </div>
+
+                      <div className="mt-auto flex w-full items-end justify-between gap-1 pt-3">
+                        <span className="text-[12px] font-extrabold tracking-[-0.01em] text-ink sm:text-[13px]">
+                          {formatRupiah(item.unitPrice)}
+                        </span>
+                        <span
+                          className={cn(
+                            "rounded-full px-1.5 py-1 text-[8px] leading-none font-bold sm:text-[9px]",
+                            soldOut
+                              ? "bg-berry-soft text-berry"
+                              : item.remaining <= 3
+                                ? "bg-sun-soft text-[#8a6107]"
+                                : "bg-[#f5ede4] text-[#846d59]",
+                          )}
+                        >
+                          {soldOut ? "Habis" : `Sisa ${item.remaining}`}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="mt-4">
+                <EmptyState
+                  icon={<PackageOpen className="size-5" />}
+                  title="Produk tidak ditemukan"
+                  description="Coba kata kunci lain atau pilih kategori yang berbeda."
+                  action={
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => {
+                        setSearch("");
+                        setCategory("Semua");
+                      }}
+                    >
+                      Tampilkan semua produk
+                    </Button>
+                  }
+                />
+              </div>
+            )}
+
+            <div className="mt-5 rounded-2xl border border-dashed border-[#dcc9b6] bg-[#fffaf3] px-4 py-3">
+              <div className="flex items-start gap-2.5">
+                <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-white text-brand shadow-sm">
+                  <CircleAlert className="size-3.5" />
+                </span>
+                <p className="text-[10px] leading-relaxed text-[#907967] sm:text-[11px]">
+                  Stok di layar mengikuti transaksi yang tercatat. Kalau ada
+                  perubahan stok mendadak, tutup shift dan cek kembali bersama
+                  admin.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <aside className="hidden lg:block">
+            <div className="sticky top-[88px]">
+              <div className="card overflow-hidden">
+                <div className="flex items-center justify-between border-b border-line/80 px-4 py-3.5">
+                  <div className="flex items-center gap-2">
+                    <h2 className="font-display text-base font-bold text-ink">
+                      Pesanan
+                    </h2>
+                    <span className="grid min-w-5 place-items-center rounded-full bg-brand-soft px-1.5 py-0.5 text-[10px] font-bold text-brand-dark">
+                      {itemCount}
+                    </span>
+                  </div>
+                  {itemCount > 0 ? (
+                    <button
+                      type="button"
+                      onClick={clearCart}
+                      className="text-[10px] font-semibold text-muted transition hover:text-berry"
+                    >
+                      Kosongkan
+                    </button>
+                  ) : null}
+                </div>
+
+                <div className="max-h-[calc(100dvh-390px)] min-h-[230px] overflow-y-auto">
+                  {cartLines.length > 0 ? (
+                    <div className="divide-y divide-line/70 px-4">
+                      {cartLines.map((line) => (
+                        <CartLine
+                          key={line.id}
+                          line={line}
+                          onChange={(delta) => changeQuantity(line, delta)}
+                        />
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="flex min-h-[230px] flex-col items-center justify-center px-5 py-8 text-center">
+                      <span className="grid size-12 place-items-center rounded-2xl bg-[#f8f1e8] text-[#b29a86]">
+                        <ShoppingBag className="size-5" />
+                      </span>
+                      <p className="mt-3 text-[13px] font-bold text-ink">
+                        Belum ada pesanan
+                      </p>
+                      <p className="mt-1 max-w-[200px] text-[11px] leading-relaxed text-muted">
+                        Ketuk produk di sebelah kiri untuk memulai transaksi.
+                      </p>
+                    </div>
+                  )}
+                </div>
+
+                <div className="border-t border-line/80 bg-[#fffaf3] px-4 py-3.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[12px] text-muted">
+                      Total · {itemCount} item
+                    </span>
+                    <span className="font-display text-xl font-extrabold tracking-[-0.02em] text-ink">
+                      {formatRupiah(total)}
+                    </span>
+                  </div>
+                  <Button
+                    size="lg"
+                    className="mt-3 w-full"
+                    onClick={openPayment}
+                    disabled={itemCount === 0}
+                  >
+                    <Banknote className="size-4.5" />
+                    Bayar sekarang
+                  </Button>
+                  <p className="mt-2 flex items-center justify-center gap-1.5 text-[9px] text-muted">
+                    <CheckCircle2 className="size-3 text-leaf" />
+                    Tunai & QRIS tersedia
+                  </p>
+                </div>
+              </div>
+
+              {recentTransactions.length > 0 ? (
+                <div className="mt-3 rounded-2xl border border-line bg-white px-4 py-3">
+                  <div className="flex items-center justify-between">
+                    <p className="text-[11px] font-bold text-ink">
+                      Transaksi terakhir
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setHistoryOpen(true)}
+                      className="text-[10px] font-semibold text-brand hover:text-brand-dark"
+                    >
+                      Lihat semua
+                    </button>
+                  </div>
+                  <div className="mt-2 space-y-2">
+                    {recentTransactions.slice(0, 2).map((transaction) => (
+                      <div
+                        key={transaction.id}
+                        className="flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-[10px] font-semibold text-ink">
+                            {transaction.items
+                              .map((item) => item.productName)
+                              .join(", ")}
+                          </p>
+                          <p className="mt-0.5 text-[9px] text-muted">
+                            {formatTime(transaction.createdAt)} ·{" "}
+                            {transaction.paymentMethod === "CASH"
+                              ? "Tunai"
+                              : "QRIS"}
+                          </p>
+                        </div>
+                        <span className="shrink-0 text-[10px] font-bold text-ink">
+                          {formatRupiah(transaction.total)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          </aside>
+        </div>
+      </div>
+
+      {/* Mobile cart bar */}
+      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-white/95 px-3 pt-2.5 pb-[max(0.65rem,env(safe-area-inset-bottom))] backdrop-blur-xl lg:hidden">
+        <div className="mx-auto flex max-w-xl items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => itemCount > 0 && setCartOpen(true)}
+            disabled={itemCount === 0}
+            className="flex min-w-0 flex-1 items-center gap-2.5 rounded-xl px-1 py-1 text-left disabled:opacity-60"
+          >
+            <span className="relative grid size-10 shrink-0 place-items-center rounded-xl bg-[#f7efe6] text-[#8b725d]">
+              <ShoppingBag className="size-4.5" />
+              {itemCount > 0 ? (
+                <span className="absolute -top-1 -right-1 grid min-w-4.5 place-items-center rounded-full bg-brand px-1 py-0.5 text-[8px] font-bold text-white">
+                  {itemCount}
+                </span>
+              ) : null}
+            </span>
+            <span className="min-w-0">
+              <span className="block text-[9px] font-semibold text-muted">
+                {itemCount > 0 ? "Lihat pesanan" : "Total pesanan"}
+              </span>
+              <span className="block truncate font-display text-lg leading-tight font-bold text-ink">
+                {formatRupiah(total)}
+              </span>
+            </span>
+          </button>
+          <Button
+            size="lg"
+            className="h-11 shrink-0 px-5"
+            onClick={openPayment}
+            disabled={itemCount === 0}
+          >
+            Bayar
+            <ArrowRight className="size-4" />
+          </Button>
+        </div>
+      </div>
+
+      {/* Cart modal */}
+      <Modal
+        open={cartOpen}
+        onClose={() => setCartOpen(false)}
+        title="Pesanan saat ini"
+        description={`${itemCount} item siap dibayar`}
+        size="sm"
+        footer={
+          <Button
+            size="lg"
+            className="w-full"
+            onClick={openPayment}
+            disabled={itemCount === 0}
+          >
+            <Banknote className="size-4.5" />
+            Bayar {formatRupiah(total)}
+          </Button>
+        }
+      >
+        {cartLines.length > 0 ? (
+          <div className="divide-y divide-line/70">
+            {cartLines.map((line) => (
+              <CartLine
+                key={line.id}
+                line={line}
+                onChange={(delta) => changeQuantity(line, delta)}
+                mobile
+              />
+            ))}
+            <div className="flex items-center justify-between pt-4">
+              <span className="text-[12px] font-semibold text-muted">
+                Total pembayaran
+              </span>
+              <span className="font-display text-2xl font-extrabold text-ink">
+                {formatRupiah(total)}
+              </span>
+            </div>
+          </div>
+        ) : (
+          <EmptyState
+            icon={<ShoppingBag className="size-5" />}
+            title="Keranjang kosong"
+            description="Pilih produk terlebih dahulu."
+          />
+        )}
+      </Modal>
+
+      {/* Payment modal */}
+      <Modal
+        open={paymentOpen}
+        onClose={() => {
+          if (!paying) {
+            setPaymentOpen(false);
+            setPaymentError(null);
+          }
+        }}
+        title="Pembayaran"
+        description={`${itemCount} item · ${initialShift.branch.name}`}
+        size="sm"
+        footer={
+          <Button
+            size="lg"
+            className="w-full"
+            onClick={handlePayment}
+            loading={paying}
+            disabled={
+              itemCount === 0 ||
+              (paymentMethod === "CASH" && cashReceived < total)
+            }
+          >
+            {paymentMethod === "CASH" ? (
+              <Banknote className="size-4.5" />
+            ) : (
+              <QrCode className="size-4.5" />
+            )}
+            Bayar {formatRupiah(total)}
+          </Button>
+        }
+      >
+        <div className="space-y-5">
+          <div className="rounded-2xl bg-espresso px-4 py-4 text-center text-white">
+            <p className="text-[10px] font-semibold tracking-[0.1em] text-white/40 uppercase">
+              Total tagihan
+            </p>
+            <p className="mt-1 font-display text-[2rem] leading-tight font-extrabold tracking-[-0.03em] text-white">
+              {formatRupiah(total)}
+            </p>
+          </div>
+
+          <div>
+            <p className="mb-2 text-[11px] font-semibold text-muted">
+              Metode pembayaran
+            </p>
+            <div className="grid grid-cols-2 gap-2 rounded-xl bg-[#f6eee5] p-1">
+              {[
+                { value: "CASH" as const, label: "Tunai", icon: Banknote },
+                { value: "QRIS" as const, label: "QRIS", icon: QrCode },
+              ].map((method) => {
+                const active = paymentMethod === method.value;
+                return (
+                  <button
+                    key={method.value}
+                    type="button"
+                    onClick={() => {
+                      setPaymentMethod(method.value);
+                      setPaymentError(null);
+                      if (method.value === "CASH" && cashReceived < total) {
+                        setCashReceived(total);
+                      }
+                    }}
+                    className={cn(
+                      "flex h-11 items-center justify-center gap-2 rounded-lg text-[13px] font-semibold transition",
+                      active
+                        ? "bg-white text-ink shadow-sm"
+                        : "text-muted hover:text-ink",
+                    )}
+                  >
+                    <method.icon className="size-4" />
+                    {method.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {paymentMethod === "CASH" ? (
+            <>
+              <div>
+                <label className="mb-2 block text-[11px] font-semibold text-muted">
+                  Uang tunai diterima
+                </label>
+                <MoneyInput
+                  value={cashReceived}
+                  onValueChange={(value) => {
+                    setCashReceived(value);
+                    setPaymentError(null);
+                  }}
+                  size="lg"
+                  autoFocus
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") void handlePayment();
+                  }}
+                />
+                <div className="mt-2.5 grid grid-cols-3 gap-1.5">
+                  {cashSuggestions.map((amount) => {
+                    const active = cashReceived === amount;
+                    return (
+                      <button
+                        key={amount}
+                        type="button"
+                        onClick={() => {
+                          setCashReceived(amount);
+                          setPaymentError(null);
+                        }}
+                        className={cn(
+                          "rounded-lg border px-1.5 py-2 text-[10px] font-semibold transition",
+                          active
+                            ? "border-brand bg-brand-soft text-brand-dark"
+                            : "border-line bg-white text-muted hover:border-[#d8c5b4]",
+                        )}
+                      >
+                        {amount === total ? "Uang pas" : formatRupiah(amount)}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div
+                className={cn(
+                  "flex items-center justify-between rounded-xl px-3.5 py-3",
+                  cashReceived >= total ? "bg-leaf-soft" : "bg-berry-soft",
+                )}
+              >
+                <span
+                  className={cn(
+                    "text-[12px] font-semibold",
+                    cashReceived >= total ? "text-leaf" : "text-berry",
+                  )}
+                >
+                  {cashReceived >= total ? "Kembalian" : "Uang masih kurang"}
+                </span>
+                <span
+                  className={cn(
+                    "font-display text-lg font-extrabold",
+                    cashReceived >= total ? "text-leaf" : "text-berry",
+                  )}
+                >
+                  {formatRupiah(Math.abs(cashReceived - total))}
+                </span>
+              </div>
+            </>
+          ) : (
+            <div className="rounded-xl border border-line bg-[#f8f1e8] px-3.5 py-4 text-center">
+              <span className="mx-auto grid size-11 place-items-center rounded-xl bg-white text-ink shadow-sm">
+                <QrCode className="size-5" />
+              </span>
+              <p className="mt-2.5 text-[12px] font-bold text-ink">
+                Pembayaran QRIS
+              </p>
+              <p className="mt-1 text-[11px] leading-relaxed text-muted">
+                Pastikan notifikasi pembayaran sudah masuk sebelum menekan
+                tombol bayar.
+              </p>
+            </div>
+          )}
+
+          {paymentError ? (
+            <div className="flex items-start gap-2 rounded-xl border border-berry/15 bg-berry-soft px-3 py-2.5 text-[11px] leading-relaxed text-berry">
+              <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
+              <span>{paymentError}</span>
+            </div>
+          ) : null}
+        </div>
+      </Modal>
+
+      {/* Success modal */}
+      <Modal
+        open={Boolean(successPayment)}
+        onClose={finishSuccess}
+        title="Pembayaran berhasil"
+        description="Transaksi sudah masuk ke shift ini."
+        size="sm"
+        footer={
+          <Button size="lg" className="w-full" onClick={finishSuccess}>
+            <Plus className="size-4" />
+            Transaksi berikutnya
+          </Button>
+        }
+      >
+        {successPayment ? (
+          <div className="text-center">
+            <div className="mx-auto grid size-16 place-items-center rounded-full bg-leaf-soft">
+              <CheckCircle2 className="size-8 text-leaf" />
+            </div>
+            <p className="mt-4 text-[11px] font-semibold tracking-[0.1em] text-muted uppercase">
+              Total dibayar
+            </p>
+            <p className="mt-1 font-display text-[2.2rem] leading-tight font-extrabold tracking-[-0.03em] text-ink">
+              {formatRupiah(successPayment.total)}
+            </p>
+            <div className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-[#f5ede4] px-2.5 py-1 text-[10px] font-semibold text-[#7d6552]">
+              {successPayment.paymentMethod === "CASH" ? (
+                <Banknote className="size-3" />
+              ) : (
+                <QrCode className="size-3" />
+              )}
+              {successPayment.paymentMethod === "CASH" ? "Tunai" : "QRIS"}
+            </div>
+
+            <div className="mt-5 space-y-2 rounded-2xl bg-[#fff8ef] px-4 py-3.5 text-left">
+              {successPayment.paymentMethod === "CASH" ? (
+                <>
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-muted">Uang diterima</span>
+                    <span className="font-semibold text-ink">
+                      {formatRupiah(successPayment.cashReceived)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-muted">Kembalian</span>
+                    <span className="font-bold text-leaf">
+                      {formatRupiah(successPayment.changeAmount)}
+                    </span>
+                  </div>
+                </>
+              ) : null}
+              <div className="flex items-center justify-between border-t border-dashed border-[#e4d4c4] pt-2 text-[10px]">
+                <span className="text-muted">No. invoice</span>
+                <span className="font-semibold text-ink">
+                  {successPayment.invoiceNumber}
+                </span>
+              </div>
+            </div>
+
+            <p className="mt-3 text-[10px] text-muted">
+              Jangan lupa serahkan kembalian ke pelanggan.
+            </p>
+          </div>
+        ) : null}
+      </Modal>
+
+      {/* Transaction history */}
+      <Modal
+        open={historyOpen}
+        onClose={() => setHistoryOpen(false)}
+        title="Transaksi shift ini"
+        description={`${totals.totalTransactions} transaksi · ${formatRupiah(totals.totalSales)}`}
+        size="md"
+      >
+        {recentTransactions.length > 0 ? (
+          <div className="divide-y divide-line/70">
+            {recentTransactions.map((transaction) => (
+              <div key={transaction.id} className="flex gap-2.5 py-3 first:pt-0">
+                <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-[#f7efe6] text-[#8b725d]">
+                  <ReceiptText className="size-3.5" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[12px] font-semibold text-ink">
+                    {transaction.items
+                      .map((item) => `${item.productName} ×${item.quantity}`)
+                      .join(", ")}
+                  </p>
+                  <p className="mt-0.5 text-[10px] text-muted">
+                    {formatTime(transaction.createdAt)} ·{" "}
+                    {transaction.invoiceNumber}
+                  </p>
+                </div>
+                <div className="shrink-0 text-right">
+                  <p className="text-[12px] font-bold text-ink">
+                    {formatRupiah(transaction.total)}
+                  </p>
+                  <span className="mt-0.5 inline-flex rounded-full bg-[#f5ede4] px-1.5 py-0.5 text-[8px] font-bold text-[#816b59]">
+                    {transaction.paymentMethod === "CASH" ? "Tunai" : "QRIS"}
+                  </span>
+                </div>
+              </div>
+            ))}
+            {totals.totalTransactions > recentTransactions.length ? (
+              <p className="pt-3 text-center text-[10px] text-muted">
+                Menampilkan {recentTransactions.length} transaksi terbaru dari{" "}
+                {totals.totalTransactions} transaksi.
+              </p>
+            ) : null}
+          </div>
+        ) : (
+          <EmptyState
+            icon={<ReceiptText className="size-5" />}
+            title="Belum ada transaksi"
+            description="Transaksi yang kamu catat akan muncul di sini."
+          />
+        )}
+      </Modal>
+
+      {/* Close shift confirmation */}
+      <Modal
+        open={closeConfirmOpen}
+        onClose={() => setCloseConfirmOpen(false)}
+        title="Tutup shift sekarang?"
+        description="Hitung uang kas fisik sebelum menutup shift."
+        size="sm"
+        footer={
+          <div className="flex gap-2">
+            <Button
+              variant="secondary"
+              className="flex-1"
+              onClick={() => setCloseConfirmOpen(false)}
+            >
+              Lanjut jualan
+            </Button>
+            <Button
+              variant="dark"
+              className="flex-1"
+              onClick={() => router.push("/shift/close")}
+            >
+              Tutup shift
+              <ChevronLeft className="size-4 rotate-180" />
+            </Button>
+          </div>
+        }
+      >
+        <div className="flex items-start gap-3 rounded-2xl bg-[#fff8ef] p-4">
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-white text-brand shadow-sm">
+            <Wallet className="size-5" />
+          </span>
+          <div>
+            <p className="text-[13px] font-bold text-ink">
+              Ringkasan akan otomatis dihitung
+            </p>
+            <p className="mt-1 text-[11px] leading-relaxed text-muted">
+              Sistem akan menghitung omzet, jumlah transaksi, dan kas
+              seharusnya. Kamu tinggal memasukkan uang fisik yang ada di
+              gerobak.
+            </p>
+          </div>
+        </div>
+        {itemCount > 0 ? (
+          <div className="mt-3 flex items-start gap-2 rounded-xl border border-[#f0dca9] bg-sun-soft px-3 py-2.5 text-[11px] text-[#81631b]">
+            <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
+            Masih ada {itemCount} item di keranjang yang belum dibayar. Item ini
+            tidak akan tercatat.
+          </div>
+        ) : null}
+        <div className="mt-3 flex items-center justify-between rounded-xl border border-line px-3 py-2.5 text-[11px]">
+          <span className="text-muted">Omzet sementara</span>
+          <span className="font-bold text-ink">
+            {formatRupiah(totals.totalSales)}
+          </span>
+        </div>
+      </Modal>
+    </div>
+  );
+}
+
+function MobileStat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="shrink-0">
+      <p className="text-[8px] font-semibold tracking-wide text-muted uppercase">
+        {label}
+      </p>
+      <p className="mt-0.5 text-[11px] font-bold whitespace-nowrap text-ink">
+        {value}
+      </p>
+    </div>
+  );
+}
+
+function CartLine({
+  line,
+  onChange,
+  mobile,
+}: {
+  line: StockItem & { quantity: number };
+  onChange: (delta: number) => void;
+  mobile?: boolean;
+}) {
+  return (
+    <div className="flex gap-2.5 py-3">
+      <div className="min-w-0 flex-1">
+        <p className="line-clamp-1 text-[12px] font-bold text-ink">
+          {line.productName}
+        </p>
+        <p className="mt-0.5 text-[10px] text-muted">
+          {formatRupiah(line.unitPrice)} · sisa {line.remaining}
+        </p>
+        <div className="mt-1.5 flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => onChange(-1)}
+            className="grid size-8 place-items-center rounded-md border border-line bg-white text-muted transition hover:bg-[#f5ece2] hover:text-ink"
+            aria-label={`Kurangi ${line.productName}`}
+          >
+            <Minus className="size-3.5" />
+          </button>
+          <span className="min-w-5 text-center text-[11px] font-bold text-ink">
+            {line.quantity}
+          </span>
+          <button
+            type="button"
+            onClick={() => onChange(1)}
+            disabled={line.quantity >= line.remaining}
+            className="grid size-8 place-items-center rounded-md border border-line bg-white text-muted transition hover:bg-[#f5ece2] hover:text-ink disabled:opacity-40"
+            aria-label={`Tambah ${line.productName}`}
+          >
+            <Plus className="size-3.5" />
+          </button>
+          {mobile ? (
+            <button
+              type="button"
+              onClick={() => onChange(-line.quantity)}
+              className="ml-1 grid size-8 place-items-center rounded-md text-muted transition hover:bg-berry-soft hover:text-berry"
+              aria-label={`Hapus ${line.productName}`}
+            >
+              <Trash2 className="size-3.5" />
+            </button>
+          ) : null}
+        </div>
+      </div>
+      <div className="shrink-0 text-right">
+        <p className="text-[12px] font-bold text-ink">
+          {formatRupiah(line.quantity * line.unitPrice)}
+        </p>
+      </div>
+    </div>
+  );
+}

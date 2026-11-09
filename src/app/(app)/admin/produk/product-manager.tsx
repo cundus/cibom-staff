@@ -1,0 +1,480 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  CircleAlert,
+  CirclePlus,
+  Cookie,
+  Pencil,
+  Search,
+} from "lucide-react";
+import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Field, Input, Select } from "@/components/ui/field";
+import { MoneyInput } from "@/components/ui/money-input";
+import { Modal } from "@/components/ui/modal";
+import { apiRequest } from "@/lib/client-api";
+import {
+  categoryMeta,
+  cn,
+  formatDate,
+  formatRupiah,
+  PRODUCT_CATEGORIES,
+} from "@/lib/format";
+import type { ProductRow } from "@/lib/queries";
+
+type ProductForm = {
+  name: string;
+  category: string;
+  sellPrice: number;
+  isActive: boolean;
+};
+
+type ProductResponse = {
+  product: {
+    id: string;
+    name: string;
+    category: string;
+    sellPrice: number;
+    isActive?: boolean;
+  };
+};
+
+const emptyForm: ProductForm = {
+  name: "",
+  category: "Gorengan",
+  sellPrice: 0,
+  isActive: true,
+};
+
+export function ProductManager({
+  initialProducts,
+}: {
+  initialProducts: ProductRow[];
+}) {
+  const router = useRouter();
+  const [products, setProducts] = useState(initialProducts);
+  const [search, setSearch] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("Semua");
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState<ProductRow | null>(null);
+  const [form, setForm] = useState<ProductForm>(emptyForm);
+  const [fields, setFields] = useState<Record<string, string>>({});
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const activeCount = products.filter((product) => product.isActive).length;
+  const categoryCount = new Set(products.map((product) => product.category)).size;
+
+  const filtered = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return products.filter((product) => {
+      const matchesCategory =
+        categoryFilter === "Semua" || product.category === categoryFilter;
+      const matchesQuery =
+        !query || product.name.toLowerCase().includes(query);
+      return matchesCategory && matchesQuery;
+    });
+  }, [products, search, categoryFilter]);
+
+  function openCreate() {
+    setEditing(null);
+    setForm(emptyForm);
+    setFields({});
+    setError(null);
+    setModalOpen(true);
+  }
+
+  function openEdit(product: ProductRow) {
+    setEditing(product);
+    setForm({
+      name: product.name,
+      category: product.category,
+      sellPrice: product.sellPrice,
+      isActive: product.isActive,
+    });
+    setFields({});
+    setError(null);
+    setModalOpen(true);
+  }
+
+  async function submitForm(event: React.FormEvent) {
+    event.preventDefault();
+    setSaving(true);
+    setError(null);
+    setFields({});
+
+    const result = editing
+      ? await apiRequest<ProductResponse>(`/api/admin/products/${editing.id}`, {
+          method: "PATCH",
+          json: { ...form },
+        })
+      : await apiRequest<ProductResponse>("/api/products", {
+          method: "POST",
+          json: {
+            name: form.name,
+            category: form.category,
+            sellPrice: form.sellPrice,
+          },
+        });
+
+    setSaving(false);
+
+    if (!result.ok) {
+      setError(result.error);
+      setFields(result.fields ?? {});
+      return;
+    }
+
+    const saved = result.data.product;
+    if (editing) {
+      setProducts((current) =>
+        current.map((product) =>
+          product.id === editing.id
+            ? {
+                ...product,
+                ...saved,
+                isActive: saved.isActive ?? product.isActive,
+              }
+            : product,
+        ),
+      );
+      toast.success("Produk diperbarui.");
+    } else {
+      setProducts((current) =>
+        [
+          ...current,
+          {
+            ...saved,
+            isActive: saved.isActive ?? true,
+            createdAt: new Date().toISOString(),
+            createdByName: null,
+          },
+        ].sort(
+          (a, b) =>
+            a.category.localeCompare(b.category) || a.name.localeCompare(b.name),
+        ),
+      );
+      toast.success("Produk baru ditambahkan.");
+    }
+    setModalOpen(false);
+    router.refresh();
+  }
+
+  return (
+    <div className="space-y-5 animate-fade-up sm:space-y-6">
+      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
+        <div>
+          <div className="mb-1.5 flex items-center gap-2 text-[11px] font-bold tracking-[0.12em] text-brand uppercase">
+            <Cookie className="size-3.5" />
+            Master produk
+          </div>
+          <h1 className="font-display text-[clamp(1.8rem,5vw,2.4rem)] font-extrabold tracking-[-0.03em] text-ink">
+            Produk & harga
+          </h1>
+          <p className="mt-1.5 max-w-lg text-sm text-muted">
+            Atur daftar snack dan minuman. Harga jual tetap bisa disesuaikan
+            staff saat membuka shift.
+          </p>
+        </div>
+        <Button size="sm" onClick={openCreate} className="w-fit">
+          <CirclePlus className="size-4" />
+          Tambah produk
+        </Button>
+      </div>
+
+      <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
+        <div className="card-flat flex items-center gap-2.5 p-3">
+          <span className="grid size-8 place-items-center rounded-lg bg-[#f8f1e8] text-[#8d7662]">
+            <Cookie className="size-4" />
+          </span>
+          <div>
+            <p className="text-[9px] font-semibold text-muted">Total produk</p>
+            <p className="font-display text-lg leading-tight font-bold text-ink">
+              {products.length}
+            </p>
+          </div>
+        </div>
+        <div className="card-flat flex items-center gap-2.5 p-3">
+          <span className="grid size-8 place-items-center rounded-lg bg-leaf-soft text-leaf">
+            <Cookie className="size-4" />
+          </span>
+          <div>
+            <p className="text-[9px] font-semibold text-muted">Aktif</p>
+            <p className="font-display text-lg leading-tight font-bold text-ink">
+              {activeCount}
+            </p>
+          </div>
+        </div>
+        <div className="card-flat flex items-center gap-2.5 p-3">
+          <span className="grid size-8 place-items-center rounded-lg bg-sun-soft text-[#a77505]">
+            <Cookie className="size-4" />
+          </span>
+          <div>
+            <p className="text-[9px] font-semibold text-muted">Kategori</p>
+            <p className="font-display text-lg leading-tight font-bold text-ink">
+              {categoryCount}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <section className="card overflow-hidden">
+        <div className="flex flex-col gap-2.5 border-b border-line/80 p-3.5 sm:flex-row sm:items-center sm:justify-between sm:p-4">
+          <div className="relative w-full sm:max-w-xs">
+            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-[#ad9a8a]" />
+            <Input
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Cari produk..."
+              className="h-10 rounded-lg pl-9 text-[12px]"
+              aria-label="Cari produk"
+            />
+          </div>
+          <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
+            {["Semua", ...PRODUCT_CATEGORIES].map((category) => (
+              <button
+                key={category}
+                type="button"
+                onClick={() => setCategoryFilter(category)}
+                className={cn(
+                  "shrink-0 rounded-full border px-2.5 py-1.5 text-[10px] font-semibold transition",
+                  categoryFilter === category
+                    ? "border-espresso bg-espresso text-white"
+                    : "border-line bg-white text-muted hover:border-[#d8c5b4] hover:text-ink",
+                )}
+              >
+                {category}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {filtered.length > 0 ? (
+          <div className="grid gap-2.5 p-3.5 sm:grid-cols-2 sm:p-4 lg:grid-cols-3">
+            {filtered.map((product) => {
+              const meta = categoryMeta(product.category);
+              return (
+                <div
+                  key={product.id}
+                  className={cn(
+                    "group flex flex-col rounded-2xl border border-line bg-white p-3.5 transition hover:border-[#d8c5b4] hover:shadow-sm",
+                    !product.isActive && "opacity-70",
+                  )}
+                >
+                  <div className="flex items-start gap-2.5">
+                    <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#fff7ed] text-lg">
+                      {meta.emoji}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-start justify-between gap-1.5">
+                        <p className="line-clamp-2 text-[13px] leading-snug font-bold text-ink">
+                          {product.name}
+                        </p>
+                        <Badge
+                          tone={product.isActive ? "success" : "danger"}
+                          dot
+                          className="shrink-0"
+                        >
+                          {product.isActive ? "Aktif" : "Nonaktif"}
+                        </Badge>
+                      </div>
+                      <p className="mt-1 text-[10px] text-muted">
+                        {product.category}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="mt-3 flex items-end justify-between">
+                    <div>
+                      <p className="text-[8px] text-muted">Harga jual</p>
+                      <p className="mt-0.5 font-display text-lg font-bold text-ink">
+                        {formatRupiah(product.sellPrice)}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => openEdit(product)}
+                      className="flex items-center gap-1 rounded-lg border border-line px-2 py-1.5 text-[10px] font-semibold text-muted transition hover:border-[#d8c5b4] hover:bg-[#fffaf3] hover:text-ink"
+                    >
+                      <Pencil className="size-3" />
+                      Edit
+                    </button>
+                  </div>
+                  <p className="mt-2.5 border-t border-dashed border-line pt-2 text-[9px] text-muted">
+                    Ditambahkan {formatDate(product.createdAt)}
+                    {product.createdByName
+                      ? ` · ${product.createdByName}`
+                      : ""}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="p-4 sm:p-5">
+            <EmptyState
+              icon={<Cookie className="size-5" />}
+              title="Tidak ada produk ditemukan"
+              description={
+                products.length === 0
+                  ? "Tambahkan produk pertama agar staff bisa mulai berjualan."
+                  : "Coba kata kunci atau kategori lain."
+              }
+              action={
+                products.length === 0 ? (
+                  <Button size="sm" onClick={openCreate}>
+                    <CirclePlus className="size-3.5" />
+                    Tambah produk
+                  </Button>
+                ) : null
+              }
+            />
+          </div>
+        )}
+      </section>
+
+      <div className="flex items-start gap-2.5 rounded-2xl border border-line bg-white px-4 py-3">
+        <CircleAlert className="mt-0.5 size-4 shrink-0 text-[#a98f79]" />
+        <p className="text-[10px] leading-relaxed text-muted">
+          Staff juga bisa menambahkan produk baru langsung dari langkah stok
+          saat buka shift. Setelah itu produk akan muncul di master ini dan bisa
+          dirapikan admin.
+        </p>
+      </div>
+
+      <Modal
+        open={modalOpen}
+        onClose={() => {
+          if (!saving) setModalOpen(false);
+        }}
+        title={editing ? "Edit produk" : "Tambah produk baru"}
+        description={
+          editing
+            ? "Perbarui nama, kategori, harga, atau status produk."
+            : "Produk akan langsung tersedia untuk dipilih saat buka shift."
+        }
+        size="sm"
+        footer={
+          <div className="flex gap-2">
+            <Button
+              variant="secondary"
+              className="flex-1"
+              onClick={() => setModalOpen(false)}
+              disabled={saving}
+            >
+              Batal
+            </Button>
+            <Button type="submit" form="product-form" className="flex-1" loading={saving}>
+              {editing ? "Simpan" : "Tambah produk"}
+            </Button>
+          </div>
+        }
+      >
+        <form id="product-form" onSubmit={submitForm} className="space-y-3.5">
+          <Field
+            label="Nama produk"
+            htmlFor="product-name"
+            required
+            error={fields.name}
+          >
+            <Input
+              id="product-name"
+              value={form.name}
+              onChange={(event) =>
+                setForm((current) => ({ ...current, name: event.target.value }))
+              }
+              placeholder="mis. Cireng Bumbu Rujak"
+              autoFocus
+              maxLength={80}
+            />
+          </Field>
+          <div className="grid grid-cols-2 gap-3">
+            <Field
+              label="Kategori"
+              htmlFor="product-category"
+              required
+              error={fields.category}
+            >
+              <Select
+                id="product-category"
+                value={form.category}
+                onChange={(event) =>
+                  setForm((current) => ({
+                    ...current,
+                    category: event.target.value,
+                  }))
+                }
+              >
+                {PRODUCT_CATEGORIES.map((category) => (
+                  <option key={category} value={category}>
+                    {category}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field
+              label="Harga jual"
+              htmlFor="product-price"
+              required
+              error={fields.sellPrice}
+            >
+              <MoneyInput
+                id="product-price"
+                value={form.sellPrice}
+                onValueChange={(value) =>
+                  setForm((current) => ({ ...current, sellPrice: value }))
+                }
+                placeholder="10.000"
+              />
+            </Field>
+          </div>
+
+          {editing ? (
+            <div className="flex items-center justify-between rounded-xl border border-line bg-[#fffaf3] px-3.5 py-3">
+              <div>
+                <p className="text-[11px] font-semibold text-ink">
+                  Produk aktif
+                </p>
+                <p className="mt-0.5 text-[9px] text-muted">
+                  Produk nonaktif tidak muncul saat buka shift.
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={form.isActive}
+                onClick={() =>
+                  setForm((current) => ({
+                    ...current,
+                    isActive: !current.isActive,
+                  }))
+                }
+                className={cn(
+                  "relative h-6 w-11 rounded-full transition",
+                  form.isActive ? "bg-leaf" : "bg-[#d9ccbe]",
+                )}
+              >
+                <span
+                  className={cn(
+                    "absolute top-0.5 left-0.5 size-5 rounded-full bg-white shadow-sm transition",
+                    form.isActive && "translate-x-5",
+                  )}
+                />
+              </button>
+            </div>
+          ) : null}
+
+          {error ? (
+            <div className="flex items-start gap-2 rounded-xl bg-berry-soft px-3 py-2.5 text-[11px] leading-relaxed text-berry">
+              <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
+              <span>{error}</span>
+            </div>
+          ) : null}
+        </form>
+      </Modal>
+    </div>
+  );
+}

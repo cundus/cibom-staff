@@ -1,0 +1,271 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import {
+  ArrowRight,
+  Banknote,
+  CalendarDays,
+  ChevronRight,
+  Clock3,
+  History,
+  ReceiptText,
+  Scale,
+  Store,
+  Wallet,
+} from "lucide-react";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Badge } from "@/components/ui/badge";
+import { buttonClass } from "@/components/ui/button";
+import { requireStaff } from "@/lib/auth";
+import {
+  formatDate,
+  formatRupiah,
+  formatTime,
+} from "@/lib/format";
+import { getActiveShift, getStaffShiftHistory } from "@/lib/queries";
+
+export const metadata: Metadata = {
+  title: "Riwayat shift",
+};
+
+export default async function HistoryPage() {
+  const user = await requireStaff();
+  const [activeShift, history] = await Promise.all([
+    getActiveShift(user.id),
+    getStaffShiftHistory(user.id, 40),
+  ]);
+  const closedShifts = history.filter((shift) => shift.status === "CLOSED");
+  const totalSales = closedShifts.reduce(
+    (sum, shift) => sum + shift.totalSales,
+    0,
+  );
+  const totalTransactions = closedShifts.reduce(
+    (sum, shift) => sum + shift.totalTransactions,
+    0,
+  );
+  const mismatchCount = closedShifts.filter(
+    (shift) => (shift.cashDifference ?? 0) !== 0,
+  ).length;
+
+  const groups: { label: string; shifts: typeof closedShifts }[] = [];
+  for (const shift of closedShifts) {
+    const label = formatDate(shift.openedAt, {
+      month: "long",
+      year: "numeric",
+    });
+    const last = groups[groups.length - 1];
+    if (last && last.label === label) last.shifts.push(shift);
+    else groups.push({ label, shifts: [shift] });
+  }
+
+  return (
+    <div className="space-y-5 animate-fade-up sm:space-y-6">
+      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
+        <div>
+          <div className="mb-1.5 flex items-center gap-2 text-[11px] font-bold tracking-[0.12em] text-brand uppercase">
+            <History className="size-3.5" />
+            Catatan jualanmu
+          </div>
+          <h1 className="font-display text-[clamp(1.8rem,5vw,2.4rem)] font-extrabold tracking-[-0.03em] text-ink">
+            Riwayat shift
+          </h1>
+          <p className="mt-1.5 max-w-md text-sm text-muted">
+            Semua shift yang sudah kamu tutup, lengkap dengan omzet dan selisih
+            kasnya.
+          </p>
+        </div>
+        {!activeShift ? (
+          <Link
+            href="/shift/open"
+            className={buttonClass({ size: "sm", className: "w-fit" })}
+          >
+            Buka shift baru
+            <ArrowRight className="size-3.5" />
+          </Link>
+        ) : null}
+      </div>
+
+      {activeShift ? (
+        <Link
+          href="/shift/pos"
+          className="group flex items-center gap-3 rounded-2xl border border-[#f0d8c5] bg-[#fff1e5] p-3.5 transition hover:border-brand/40 sm:p-4"
+        >
+          <span className="relative grid size-10 shrink-0 place-items-center rounded-xl bg-white text-brand shadow-sm">
+            <span className="absolute top-1 right-1 size-1.5 rounded-full bg-leaf" />
+            <Store className="size-4.5" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-[10px] font-bold tracking-[0.08em] text-brand uppercase">
+              Shift sedang berjalan
+            </p>
+            <p className="mt-0.5 truncate text-[13px] font-bold text-ink">
+              {activeShift.branch.name} ·{" "}
+              {formatRupiah(activeShift.totals.totalSales)}
+            </p>
+          </div>
+          <span className="flex shrink-0 items-center gap-1 text-[11px] font-bold text-brand">
+            Buka kasir
+            <ChevronRight className="size-3.5 transition group-hover:translate-x-0.5" />
+          </span>
+        </Link>
+      ) : null}
+
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-3">
+        <Summary
+          label="Total omzet"
+          value={formatRupiah(totalSales)}
+          icon={<Banknote className="size-4" />}
+          className="col-span-2 sm:col-span-1"
+        />
+        <Summary
+          label="Shift selesai"
+          value={`${closedShifts.length}`}
+          icon={<History className="size-4" />}
+        />
+        <Summary
+          label="Transaksi"
+          value={`${totalTransactions}`}
+          icon={<ReceiptText className="size-4" />}
+        />
+        <Summary
+          label="Selisih kas"
+          value={`${mismatchCount} shift`}
+          icon={<Scale className="size-4" />}
+          hint={mismatchCount === 0 ? "Semua kas pas" : "Perlu dicek"}
+        />
+      </div>
+
+      {closedShifts.length === 0 ? (
+        <EmptyState
+          icon={<History className="size-5" />}
+          title="Belum ada riwayat shift"
+          description="Setelah kamu menutup shift pertama, ringkasannya akan muncul di sini."
+          action={
+            <Link
+              href={activeShift ? "/shift/pos" : "/shift/open"}
+              className={buttonClass({ size: "sm" })}
+            >
+              {activeShift ? "Buka kasir" : "Mulai shift pertama"}
+            </Link>
+          }
+          className="py-14"
+        />
+      ) : (
+        <div className="space-y-6">
+          {groups.map((group) => (
+            <section key={group.label}>
+              <div className="mb-2.5 flex items-center justify-between">
+                <h2 className="text-[11px] font-bold tracking-[0.1em] text-muted uppercase">
+                  {group.label}
+                </h2>
+                <span className="text-[10px] text-muted">
+                  {group.shifts.length} shift
+                </span>
+              </div>
+              <div className="space-y-2.5">
+                {group.shifts.map((shift) => {
+                  const difference = shift.cashDifference ?? 0;
+                  return (
+                    <Link
+                      key={shift.id}
+                      href={`/shifts/${shift.id}`}
+                      className="group flex items-center gap-3 rounded-2xl border border-line bg-white p-3 shadow-[0_2px_10px_-8px_rgba(58,38,22,0.3)] transition hover:border-[#d8c5b4] hover:shadow-md sm:p-4"
+                    >
+                      <div className="flex size-12 shrink-0 flex-col items-center justify-center rounded-xl bg-[#f8f1e8]">
+                        <span className="font-display text-lg leading-none font-extrabold text-ink">
+                          {new Intl.DateTimeFormat("id-ID", {
+                            timeZone: "Asia/Jakarta",
+                            day: "numeric",
+                          }).format(new Date(shift.openedAt))}
+                        </span>
+                        <span className="mt-0.5 text-[8px] font-semibold tracking-wide text-muted uppercase">
+                          {new Intl.DateTimeFormat("id-ID", {
+                            timeZone: "Asia/Jakarta",
+                            month: "short",
+                          }).format(new Date(shift.openedAt))}
+                        </span>
+                      </div>
+
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="truncate text-[13px] font-bold text-ink">
+                            {shift.branchName}
+                          </p>
+                          <Badge
+                            tone={difference === 0 ? "success" : "warning"}
+                            className="hidden sm:inline-flex"
+                          >
+                            {difference === 0 ? "Kas pas" : "Ada selisih"}
+                          </Badge>
+                        </div>
+                        <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-muted">
+                          <span className="flex items-center gap-1">
+                            <Clock3 className="size-3" />
+                            {formatTime(shift.openedAt)}
+                            {shift.closedAt
+                              ? `–${formatTime(shift.closedAt)}`
+                              : ""}
+                          </span>
+                          <span className="size-0.5 rounded-full bg-[#cdbcaa]" />
+                          <span>{shift.totalTransactions} transaksi</span>
+                          <span className="size-0.5 rounded-full bg-[#cdbcaa]" />
+                          <span>{shift.totalItemsSold} item</span>
+                        </p>
+                      </div>
+
+                      <div className="shrink-0 text-right">
+                        <p className="font-display text-base font-extrabold tracking-[-0.01em] text-ink sm:text-lg">
+                          {formatRupiah(shift.totalSales)}
+                        </p>
+                        <p className="mt-0.5 flex items-center justify-end gap-1 text-[9px] text-muted">
+                          <Wallet className="size-2.5" />
+                          {difference === 0
+                            ? "kas pas"
+                            : `selisih ${formatRupiah(difference)}`}
+                        </p>
+                      </div>
+                      <ChevronRight className="hidden size-4 shrink-0 text-[#bdab9b] transition group-hover:translate-x-0.5 group-hover:text-ink sm:block" />
+                    </Link>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
+
+          <div className="flex items-center justify-center gap-1.5 pb-2 text-[10px] text-muted">
+            <CalendarDays className="size-3.5" />
+            Menampilkan {closedShifts.length} shift terakhir
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Summary({
+  label,
+  value,
+  icon,
+  hint,
+  className,
+}: {
+  label: string;
+  value: string;
+  icon: React.ReactNode;
+  hint?: string;
+  className?: string;
+}) {
+  return (
+    <div className={`card-flat p-3.5 ${className ?? ""}`}>
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-[10px] font-semibold text-muted">{label}</p>
+        <span className="grid size-7 place-items-center rounded-lg bg-[#f8f1e8] text-[#8d7662]">
+          {icon}
+        </span>
+      </div>
+      <p className="mt-2 truncate font-display text-lg font-bold tracking-[-0.01em] text-ink sm:text-xl">
+        {value}
+      </p>
+      {hint ? <p className="mt-0.5 text-[9px] text-muted">{hint}</p> : null}
+    </div>
+  );
+}

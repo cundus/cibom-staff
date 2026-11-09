@@ -1,0 +1,214 @@
+import { sql } from "drizzle-orm";
+import {
+  boolean,
+  index,
+  integer,
+  pgEnum,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+
+export const userRoleEnum = pgEnum("user_role", ["ADMIN", "STAFF"]);
+export const shiftStatusEnum = pgEnum("shift_status", ["OPEN", "CLOSED"]);
+export const paymentMethodEnum = pgEnum("payment_method", ["CASH", "QRIS"]);
+
+export const users = pgTable(
+  "users",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    username: text("username").notNull(),
+    email: text("email"),
+    phone: text("phone"),
+    passwordHash: text("password_hash").notNull(),
+    role: userRoleEnum("role").notNull().default("STAFF"),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("users_username_unique").on(sql`lower(${table.username})`),
+    uniqueIndex("users_email_unique")
+      .on(sql`lower(${table.email})`)
+      .where(sql`${table.email} is not null`),
+    uniqueIndex("users_phone_unique")
+      .on(table.phone)
+      .where(sql`${table.phone} is not null`),
+  ],
+);
+
+export const branches = pgTable(
+  "branches",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    address: text("address"),
+    isActive: boolean("is_active").notNull().default(true),
+    createdById: uuid("created_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("branches_name_unique").on(sql`lower(${table.name})`),
+  ],
+);
+
+export const products = pgTable(
+  "products",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    category: text("category").notNull().default("Snack"),
+    sellPrice: integer("sell_price").notNull(),
+    isActive: boolean("is_active").notNull().default(true),
+    createdById: uuid("created_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("products_name_unique").on(sql`lower(${table.name})`),
+    index("products_category_idx").on(table.category),
+  ],
+);
+
+export const shifts = pgTable(
+  "shifts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    staffId: uuid("staff_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    branchId: uuid("branch_id")
+      .notNull()
+      .references(() => branches.id, { onDelete: "restrict" }),
+    status: shiftStatusEnum("status").notNull().default("OPEN"),
+    openingCash: integer("opening_cash").notNull(),
+    closingCash: integer("closing_cash"),
+    expectedCash: integer("expected_cash"),
+    cashDifference: integer("cash_difference"),
+    totalSales: integer("total_sales").notNull().default(0),
+    totalCashSales: integer("total_cash_sales").notNull().default(0),
+    totalQrisSales: integer("total_qris_sales").notNull().default(0),
+    totalTransactions: integer("total_transactions").notNull().default(0),
+    totalItemsSold: integer("total_items_sold").notNull().default(0),
+    notes: text("notes"),
+    openedAt: timestamp("opened_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex("shifts_one_open_per_staff")
+      .on(table.staffId)
+      .where(sql`${table.status} = 'OPEN'`),
+    index("shifts_staff_idx").on(table.staffId),
+    index("shifts_branch_idx").on(table.branchId),
+    index("shifts_opened_at_idx").on(table.openedAt),
+  ],
+);
+
+export const shiftStock = pgTable(
+  "shift_stock",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    shiftId: uuid("shift_id")
+      .notNull()
+      .references(() => shifts.id, { onDelete: "cascade" }),
+    productId: uuid("product_id").references(() => products.id, {
+      onDelete: "set null",
+    }),
+    productName: text("product_name").notNull(),
+    category: text("category").notNull().default("Snack"),
+    unitPrice: integer("unit_price").notNull(),
+    openingStock: integer("opening_stock").notNull(),
+    soldQty: integer("sold_qty").notNull().default(0),
+    sortOrder: integer("sort_order").notNull().default(0),
+  },
+  (table) => [
+    index("shift_stock_shift_idx").on(table.shiftId),
+    uniqueIndex("shift_stock_shift_product_unique")
+      .on(table.shiftId, table.productId)
+      .where(sql`${table.productId} is not null`),
+  ],
+);
+
+export const transactions = pgTable(
+  "transactions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    shiftId: uuid("shift_id")
+      .notNull()
+      .references(() => shifts.id, { onDelete: "restrict" }),
+    staffId: uuid("staff_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    branchId: uuid("branch_id")
+      .notNull()
+      .references(() => branches.id, { onDelete: "restrict" }),
+    invoiceNumber: text("invoice_number").notNull().unique(),
+    paymentMethod: paymentMethodEnum("payment_method").notNull(),
+    total: integer("total").notNull(),
+    cashReceived: integer("cash_received").notNull(),
+    changeAmount: integer("change_amount").notNull().default(0),
+    note: text("note"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("transactions_shift_idx").on(table.shiftId),
+    index("transactions_created_at_idx").on(table.createdAt),
+    index("transactions_branch_idx").on(table.branchId),
+  ],
+);
+
+export const transactionItems = pgTable(
+  "transaction_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    transactionId: uuid("transaction_id")
+      .notNull()
+      .references(() => transactions.id, { onDelete: "cascade" }),
+    shiftStockId: uuid("shift_stock_id")
+      .notNull()
+      .references(() => shiftStock.id, { onDelete: "restrict" }),
+    productId: uuid("product_id").references(() => products.id, {
+      onDelete: "set null",
+    }),
+    productName: text("product_name").notNull(),
+    unitPrice: integer("unit_price").notNull(),
+    quantity: integer("quantity").notNull(),
+    subtotal: integer("subtotal").notNull(),
+  },
+  (table) => [
+    index("transaction_items_transaction_idx").on(table.transactionId),
+    index("transaction_items_stock_idx").on(table.shiftStockId),
+  ],
+);
+
+export type User = typeof users.$inferSelect;
+export type Branch = typeof branches.$inferSelect;
+export type Product = typeof products.$inferSelect;
+export type Shift = typeof shifts.$inferSelect;
+export type ShiftStock = typeof shiftStock.$inferSelect;
+export type Transaction = typeof transactions.$inferSelect;
+export type TransactionItem = typeof transactionItems.$inferSelect;

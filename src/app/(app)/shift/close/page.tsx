@@ -1,0 +1,226 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import {
+  ArrowLeft,
+  Banknote,
+  CalendarDays,
+  Clock3,
+  Cookie,
+  QrCode,
+  ReceiptText,
+  Store,
+  Wallet,
+} from "lucide-react";
+import { Logo } from "@/components/logo";
+import { Badge } from "@/components/ui/badge";
+import { requireStaff } from "@/lib/auth";
+import {
+  formatRupiah,
+  formatTime,
+  shiftDuration,
+} from "@/lib/format";
+import { getActiveShift } from "@/lib/queries";
+import { CloseShiftForm } from "./close-shift-form";
+
+export const metadata: Metadata = {
+  title: "Tutup shift",
+};
+
+export default async function CloseShiftPage() {
+  const user = await requireStaff();
+  const shift = await getActiveShift(user.id);
+  if (!shift) redirect("/shift");
+
+  return (
+    <div className="min-h-dvh">
+      <header className="sticky top-0 z-30 border-b border-line/80 bg-canvas/95 backdrop-blur-xl">
+        <div className="mx-auto flex h-16 max-w-5xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+          <Link
+            href="/shift/pos"
+            className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1.5 text-xs font-semibold text-muted transition hover:border-[#d8c5b4] hover:text-ink"
+          >
+            <ArrowLeft className="size-3.5" />
+            Kembali ke kasir
+          </Link>
+          <Logo compact className="hidden sm:inline-flex" />
+          <Badge tone="warning">Mode tutup shift</Badge>
+        </div>
+      </header>
+
+      <div className="mx-auto w-full max-w-5xl px-4 pt-5 pb-10 sm:px-6 lg:px-8 lg:pt-8">
+        <div className="mb-6">
+          <p className="text-[11px] font-bold tracking-[0.12em] text-brand uppercase">
+            Akhir hari jualan
+          </p>
+          <h1 className="mt-1 font-display text-[clamp(1.8rem,5vw,2.4rem)] font-extrabold tracking-[-0.03em] text-ink">
+            Tutup shift & cek uang
+          </h1>
+          <p className="mt-1.5 max-w-lg text-sm leading-relaxed text-muted">
+            Cocokkan uang fisik di gerobak dengan hitungan sistem. Setelah
+            ditutup, ringkasan shift langsung tersimpan.
+          </p>
+        </div>
+
+        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_370px] lg:items-start">
+          <div className="space-y-4">
+            <section className="relative overflow-hidden rounded-[26px] bg-espresso p-5 text-white sm:p-6">
+              <div className="pointer-events-none absolute -top-16 -right-10 size-56 rounded-full bg-brand/25 blur-3xl" />
+              <div className="dotted-light pointer-events-none absolute inset-0 opacity-20" />
+              <div className="relative">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 text-[10px] font-bold tracking-[0.08em] uppercase">
+                    <span className="size-1.5 rounded-full bg-sun" />
+                    Shift berjalan
+                  </span>
+                  <span className="flex items-center gap-1 text-[11px] text-white/45">
+                    <Clock3 className="size-3" />
+                    {formatTime(shift.openedAt)} · {shiftDuration(shift.openedAt)}
+                  </span>
+                </div>
+
+                <div className="mt-4 flex items-center gap-2">
+                  <Store className="size-4 text-sun" />
+                  <p className="font-display text-base font-bold">
+                    {shift.branch.name}
+                  </p>
+                </div>
+
+                <p className="mt-5 text-[10px] font-semibold tracking-[0.08em] text-white/45 uppercase">
+                  Total omzet shift
+                </p>
+                <p className="mt-1 font-display text-[clamp(2.2rem,6vw,3.2rem)] leading-none font-extrabold tracking-[-0.035em]">
+                  {formatRupiah(shift.totals.totalSales)}
+                </p>
+
+                <div className="mt-5 grid grid-cols-3 gap-2">
+                  <div className="rounded-xl border border-white/10 bg-white/[0.06] px-2.5 py-2.5">
+                    <p className="text-[9px] text-white/40">Transaksi</p>
+                    <p className="mt-0.5 text-[13px] font-bold">
+                      {shift.totals.totalTransactions}×
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-white/10 bg-white/[0.06] px-2.5 py-2.5">
+                    <p className="text-[9px] text-white/40">Item terjual</p>
+                    <p className="mt-0.5 text-[13px] font-bold">
+                      {shift.totals.totalItemsSold}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-white/10 bg-white/[0.06] px-2.5 py-2.5">
+                    <p className="text-[9px] text-white/40">Kas seharusnya</p>
+                    <p className="mt-0.5 truncate text-[13px] font-bold">
+                      {formatRupiah(shift.expectedCash)}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section className="card p-4 sm:p-5">
+              <h2 className="font-display text-base font-bold text-ink">
+                Rincian perhitungan kas
+              </h2>
+              <div className="mt-3 space-y-3">
+                <div className="flex items-center justify-between text-[12px]">
+                  <span className="flex items-center gap-2 text-muted">
+                    <Wallet className="size-4 text-[#9a836f]" />
+                    Modal kas awal
+                  </span>
+                  <span className="font-semibold text-ink">
+                    {formatRupiah(shift.openingCash)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-[12px]">
+                  <span className="flex items-center gap-2 text-muted">
+                    <Banknote className="size-4 text-leaf" />
+                    Penjualan tunai
+                  </span>
+                  <span className="font-semibold text-ink">
+                    + {formatRupiah(shift.totals.totalCashSales)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between border-t border-dashed border-line pt-3 text-[12px]">
+                  <span className="flex items-center gap-2 font-semibold text-ink">
+                    <ReceiptText className="size-4 text-brand" />
+                    Kas seharusnya
+                  </span>
+                  <span className="font-display text-base font-bold text-ink">
+                    {formatRupiah(shift.expectedCash)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between rounded-xl bg-[#f8f1e8] px-3 py-2.5 text-[11px]">
+                  <span className="flex items-center gap-1.5 text-muted">
+                    <QrCode className="size-3.5" />
+                    Penjualan QRIS (tidak masuk kas)
+                  </span>
+                  <span className="font-semibold text-ink">
+                    {formatRupiah(shift.totals.totalQrisSales)}
+                  </span>
+                </div>
+              </div>
+            </section>
+
+            <section className="card overflow-hidden">
+              <div className="flex items-center justify-between border-b border-line/80 px-4 py-3.5 sm:px-5">
+                <div>
+                  <h2 className="font-display text-base font-bold text-ink">
+                    Stok akhir hari ini
+                  </h2>
+                  <p className="mt-0.5 text-[10px] text-muted">
+                    {shift.stock.length} produk di shift ini
+                  </p>
+                </div>
+                <Badge tone="neutral">
+                  <Cookie className="size-3" />
+                  {shift.stock.reduce(
+                    (sum, item) => sum + item.remaining,
+                    0,
+                  )}{" "}
+                  sisa
+                </Badge>
+              </div>
+              <div className="max-h-[300px] divide-y divide-line/70 overflow-y-auto">
+                {shift.stock.map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex items-center gap-3 px-4 py-2.5 sm:px-5"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[12px] font-semibold text-ink">
+                        {item.productName}
+                      </p>
+                      <p className="mt-0.5 text-[10px] text-muted">
+                        {item.openingStock} awal · {item.soldQty} terjual
+                      </p>
+                    </div>
+                    <div className="shrink-0 text-right">
+                      <p className="text-[12px] font-bold text-ink">
+                        {item.remaining} pcs
+                      </p>
+                      <p className="text-[9px] text-muted">tersisa</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            <div className="flex items-center gap-2 px-1 text-[10px] text-muted">
+              <CalendarDays className="size-3.5" />
+              Dibuka {formatTime(shift.openedAt)} · {shift.staff.name} ·{" "}
+              {shift.branch.name}
+            </div>
+          </div>
+
+          <aside className="order-first lg:order-none">
+            <div className="lg:sticky lg:top-24">
+              <CloseShiftForm
+                shiftId={shift.id}
+                expectedCash={shift.expectedCash}
+              />
+            </div>
+          </aside>
+        </div>
+      </div>
+    </div>
+  );
+}

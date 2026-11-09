@@ -1,0 +1,469 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  CircleAlert,
+  CirclePlus,
+  MapPin,
+  Pencil,
+  Search,
+  Store,
+  StoreIcon,
+} from "lucide-react";
+import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Field, Input, Textarea } from "@/components/ui/field";
+import { Modal } from "@/components/ui/modal";
+import { apiRequest } from "@/lib/client-api";
+import { cn, formatDate, formatRupiah } from "@/lib/format";
+import type { BranchRow } from "@/lib/queries";
+
+type BranchForm = {
+  name: string;
+  address: string;
+  isActive: boolean;
+};
+
+type BranchResponse = {
+  branch: {
+    id: string;
+    name: string;
+    address: string | null;
+    isActive?: boolean;
+  };
+};
+
+const emptyForm: BranchForm = { name: "", address: "", isActive: true };
+
+export function BranchManager({
+  initialBranches,
+}: {
+  initialBranches: BranchRow[];
+}) {
+  const router = useRouter();
+  const [branches, setBranches] = useState(initialBranches);
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"ALL" | "ACTIVE" | "INACTIVE">(
+    "ALL",
+  );
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState<BranchRow | null>(null);
+  const [form, setForm] = useState<BranchForm>(emptyForm);
+  const [fields, setFields] = useState<Record<string, string>>({});
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const activeCount = branches.filter((branch) => branch.isActive).length;
+
+  const filtered = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return branches.filter((branch) => {
+      const matchesStatus =
+        statusFilter === "ALL" ||
+        (statusFilter === "ACTIVE" ? branch.isActive : !branch.isActive);
+      const matchesQuery =
+        !query ||
+        branch.name.toLowerCase().includes(query) ||
+        branch.address?.toLowerCase().includes(query);
+      return matchesStatus && matchesQuery;
+    });
+  }, [branches, search, statusFilter]);
+
+  function openCreate() {
+    setEditing(null);
+    setForm(emptyForm);
+    setFields({});
+    setError(null);
+    setModalOpen(true);
+  }
+
+  function openEdit(branch: BranchRow) {
+    setEditing(branch);
+    setForm({
+      name: branch.name,
+      address: branch.address ?? "",
+      isActive: branch.isActive,
+    });
+    setFields({});
+    setError(null);
+    setModalOpen(true);
+  }
+
+  async function submitForm(event: React.FormEvent) {
+    event.preventDefault();
+    setSaving(true);
+    setError(null);
+    setFields({});
+
+    const payload: Record<string, unknown> = {
+      name: form.name,
+      address: form.address.trim() || undefined,
+    };
+    if (editing) payload.isActive = form.isActive;
+
+    const result = editing
+      ? await apiRequest<BranchResponse>(`/api/admin/branches/${editing.id}`, {
+          method: "PATCH",
+          json: payload,
+        })
+      : await apiRequest<BranchResponse>("/api/branches", {
+          method: "POST",
+          json: payload,
+        });
+
+    setSaving(false);
+
+    if (!result.ok) {
+      setError(result.error);
+      setFields(result.fields ?? {});
+      return;
+    }
+
+    const saved = result.data.branch;
+    if (editing) {
+      setBranches((current) =>
+        current.map((branch) =>
+          branch.id === editing.id
+            ? {
+                ...branch,
+                ...saved,
+                isActive: saved.isActive ?? branch.isActive,
+                address: saved.address,
+              }
+            : branch,
+        ),
+      );
+      toast.success("Cabang diperbarui.");
+    } else {
+      setBranches((current) =>
+        [...current, {
+          ...saved,
+          isActive: saved.isActive ?? true,
+          createdAt: new Date().toISOString(),
+          createdByName: null,
+          totalShifts: 0,
+          totalSales: 0,
+        }].sort((a, b) => a.name.localeCompare(b.name)),
+      );
+      toast.success("Cabang baru ditambahkan.");
+    }
+    setModalOpen(false);
+    router.refresh();
+  }
+
+  return (
+    <div className="space-y-5 animate-fade-up sm:space-y-6">
+      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
+        <div>
+          <div className="mb-1.5 flex items-center gap-2 text-[11px] font-bold tracking-[0.12em] text-brand uppercase">
+            <StoreIcon className="size-3.5" />
+            Master cabang
+          </div>
+          <h1 className="font-display text-[clamp(1.8rem,5vw,2.4rem)] font-extrabold tracking-[-0.03em] text-ink">
+            Cabang & gerobak
+          </h1>
+          <p className="mt-1.5 max-w-lg text-sm text-muted">
+            Kelola lokasi gerobak yang dipakai staff saat membuka shift.
+          </p>
+        </div>
+        <Button size="sm" onClick={openCreate} className="w-fit">
+          <CirclePlus className="size-4" />
+          Tambah cabang
+        </Button>
+      </div>
+
+      <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
+        <div className="card-flat flex items-center gap-2.5 p-3">
+          <span className="grid size-8 place-items-center rounded-lg bg-[#f8f1e8] text-[#8d7662]">
+            <Store className="size-4" />
+          </span>
+          <div>
+            <p className="text-[9px] font-semibold text-muted">Total cabang</p>
+            <p className="font-display text-lg leading-tight font-bold text-ink">
+              {branches.length}
+            </p>
+          </div>
+        </div>
+        <div className="card-flat flex items-center gap-2.5 p-3">
+          <span className="grid size-8 place-items-center rounded-lg bg-leaf-soft text-leaf">
+            <Store className="size-4" />
+          </span>
+          <div>
+            <p className="text-[9px] font-semibold text-muted">Aktif</p>
+            <p className="font-display text-lg leading-tight font-bold text-ink">
+              {activeCount}
+            </p>
+          </div>
+        </div>
+        <div className="card-flat flex items-center gap-2.5 p-3">
+          <span className="grid size-8 place-items-center rounded-lg bg-sun-soft text-[#a77505]">
+            <Store className="size-4" />
+          </span>
+          <div>
+            <p className="text-[9px] font-semibold text-muted">Nonaktif</p>
+            <p className="font-display text-lg leading-tight font-bold text-ink">
+              {branches.length - activeCount}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <section className="card overflow-hidden">
+        <div className="flex flex-col gap-2.5 border-b border-line/80 p-3.5 sm:flex-row sm:items-center sm:justify-between sm:p-4">
+          <div className="relative w-full sm:max-w-xs">
+            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-[#ad9a8a]" />
+            <Input
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Cari cabang atau lokasi..."
+              className="h-10 rounded-lg pl-9 text-[12px]"
+              aria-label="Cari cabang"
+            />
+          </div>
+          <div className="flex items-center gap-1.5">
+            {(
+              [
+                { value: "ALL" as const, label: "Semua" },
+                { value: "ACTIVE" as const, label: "Aktif" },
+                { value: "INACTIVE" as const, label: "Nonaktif" },
+              ] as const
+            ).map((filter) => (
+              <button
+                key={filter.value}
+                type="button"
+                onClick={() => setStatusFilter(filter.value)}
+                className={cn(
+                  "rounded-full border px-2.5 py-1.5 text-[10px] font-semibold transition",
+                  statusFilter === filter.value
+                    ? "border-espresso bg-espresso text-white"
+                    : "border-line bg-white text-muted hover:border-[#d8c5b4] hover:text-ink",
+                )}
+              >
+                {filter.label}
+              </button>
+            ))}
+            <span className="ml-1 text-[9px] text-muted">
+              {filtered.length} cabang
+            </span>
+          </div>
+        </div>
+
+        {filtered.length > 0 ? (
+          <div className="grid gap-2.5 p-3.5 sm:grid-cols-2 sm:p-4 xl:grid-cols-3">
+            {filtered.map((branch) => (
+              <div
+                key={branch.id}
+                className="group flex flex-col rounded-2xl border border-line bg-white p-3.5 transition hover:border-[#d8c5b4] hover:shadow-sm"
+              >
+                <div className="flex items-start gap-2.5">
+                  <span
+                    className={cn(
+                      "grid size-10 shrink-0 place-items-center rounded-xl",
+                      branch.isActive
+                        ? "bg-brand-soft text-brand-dark"
+                        : "bg-[#f3ece4] text-[#a08c7b]",
+                    )}
+                  >
+                    <Store className="size-[18px]" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-start justify-between gap-1.5">
+                      <p className="truncate text-[13px] font-bold text-ink">
+                        {branch.name}
+                      </p>
+                      <Badge
+                        tone={branch.isActive ? "success" : "danger"}
+                        dot
+                        className="shrink-0"
+                      >
+                        {branch.isActive ? "Aktif" : "Nonaktif"}
+                      </Badge>
+                    </div>
+                    <p className="mt-1 flex items-start gap-1 text-[10px] leading-relaxed text-muted">
+                      <MapPin className="mt-0.5 size-3 shrink-0" />
+                      <span className="line-clamp-2">
+                        {branch.address || "Belum ada keterangan lokasi"}
+                      </span>
+                    </p>
+                  </div>
+                </div>
+
+                <div className="mt-3 flex items-center justify-between rounded-xl bg-[#fffaf3] px-2.5 py-2">
+                  <div>
+                    <p className="text-[8px] text-muted">Shift</p>
+                    <p className="mt-0.5 text-[11px] font-bold text-ink">
+                      {branch.totalShifts}
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-[8px] text-muted">Omzet tercatat</p>
+                    <p className="mt-0.5 text-[11px] font-bold text-ink">
+                      {formatRupiah(branch.totalSales)}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="mt-2.5 flex items-center justify-between border-t border-dashed border-line pt-2.5">
+                  <span className="text-[9px] text-muted">
+                    Dibuat {formatDate(branch.createdAt)}
+                    {branch.createdByName
+                      ? ` · ${branch.createdByName}`
+                      : ""}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => openEdit(branch)}
+                    className="flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-semibold text-muted transition hover:bg-[#f5ece2] hover:text-ink"
+                  >
+                    <Pencil className="size-3" />
+                    Edit
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="p-4 sm:p-5">
+            <EmptyState
+              icon={<Store className="size-5" />}
+              title="Tidak ada cabang ditemukan"
+              description={
+                branches.length === 0
+                  ? "Tambahkan cabang pertama agar staff bisa membuka shift."
+                  : "Coba ubah kata kunci atau filter status."
+              }
+              action={
+                branches.length === 0 ? (
+                  <Button size="sm" onClick={openCreate}>
+                    <CirclePlus className="size-3.5" />
+                    Tambah cabang
+                  </Button>
+                ) : null
+              }
+            />
+          </div>
+        )}
+      </section>
+
+      <div className="flex items-start gap-2.5 rounded-2xl border border-line bg-white px-4 py-3">
+        <StoreIcon className="mt-0.5 size-4 shrink-0 text-brand" />
+        <p className="text-[10px] leading-relaxed text-muted">
+          Staff juga dapat menambahkan cabang baru langsung dari halaman buka
+          shift jika lokasinya belum tersedia. Setelah dibuat, cabang akan
+          muncul di master ini.
+        </p>
+      </div>
+
+      <Modal
+        open={modalOpen}
+        onClose={() => {
+          if (!saving) setModalOpen(false);
+        }}
+        title={editing ? "Edit cabang" : "Tambah cabang baru"}
+        description={
+          editing
+            ? "Perbarui nama, lokasi, atau status cabang."
+            : "Cabang akan langsung tersedia saat staff membuka shift."
+        }
+        size="sm"
+        footer={
+          <div className="flex gap-2">
+            <Button
+              variant="secondary"
+              className="flex-1"
+              onClick={() => setModalOpen(false)}
+              disabled={saving}
+            >
+              Batal
+            </Button>
+            <Button type="submit" form="branch-form" className="flex-1" loading={saving}>
+              {editing ? "Simpan" : "Tambah cabang"}
+            </Button>
+          </div>
+        }
+      >
+        <form id="branch-form" onSubmit={submitForm} className="space-y-3.5">
+          <Field
+            label="Nama cabang"
+            htmlFor="branch-name"
+            required
+            error={fields.name}
+          >
+            <Input
+              id="branch-name"
+              value={form.name}
+              onChange={(event) =>
+                setForm((current) => ({ ...current, name: event.target.value }))
+              }
+              placeholder="mis. Gerobak Alun-Alun"
+              autoFocus
+              maxLength={60}
+            />
+          </Field>
+          <Field
+            label="Keterangan lokasi"
+            htmlFor="branch-address"
+            optional
+            error={fields.address}
+          >
+            <Textarea
+              id="branch-address"
+              value={form.address}
+              onChange={(event) =>
+                setForm((current) => ({ ...current, address: event.target.value }))
+              }
+              placeholder="Patokan lokasi agar staff mudah menemukan gerobak"
+              maxLength={160}
+              className="min-h-[72px]"
+            />
+          </Field>
+
+          {editing ? (
+            <div className="flex items-center justify-between rounded-xl border border-line bg-[#fffaf3] px-3.5 py-3">
+              <div>
+                <p className="text-[11px] font-semibold text-ink">
+                  Cabang aktif
+                </p>
+                <p className="mt-0.5 text-[9px] text-muted">
+                  Nonaktifkan bila gerobak sudah tidak dipakai.
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={form.isActive}
+                onClick={() =>
+                  setForm((current) => ({
+                    ...current,
+                    isActive: !current.isActive,
+                  }))
+                }
+                className={cn(
+                  "relative h-6 w-11 rounded-full transition",
+                  form.isActive ? "bg-leaf" : "bg-[#d9ccbe]",
+                )}
+              >
+                <span
+                  className={cn(
+                    "absolute top-0.5 left-0.5 size-5 rounded-full bg-white shadow-sm transition",
+                    form.isActive && "translate-x-5",
+                  )}
+                />
+              </button>
+            </div>
+          ) : null}
+
+          {error ? (
+            <div className="flex items-start gap-2 rounded-xl bg-berry-soft px-3 py-2.5 text-[11px] leading-relaxed text-berry">
+              <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
+              <span>{error}</span>
+            </div>
+          ) : null}
+        </form>
+      </Modal>
+    </div>
+  );
+}

@@ -1,0 +1,566 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Banknote,
+  CalendarClock,
+  CheckCircle2,
+  Clock3,
+  Cookie,
+  QrCode,
+  ReceiptText,
+  Store,
+  UserRound,
+  Wallet,
+} from "lucide-react";
+import { PrintButton } from "@/components/print-button";
+import { Avatar } from "@/components/ui/avatar";
+import { Badge } from "@/components/ui/badge";
+import { buttonClass } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
+import { requireUser } from "@/lib/auth";
+import {
+  formatDateTime,
+  formatRupiah,
+  formatTime,
+  shiftDuration,
+} from "@/lib/format";
+import { getShiftDetail } from "@/lib/queries";
+import { isUuid } from "@/lib/validation";
+
+export const metadata: Metadata = {
+  title: "Ringkasan shift",
+};
+
+export default async function ShiftDetailPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ closed?: string }>;
+}) {
+  const user = await requireUser();
+  const { id } = await params;
+  const query = await searchParams;
+  if (!isUuid(id)) notFound();
+  const shift = await getShiftDetail(id);
+
+  if (!shift) notFound();
+  if (user.role === "STAFF" && shift.staff.id !== user.id) notFound();
+
+  const isAdmin = user.role === "ADMIN";
+  const justClosed = query.closed === "1";
+  const isClosed = shift.status === "CLOSED";
+  const difference = shift.cashDifference ?? 0;
+  const backHref = isAdmin ? "/admin/laporan" : "/riwayat";
+  const backLabel = isAdmin ? "Kembali ke laporan" : "Riwayat shift";
+  const remainingStock = shift.stock.reduce(
+    (sum, item) => sum + item.remaining,
+    0,
+  );
+  const initialStock = shift.stock.reduce(
+    (sum, item) => sum + item.openingStock,
+    0,
+  );
+
+  return (
+    <div className="space-y-5 animate-fade-up sm:space-y-6">
+      <div className="no-print flex items-center justify-between">
+        <Link
+          href={backHref}
+          className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1.5 text-xs font-semibold text-muted transition hover:border-[#d8c5b4] hover:text-ink"
+        >
+          <ArrowLeft className="size-3.5" />
+          {backLabel}
+        </Link>
+        <PrintButton />
+      </div>
+
+      {justClosed && isClosed ? (
+        <div className="flex items-start gap-3 rounded-2xl border border-leaf/15 bg-leaf-soft px-4 py-3.5">
+          <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-leaf" />
+          <div>
+            <p className="text-[13px] font-bold text-leaf">
+              Shift berhasil ditutup!
+            </p>
+            <p className="mt-0.5 text-[11px] leading-relaxed text-[#4f7d67]">
+              Semua transaksi dan hitungan kas sudah tersimpan. Ringkasan ini
+              bisa dicetak atau dilihat lagi kapan saja.
+            </p>
+          </div>
+        </div>
+      ) : null}
+
+      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge tone={isClosed ? "success" : "warning"} dot>
+              {isClosed ? "Shift selesai" : "Shift berjalan"}
+            </Badge>
+            {isClosed ? (
+              <span className="text-[11px] text-muted">
+                {formatDateTime(shift.closedAt ?? shift.openedAt, {
+                  day: "numeric",
+                  month: "short",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}
+              </span>
+            ) : null}
+          </div>
+          <h1 className="mt-2 font-display text-[clamp(1.8rem,5vw,2.4rem)] leading-tight font-extrabold tracking-[-0.03em] text-ink">
+            Ringkasan shift
+          </h1>
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted">
+            <span className="flex items-center gap-1.5">
+              <Store className="size-3.5 text-brand" />
+              {shift.branch.name}
+            </span>
+            <span className="size-1 rounded-full bg-[#cdbcaa]" />
+            <span className="flex items-center gap-1.5">
+              <UserRound className="size-3.5" />
+              {shift.staff.name}
+            </span>
+            <span className="size-1 rounded-full bg-[#cdbcaa]" />
+            <span>{shift.transactions.length} transaksi</span>
+          </div>
+        </div>
+
+        <div className="no-print flex flex-wrap items-center gap-2">
+          {user.role === "STAFF" && !isClosed ? (
+            <>
+              <Link
+                href="/shift/pos"
+                className={buttonClass({ variant: "secondary", size: "sm" })}
+              >
+                Lanjut jualan
+              </Link>
+              <Link
+                href="/shift/close"
+                className={buttonClass({ variant: "dark", size: "sm" })}
+              >
+                Tutup shift
+              </Link>
+            </>
+          ) : null}
+          {user.role === "STAFF" && isClosed ? (
+            <Link
+              href="/shift/open"
+              className={buttonClass({ variant: "primary", size: "sm" })}
+            >
+              Buka shift baru
+              <ArrowRight className="size-3.5" />
+            </Link>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-[1.5fr_1fr] lg:items-start">
+        <div className="space-y-4">
+          <section className="relative overflow-hidden rounded-[26px] bg-espresso p-5 text-white sm:p-6">
+            <div className="pointer-events-none absolute -top-20 -right-14 size-64 rounded-full bg-brand/25 blur-3xl" />
+            <div className="pointer-events-none absolute -bottom-28 left-1/4 size-56 rounded-full bg-sun/10 blur-3xl" />
+            <div className="dotted-light pointer-events-none absolute inset-0 opacity-20" />
+            <div className="relative">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[10px] font-bold tracking-[0.1em] text-white/40 uppercase">
+                  Total omzet
+                </p>
+                <span className="flex items-center gap-1.5 text-[10px] text-white/40">
+                  <Clock3 className="size-3" />
+                  {formatTime(shift.openedAt)} —{" "}
+                  {shift.closedAt ? formatTime(shift.closedAt) : "sekarang"}
+                </span>
+              </div>
+              <p className="mt-2 font-display text-[clamp(2.4rem,6vw,3.4rem)] leading-none font-extrabold tracking-[-0.035em]">
+                {formatRupiah(shift.totals.totalSales)}
+              </p>
+              <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <div className="rounded-xl border border-white/10 bg-white/[0.06] px-3 py-2.5">
+                  <p className="text-[9px] text-white/40">Transaksi</p>
+                  <p className="mt-0.5 text-[14px] font-bold">
+                    {shift.totals.totalTransactions}×
+                  </p>
+                </div>
+                <div className="rounded-xl border border-white/10 bg-white/[0.06] px-3 py-2.5">
+                  <p className="text-[9px] text-white/40">Item terjual</p>
+                  <p className="mt-0.5 text-[14px] font-bold">
+                    {shift.totals.totalItemsSold}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-white/10 bg-white/[0.06] px-3 py-2.5">
+                  <p className="text-[9px] text-white/40">Tunai</p>
+                  <p className="mt-0.5 truncate text-[14px] font-bold">
+                    {formatRupiah(shift.totals.totalCashSales)}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-white/10 bg-white/[0.06] px-3 py-2.5">
+                  <p className="text-[9px] text-white/40">QRIS</p>
+                  <p className="mt-0.5 truncate text-[14px] font-bold">
+                    {formatRupiah(shift.totals.totalQrisSales)}
+                  </p>
+                </div>
+              </div>
+              <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-white/10 pt-3 text-[10px] text-white/35">
+                <span className="flex items-center gap-1">
+                  <CalendarClock className="size-3" />
+                  Durasi {shiftDuration(shift.openedAt, shift.closedAt)}
+                </span>
+                <span>Dibuka {formatDateTime(shift.openedAt)}</span>
+                {shift.closedAt ? (
+                  <span>Ditutup {formatDateTime(shift.closedAt)}</span>
+                ) : null}
+              </div>
+            </div>
+          </section>
+
+          <section className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-3">
+            <MiniStat
+              label="Omzet"
+              value={formatRupiah(shift.totals.totalSales)}
+              icon={<ReceiptText className="size-3.5" />}
+            />
+            <MiniStat
+              label="Transaksi"
+              value={`${shift.totals.totalTransactions}`}
+              icon={<ReceiptText className="size-3.5" />}
+            />
+            <MiniStat
+              label="Item terjual"
+              value={`${shift.totals.totalItemsSold}`}
+              icon={<Cookie className="size-3.5" />}
+            />
+            <MiniStat
+              label="Selisih kas"
+              value={isClosed ? formatRupiah(difference) : "—"}
+              icon={<Wallet className="size-3.5" />}
+              tone={
+                !isClosed ? "neutral" : difference === 0 ? "success" : "danger"
+              }
+            />
+          </section>
+
+          <section className="card overflow-hidden">
+            <div className="flex items-center justify-between border-b border-line/80 px-4 py-3.5 sm:px-5">
+              <div>
+                <h2 className="font-display text-base font-bold text-ink">
+                  Daftar transaksi
+                </h2>
+                <p className="mt-0.5 text-[10px] text-muted">
+                  {shift.transactions.length} transaksi di shift ini
+                </p>
+              </div>
+              <Badge tone="neutral">{shift.totals.totalItemsSold} item</Badge>
+            </div>
+
+            {shift.transactions.length > 0 ? (
+              <div className="divide-y divide-line/70">
+                {shift.transactions.map((transaction) => (
+                  <div
+                    key={transaction.id}
+                    className="px-4 py-3.5 sm:px-5"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="flex items-center gap-2 text-[12px] font-bold text-ink">
+                          {formatTime(transaction.createdAt)}
+                          <span className="text-[10px] font-normal text-muted">
+                            {transaction.invoiceNumber}
+                          </span>
+                        </p>
+                        <div className="mt-1.5 space-y-1">
+                          {transaction.items.map((item, index) => (
+                            <div
+                              key={`${transaction.id}-${index}`}
+                              className="flex items-baseline justify-between gap-3 text-[11px]"
+                            >
+                              <span className="text-[#6f5b4c]">
+                                {item.productName}{" "}
+                                <span className="text-muted">
+                                  ×{item.quantity}
+                                </span>
+                              </span>
+                              <span className="shrink-0 text-[10px] text-muted">
+                                {formatRupiah(item.subtotal)}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="shrink-0 text-right">
+                        <p className="text-[13px] font-bold text-ink">
+                          {formatRupiah(transaction.total)}
+                        </p>
+                        <span
+                          className={`mt-1 inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[8px] font-bold ${
+                            transaction.paymentMethod === "CASH"
+                              ? "bg-leaf-soft text-leaf"
+                              : "bg-sky-50 text-sky-700"
+                          }`}
+                        >
+                          {transaction.paymentMethod === "CASH" ? (
+                            <Banknote className="size-2.5" />
+                          ) : (
+                            <QrCode className="size-2.5" />
+                          )}
+                          {transaction.paymentMethod === "CASH" ? "Tunai" : "QRIS"}
+                        </span>
+                      </div>
+                    </div>
+                    {transaction.paymentMethod === "CASH" &&
+                    transaction.changeAmount > 0 ? (
+                      <p className="mt-1 text-right text-[9px] text-muted">
+                        Diterima {formatRupiah(transaction.cashReceived)} · kembali{" "}
+                        {formatRupiah(transaction.changeAmount)}
+                      </p>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="p-4 sm:p-5">
+                <EmptyState
+                  icon={<ReceiptText className="size-5" />}
+                  title="Belum ada transaksi"
+                  description="Shift ini belum memiliki transaksi yang tercatat."
+                />
+              </div>
+            )}
+          </section>
+        </div>
+
+        <div className="space-y-4">
+          <section className="card p-4 sm:p-5">
+            <h2 className="font-display text-base font-bold text-ink">
+              Rekonsiliasi kas
+            </h2>
+            <div className="mt-3.5 space-y-3">
+              <Row
+                label="Modal awal"
+                value={formatRupiah(shift.openingCash)}
+                icon={<Wallet className="size-3.5" />}
+              />
+              <Row
+                label="Penjualan tunai"
+                value={`+ ${formatRupiah(shift.totals.totalCashSales)}`}
+                icon={<Banknote className="size-3.5" />}
+              />
+              <div className="flex items-center justify-between border-t border-dashed border-line pt-3">
+                <span className="text-[12px] font-semibold text-ink">
+                  Kas seharusnya
+                </span>
+                <span className="font-display text-[15px] font-bold text-ink">
+                  {formatRupiah(shift.expectedCash ?? 0)}
+                </span>
+              </div>
+              {isClosed ? (
+                <>
+                  <Row
+                    label="Uang fisik dihitung"
+                    value={formatRupiah(shift.closingCash ?? 0)}
+                    icon={<Wallet className="size-3.5" />}
+                  />
+                  <div
+                    className={`flex items-center justify-between rounded-xl px-3 py-2.5 ${
+                      difference === 0
+                        ? "bg-leaf-soft"
+                        : difference > 0
+                          ? "bg-sun-soft"
+                          : "bg-berry-soft"
+                    }`}
+                  >
+                    <span
+                      className={`text-[11px] font-semibold ${
+                        difference === 0
+                          ? "text-leaf"
+                          : difference > 0
+                            ? "text-[#81631b]"
+                            : "text-berry"
+                      }`}
+                    >
+                      {difference === 0
+                        ? "Kas sesuai"
+                        : difference > 0
+                          ? "Kas lebih"
+                          : "Kas kurang"}
+                    </span>
+                    <span
+                      className={`font-display text-base font-extrabold ${
+                        difference === 0
+                          ? "text-leaf"
+                          : difference > 0
+                            ? "text-[#81631b]"
+                            : "text-berry"
+                      }`}
+                    >
+                      {formatRupiah(difference)}
+                    </span>
+                  </div>
+                </>
+              ) : (
+                <div className="rounded-xl bg-sun-soft px-3 py-2.5 text-[10px] leading-relaxed text-[#81631b]">
+                  Uang fisik belum dihitung. Lakukan saat menutup shift.
+                </div>
+              )}
+              <Row
+                label="Penjualan QRIS"
+                value={formatRupiah(shift.totals.totalQrisSales)}
+                icon={<QrCode className="size-3.5" />}
+                muted
+              />
+            </div>
+
+            {shift.notes ? (
+              <div className="mt-3 rounded-xl bg-[#f8f1e8] px-3 py-2.5">
+                <p className="text-[9px] font-bold tracking-wide text-muted uppercase">
+                  Catatan staff
+                </p>
+                <p className="mt-1 text-[11px] leading-relaxed text-[#6f5b4c]">
+                  {shift.notes}
+                </p>
+              </div>
+            ) : null}
+          </section>
+
+          <section className="card overflow-hidden">
+            <div className="flex items-center justify-between border-b border-line/80 px-4 py-3">
+              <h2 className="font-display text-base font-bold text-ink">
+                Rekap stok
+              </h2>
+              <span className="text-[10px] text-muted">
+                {initialStock - shift.totals.totalItemsSold} dari {initialStock} sisa
+              </span>
+            </div>
+            <div className="max-h-[300px] divide-y divide-line/70 overflow-y-auto">
+              {shift.stock.map((item) => (
+                <div
+                  key={item.id}
+                  className="flex items-center justify-between gap-3 px-4 py-2.5"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-[11px] font-semibold text-ink">
+                      {item.productName}
+                    </p>
+                    <p className="mt-0.5 text-[9px] text-muted">
+                      {formatRupiah(item.unitPrice)} · {item.soldQty} terjual
+                    </p>
+                  </div>
+                  <span
+                    className={`shrink-0 rounded-full px-2 py-1 text-[9px] font-bold ${
+                      item.remaining === 0
+                        ? "bg-berry-soft text-berry"
+                        : "bg-[#f5ede4] text-[#816b59]"
+                    }`}
+                  >
+                    {item.remaining === 0 ? "Habis" : `${item.remaining} sisa`}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          <section className="card p-4 sm:p-5">
+            <h2 className="font-display text-base font-bold text-ink">
+              Info shift
+            </h2>
+            <div className="mt-3 flex items-center gap-2.5">
+              <Avatar name={shift.staff.name} size="sm" />
+              <div className="min-w-0">
+                <p className="truncate text-[12px] font-semibold text-ink">
+                  {shift.staff.name}
+                </p>
+                <p className="text-[10px] text-muted">
+                  @{shift.staff.username}
+                </p>
+              </div>
+            </div>
+            <div className="mt-3 space-y-2 border-t border-dashed border-line pt-3 text-[10px]">
+              <div className="flex justify-between gap-2">
+                <span className="text-muted">Cabang</span>
+                <span className="text-right font-semibold text-ink">
+                  {shift.branch.name}
+                </span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-muted">Dibuka</span>
+                <span className="text-right font-semibold text-ink">
+                  {formatDateTime(shift.openedAt)}
+                </span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-muted">Ditutup</span>
+                <span className="text-right font-semibold text-ink">
+                  {shift.closedAt ? formatDateTime(shift.closedAt) : "—"}
+                </span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-muted">Produk tersisa</span>
+                <span className="text-right font-semibold text-ink">
+                  {remainingStock} pcs
+                </span>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function MiniStat({
+  label,
+  value,
+  icon,
+  tone = "neutral",
+}: {
+  label: string;
+  value: string;
+  icon: React.ReactNode;
+  tone?: "neutral" | "success" | "danger";
+}) {
+  return (
+    <div className="card-flat p-3">
+      <div className="flex items-center gap-1.5 text-muted">
+        {icon}
+        <p className="text-[9px] font-semibold">{label}</p>
+      </div>
+      <p
+        className={`mt-1.5 truncate font-display text-[15px] font-bold ${
+          tone === "success"
+            ? "text-leaf"
+            : tone === "danger"
+              ? "text-berry"
+              : "text-ink"
+        }`}
+      >
+        {value}
+      </p>
+    </div>
+  );
+}
+
+function Row({
+  label,
+  value,
+  icon,
+  muted,
+}: {
+  label: string;
+  value: string;
+  icon?: React.ReactNode;
+  muted?: boolean;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-3 text-[11px]">
+      <span className="flex items-center gap-2 text-muted">
+        {icon}
+        {label}
+      </span>
+      <span className={`font-semibold ${muted ? "text-muted" : "text-ink"}`}>
+        {value}
+      </span>
+    </div>
+  );
+}

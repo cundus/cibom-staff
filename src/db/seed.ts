@@ -1,0 +1,460 @@
+import "dotenv/config";
+import bcrypt from "bcryptjs";
+import { eq, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { Pool } from "pg";
+import {
+  branches,
+  products,
+  shiftStock,
+  shifts,
+  transactionItems,
+  transactions,
+  users,
+} from "./schema";
+
+const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+const db = drizzle(pool);
+
+function pad(value: number) {
+  return String(value).padStart(2, "0");
+}
+
+function jakartaDateKey(offsetDays = 0) {
+  const date = new Date(Date.now() + offsetDays * 86_400_000);
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(date);
+}
+
+function atJakarta(offsetDays: number, hour: number, minute = 0) {
+  return new Date(
+    `${jakartaDateKey(offsetDays)}T${pad(hour)}:${pad(minute)}:00+07:00`,
+  );
+}
+
+// Deterministic pseudo-random generator keeps demo reports stable.
+function createRandom(seed: number) {
+  let value = seed;
+  return () => {
+    value = (value * 9301 + 49297) % 233280;
+    return value / 233280;
+  };
+}
+
+type CatalogItem = {
+  id: string;
+  name: string;
+  category: string;
+  sellPrice: number;
+};
+
+const catalog = [
+  { name: "Cireng Bumbu Rujak", category: "Gorengan", sellPrice: 10_000 },
+  { name: "Pisang Goreng Keju", category: "Gorengan", sellPrice: 12_000 },
+  { name: "Tahu Crispy", category: "Gorengan", sellPrice: 10_000 },
+  { name: "Sosis Bakar", category: "Gorengan", sellPrice: 15_000 },
+  { name: "Kentang Spiral", category: "Snack", sellPrice: 15_000 },
+  { name: "Basreng Pedas", category: "Snack", sellPrice: 8_000 },
+  { name: "Makaroni Pedas", category: "Snack", sellPrice: 8_000 },
+  { name: "Seblak Mini", category: "Snack", sellPrice: 12_000 },
+  { name: "Es Teh Jumbo", category: "Minuman", sellPrice: 5_000 },
+  { name: "Lemon Tea", category: "Minuman", sellPrice: 8_000 },
+  { name: "Es Jeruk", category: "Minuman", sellPrice: 8_000 },
+  { name: "Air Mineral", category: "Minuman", sellPrice: 4_000 },
+  { name: "Mie Gemez", category: "Snack", sellPrice: 7_000 },
+  { name: "Otak-Otak Bakar", category: "Gorengan", sellPrice: 13_000 },
+];
+
+let seededCatalog: CatalogItem[] = [];
+let invoiceCounter = 1;
+
+function invoiceNumber(date: Date) {
+  const dateKey = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  })
+    .format(date)
+    .replaceAll("-", "");
+  return `CBM-${dateKey}-${String(invoiceCounter++).padStart(3, "0")}`;
+}
+
+type SeedShiftOptions = {
+  staffId: string;
+  branchId: string;
+  openedAt: Date;
+  closedAt?: Date;
+  openingCash: number;
+  productOffset: number;
+  stockCount: number;
+  transactionCount: number;
+  seed: number;
+  active?: boolean;
+};
+
+async function seedShift(options: SeedShiftOptions) {
+  const random = createRandom(options.seed);
+  const selected = Array.from({ length: options.stockCount }, (_, index) => {
+    const product =
+      seededCatalog[(options.productOffset + index) % seededCatalog.length];
+    return {
+      ...product,
+      openingStock: 18 + Math.floor(random() * 22),
+    };
+  });
+
+  const [shift] = await db
+    .insert(shifts)
+    .values({
+      staffId: options.staffId,
+      branchId: options.branchId,
+      status: options.active ? "OPEN" : "CLOSED",
+      openingCash: options.openingCash,
+      openedAt: options.openedAt,
+      closedAt: options.closedAt,
+    })
+    .returning();
+
+  const stockRows = await db
+    .insert(shiftStock)
+    .values(
+      selected.map((item, index) => ({
+        shiftId: shift.id,
+        productId: item.id,
+        productName: item.name,
+        category: item.category,
+        unitPrice: item.sellPrice,
+        openingStock: item.openingStock,
+        sortOrder: index,
+      })),
+    )
+    .returning();
+
+  let totalSales = 0;
+  let totalCashSales = 0;
+  let totalQrisSales = 0;
+  let totalItemsSold = 0;
+
+  for (let t = 0; t < options.transactionCount; t++) {
+    const available = stockRows.filter(
+      (row) => row.soldQty < row.openingStock,
+    );
+    if (available.length === 0) break;
+
+    const lineCount = 1 + Math.floor(random() * 3);
+    const chosen = [...available]
+      .sort(() => random() - 0.5)
+      .slice(0, Math.min(lineCount, available.length));
+
+    const lines: {
+      row: (typeof stockRows)[number];
+      quantity: number;
+      subtotal: number;
+    }[] = [];
+
+    for (const row of chosen) {
+      const maxQty = Math.max(
+        1,
+        Math.min(row.openingStock - row.soldQty, 3),
+      );
+      const quantity = 1 + Math.floor(random() * maxQty);
+      lines.push({
+        row,
+        quantity,
+        subtotal: row.unitPrice * quantity,
+      });
+    }
+
+    const total = lines.reduce((sum, line) => sum + line.subtotal, 0);
+    if (total <= 0) continue;
+
+    const method = random() > 0.27 ? "CASH" : "QRIS";
+    const cashReceived =
+      method === "CASH"
+        ? Math.ceil((total + Math.floor(random() * 4) * 2_000) / 5_000) *
+          5_000
+        : total;
+    const elapsedMinutes = Math.max(
+      10,
+      Math.min(
+        options.closedAt
+          ? (options.closedAt.getTime() - options.openedAt.getTime()) /
+              60_000 -
+              20
+          : (Date.now() - options.openedAt.getTime()) / 60_000 - 5,
+        600,
+      ),
+    );
+    const createdAt = new Date(
+      options.openedAt.getTime() +
+        Math.floor((elapsedMinutes * 60_000 * (t + 1)) / (options.transactionCount + 1)),
+    );
+
+    const [transaction] = await db
+      .insert(transactions)
+      .values({
+        shiftId: shift.id,
+        staffId: options.staffId,
+        branchId: options.branchId,
+        invoiceNumber: invoiceNumber(createdAt),
+        paymentMethod: method,
+        total,
+        cashReceived,
+        changeAmount: cashReceived - total,
+        createdAt,
+      })
+      .returning();
+
+    await db.insert(transactionItems).values(
+      lines.map((line) => ({
+        transactionId: transaction.id,
+        shiftStockId: line.row.id,
+        productId: line.row.productId,
+        productName: line.row.productName,
+        unitPrice: line.row.unitPrice,
+        quantity: line.quantity,
+        subtotal: line.subtotal,
+      })),
+    );
+
+    for (const line of lines) {
+      await db
+        .update(shiftStock)
+        .set({ soldQty: sql`${shiftStock.soldQty} + ${line.quantity}` })
+        .where(eq(shiftStock.id, line.row.id));
+      line.row.soldQty += line.quantity;
+    }
+
+    totalSales += total;
+    totalItemsSold += lines.reduce((sum, line) => sum + line.quantity, 0);
+    if (method === "CASH") totalCashSales += total;
+    else totalQrisSales += total;
+  }
+
+  if (!options.active) {
+    const expectedCash = options.openingCash + totalCashSales;
+    const difference = [
+      0,
+      0,
+      0,
+      0,
+      -2_000,
+      -5_000,
+      1_000,
+    ][Math.floor(random() * 7)];
+    await db
+      .update(shifts)
+      .set({
+        closingCash: expectedCash + difference,
+        expectedCash,
+        cashDifference: difference,
+        totalSales,
+        totalCashSales,
+        totalQrisSales,
+        totalTransactions: options.transactionCount,
+        totalItemsSold,
+        notes:
+          difference === 0
+            ? "Tutup shift sesuai perhitungan kas."
+            : "Ada selisih kas, sudah dicek bersama pemilik.",
+      })
+      .where(eq(shifts.id, shift.id));
+  }
+
+  return shift;
+}
+
+async function main() {
+  console.log("Seeding CIBOM demo data...");
+
+  await db.execute(sql`
+    TRUNCATE TABLE
+      transaction_items,
+      transactions,
+      shift_stock,
+      shifts,
+      products,
+      branches,
+      users
+    RESTART IDENTITY CASCADE
+  `);
+
+  const adminPassword = await bcrypt.hash("admin123", 10);
+  const staffPassword = await bcrypt.hash("staff123", 10);
+
+  const insertedUsers = await db
+    .insert(users)
+    .values([
+      {
+        name: "Bagas Pratama",
+        username: "admin",
+        email: "admin@cibom.id",
+        phone: "081200000001",
+        passwordHash: adminPassword,
+        role: "ADMIN",
+      },
+      {
+        name: "Rina Kartika",
+        username: "rina",
+        email: "rina@cibom.id",
+        phone: "081200000002",
+        passwordHash: staffPassword,
+        role: "STAFF",
+      },
+      {
+        name: "Dimas Saputra",
+        username: "dimas",
+        email: "dimas@cibom.id",
+        phone: "081200000003",
+        passwordHash: staffPassword,
+        role: "STAFF",
+      },
+    ])
+    .returning();
+
+  const admin = insertedUsers.find((user) => user.role === "ADMIN")!;
+  const rina = insertedUsers.find((user) => user.username === "rina")!;
+  const dimas = insertedUsers.find((user) => user.username === "dimas")!;
+
+  const insertedBranches = await db
+    .insert(branches)
+    .values([
+      {
+        name: "Gerobak Alun-Alun",
+        address: "Jl. Merdeka No. 12, dekat taman kota",
+        createdById: admin.id,
+      },
+      {
+        name: "Gerobak Stasiun",
+        address: "Area parkir timur Stasiun Kota",
+        createdById: admin.id,
+      },
+      {
+        name: "Gerobak Kampus",
+        address: "Depan gerbang kampus, Jl. Pendidikan",
+        createdById: admin.id,
+      },
+    ])
+    .returning();
+
+  const insertedProducts = await db
+    .insert(products)
+    .values(
+      catalog.map((product) => ({
+        ...product,
+        createdById: admin.id,
+      })),
+    )
+    .returning();
+
+  // Map the inserted products back in catalog order.
+  seededCatalog = insertedProducts.map((product) => ({
+    id: product.id,
+    name: product.name,
+    category: product.category,
+    sellPrice: product.sellPrice,
+  }));
+
+  const branchIds = insertedBranches.map((branch) => branch.id);
+
+  await seedShift({
+    staffId: rina.id,
+    branchId: branchIds[0],
+    openedAt: atJakarta(-1, 9, 15),
+    closedAt: atJakarta(-1, 17, 5),
+    openingCash: 200_000,
+    productOffset: 0,
+    stockCount: 7,
+    transactionCount: 8,
+    seed: 11,
+  });
+
+  await seedShift({
+    staffId: dimas.id,
+    branchId: branchIds[1],
+    openedAt: atJakarta(-2, 10, 0),
+    closedAt: atJakarta(-2, 18, 0),
+    openingCash: 150_000,
+    productOffset: 4,
+    stockCount: 6,
+    transactionCount: 7,
+    seed: 24,
+  });
+
+  await seedShift({
+    staffId: rina.id,
+    branchId: branchIds[2],
+    openedAt: atJakarta(-3, 9, 45),
+    closedAt: atJakarta(-3, 16, 30),
+    openingCash: 250_000,
+    productOffset: 2,
+    stockCount: 7,
+    transactionCount: 6,
+    seed: 37,
+  });
+
+  await seedShift({
+    staffId: dimas.id,
+    branchId: branchIds[0],
+    openedAt: atJakarta(-4, 10, 15),
+    closedAt: atJakarta(-4, 17, 45),
+    openingCash: 200_000,
+    productOffset: 6,
+    stockCount: 6,
+    transactionCount: 5,
+    seed: 48,
+  });
+
+  await seedShift({
+    staffId: rina.id,
+    branchId: branchIds[1],
+    openedAt: atJakarta(-5, 9, 0),
+    closedAt: atJakarta(-5, 16, 15),
+    openingCash: 150_000,
+    productOffset: 8,
+    stockCount: 6,
+    transactionCount: 7,
+    seed: 52,
+  });
+
+  await seedShift({
+    staffId: dimas.id,
+    branchId: branchIds[2],
+    openedAt: atJakarta(-6, 10, 30),
+    closedAt: atJakarta(-6, 18, 10),
+    openingCash: 250_000,
+    productOffset: 1,
+    stockCount: 7,
+    transactionCount: 6,
+    seed: 63,
+  });
+
+  await seedShift({
+    staffId: dimas.id,
+    branchId: branchIds[1],
+    openedAt: new Date(Date.now() - 2 * 60 * 60 * 1000),
+    openingCash: 150_000,
+    productOffset: 3,
+    stockCount: 6,
+    transactionCount: 4,
+    seed: 77,
+    active: true,
+  });
+
+  await pool.end();
+  console.log("Seed selesai.");
+  console.log("Admin : admin / admin123");
+  console.log("Staff : rina / staff123");
+  console.log("Staff : dimas / staff123");
+}
+
+main().catch(async (error) => {
+  console.error(error);
+  await pool.end();
+  process.exit(1);
+});
