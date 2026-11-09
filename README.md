@@ -138,6 +138,51 @@ drizzle/                   # SQL migration yang ter-generate
 | `PATCH` | `/api/admin/products/:id` | Admin |
 | `GET` | `/api/admin/reports/export` | Admin |
 
+## Database produksi
+
+Koneksi database produksi dipisahkan dari database lokal:
+
+- `.env` — database development lokal (diabaikan Git).
+- `.env.production` — database produksi (diabaikan Git).
+
+Isi `.env.production`:
+
+```dotenv
+DATABASE_URL=postgresql://...
+SESSION_SECRET=<secret-acak-minimal-32-karakter>
+```
+
+Terapkan migrasi ke database produksi:
+
+```bash
+pnpm db:migrate:prod
+```
+
+Buat akun admin pertama (hanya bisa dijalankan jika database belum memiliki
+admin). Contoh di PowerShell:
+
+```powershell
+$env:BOOTSTRAP_ADMIN_NAME="Nama Admin"
+$env:BOOTSTRAP_ADMIN_USERNAME="admin"
+$env:BOOTSTRAP_ADMIN_PASSWORD="password-kuat-minimal-8-karakter"
+$env:BOOTSTRAP_ADMIN_EMAIL="admin@domain.com"   # opsional
+$env:BOOTSTRAP_ADMIN_PHONE="0812xxxxxxx"        # opsional
+pnpm db:bootstrap-admin:prod
+Remove-Item Env:BOOTSTRAP_ADMIN_PASSWORD
+```
+
+Untuk bash/zsh, set variabel yang sama sebelum `pnpm db:bootstrap-admin:prod`.
+Script ini tidak mencetak password dan tidak mengisi data demo.
+
+Lalu build dan jalankan aplikasi dalam mode produksi:
+
+```bash
+pnpm build
+pnpm start
+```
+
+> **Penting:** jangan menjalankan `pnpm db:seed` terhadap database produksi. Perintah tersebut menghapus seluruh tabel dan mengisi data demo. Database produksi saat ini sudah memiliki skema yang dimigrasikan, tetapi belum berisi akun pengguna atau data bisnis.
+
 ## Catatan produksi
 
 - Gunakan HTTPS agar `Secure` cookie aktif.

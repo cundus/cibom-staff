@@ -9,6 +9,8 @@
     "lint": "eslint",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/db/migrate.ts",
+    "db:migrate:prod": "node --env-file=.env.production --import tsx src/db/migrate.ts",
+    "db:bootstrap-admin:prod": "node --env-file=.env.production --import tsx src/db/bootstrap-admin.ts",
     "db:seed": "tsx src/db/seed.ts",
     "db:setup": "pnpm db:generate && pnpm db:migrate && pnpm db:seed",
     "db:studio": "drizzle-kit studio",
