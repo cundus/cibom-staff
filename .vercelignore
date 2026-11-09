@@ -1,0 +1,9 @@
+# Local secrets must never be part of a deployment upload.
+# Production values are injected by Vercel Environment Variables.
+.env
+.env.*
+.env.local
+.env.production
+.env.development
+.screenshots
+*.log
