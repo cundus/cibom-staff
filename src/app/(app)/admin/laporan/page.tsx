@@ -29,6 +29,7 @@ import {
 } from "@/lib/queries";
 import {
   formatDate,
+  formatDateTime,
   formatRupiah,
   formatTime,
   jakartaDateKey,
@@ -331,7 +332,7 @@ export default async function ReportsPage({
         ) : null}
       </section>
 
-      <div className="grid grid-cols-2 gap-2.5 xl:grid-cols-4 sm:gap-4">
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-4 xl:grid-cols-3">
         <StatCard
           label="Total omzet"
           value={formatRupiah(data.metrics.totalSales)}
@@ -341,6 +342,20 @@ export default async function ReportsPage({
               ? "Sesuai filter aktif"
               : "Semua cabang"
           }
+        />
+        <StatCard
+          label="Total pengeluaran"
+          value={formatRupiah(data.metrics.totalExpenses)}
+          icon={<Wallet className="size-4" />}
+          accent="sun"
+          hint={`${data.expenses.length} pengeluaran dalam periode terpilih`}
+        />
+        <StatCard
+          label="Hasil setelah pengeluaran"
+          value={formatRupiah(data.metrics.netSales)}
+          icon={<Banknote className="size-4" />}
+          accent={data.metrics.netSales >= 0 ? "leaf" : "sun"}
+          hint="Omzet tunai + QRIS dikurangi pengeluaran shift"
         />
         <StatCard
           label="Transaksi"
@@ -366,7 +381,7 @@ export default async function ReportsPage({
       </div>
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] xl:gap-5">
-        <div className="space-y-4 xl:space-y-5">
+        <div className="min-w-0 space-y-4 xl:space-y-5">
           <section className="card p-4 sm:p-5">
             <div className="flex items-start justify-between gap-3">
               <div>
@@ -450,7 +465,7 @@ export default async function ReportsPage({
                   Performa cabang
                 </h2>
                 <p className="mt-0.5 text-[10px] text-muted">
-                  Omzet per gerobak
+                  Omzet, pengeluaran, dan hasil per gerobak
                 </p>
               </div>
               <Store className="size-4 text-[#b7a18e]" />
@@ -473,12 +488,16 @@ export default async function ReportsPage({
                         {formatRupiah(branch.totalSales)}
                       </span>
                     </div>
+                    <div className="mt-1 ml-7 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-muted">
+                      <span>Pengeluaran {formatRupiah(branch.totalExpenses)}</span>
+                      <span className="font-semibold text-ink">Hasil {formatRupiah(branch.netSales)}</span>
+                    </div>
                     <div className="mt-1.5 ml-7 h-1.5 overflow-hidden rounded-full bg-[#f4e9dd]">
                       <div
                         className="h-full rounded-full bg-gradient-to-r from-[#d98a54] to-sun"
                         style={{
                           width: `${Math.max(
-                            4,
+                            branch.totalSales > 0 ? 4 : 0,
                             (branch.totalSales / maxBranch) * 100,
                           )}%`,
                         }}
@@ -492,7 +511,7 @@ export default async function ReportsPage({
                 <EmptyState
                   icon={<Store className="size-5" />}
                   title="Belum ada data cabang"
-                  description="Transaksi akan muncul setelah ada penjualan pada periode ini."
+                  description="Data akan muncul setelah ada penjualan atau pengeluaran pada periode ini."
                   className="py-8"
                 />
               </div>
@@ -501,9 +520,10 @@ export default async function ReportsPage({
 
           <section className="card overflow-hidden">
             <div className="flex items-center justify-between border-b border-line/80 px-4 py-3.5 sm:px-5">
-              <h2 className="font-display text-base font-bold text-ink">
-                Riwayat shift
-              </h2>
+              <div>
+                <h2 className="font-display text-base font-bold text-ink">Riwayat shift</h2>
+                <p className="mt-0.5 text-[10px] text-muted">Total sepanjang shift, berdasarkan tanggal buka shift.</p>
+              </div>
               <span className="text-[10px] text-muted">
                 {data.shifts.length} shift
               </span>
@@ -582,6 +602,12 @@ export default async function ReportsPage({
                         <span className="block text-[9px] text-muted">
                           {shift.totalTransactions} trx
                         </span>
+                        <span className="block text-[9px] text-muted">
+                          Pengeluaran {formatRupiah(shift.totalExpenses)}
+                        </span>
+                        <span className="block text-[9px] font-semibold text-ink">
+                          Hasil {formatRupiah(shift.netSales)}
+                        </span>
                       </div>
                       <div className="mt-1 flex items-center justify-between sm:mt-0 sm:block sm:text-right">
                         <span className="text-[10px] text-muted sm:hidden">
@@ -619,7 +645,7 @@ export default async function ReportsPage({
           </section>
         </div>
 
-        <div className="space-y-4 xl:space-y-5">
+        <div className="min-w-0 space-y-4 xl:space-y-5">
           <section className="card p-4 sm:p-5">
             <div className="flex items-center justify-between">
               <h2 className="font-display text-base font-bold text-ink">
@@ -698,6 +724,35 @@ export default async function ReportsPage({
                   : `Ada akumulasi selisih kas ${formatRupiah(data.cashVariance)} dari shift yang ditutup.`}
               </p>
             </div>
+          </section>
+
+          <section className="card overflow-hidden">
+            <div className="border-b border-line/80 px-4 py-3.5 sm:px-5">
+              <h2 className="font-display text-base font-bold text-ink">Rincian pengeluaran</h2>
+              <p className="mt-0.5 text-[10px] text-muted">
+                Berdasarkan waktu pencatatan. {data.expenses.length} pengeluaran sesuai filter.
+              </p>
+            </div>
+            {data.expenses.length > 0 ? (
+              <>
+                <div className="divide-y divide-line/70">
+                  {data.expenses.slice(0, 12).map((expense) => (
+                    <Link key={expense.id} href={`/shifts/${expense.shiftId}`}
+                      className="flex items-start justify-between gap-3 px-4 py-3 hover:bg-[#fffaf3] sm:px-5">
+                      <div className="min-w-0">
+                        <p className="break-words text-xs font-semibold text-ink">{expense.description}</p>
+                        <p className="mt-1 break-words text-[10px] text-muted">{expense.branchName} · {expense.staffName}</p>
+                        <p className="mt-0.5 text-[10px] text-muted">{formatDateTime(expense.createdAt)}</p>
+                      </div>
+                      <span className="shrink-0 text-xs font-bold text-berry">{formatRupiah(expense.amount)}</span>
+                    </Link>
+                  ))}
+                </div>
+                {data.expenses.length > 12 ? (
+                  <p className="px-4 py-3 text-[10px] text-muted sm:px-5">Menampilkan 12 terbaru. Unduh CSV untuk seluruh rincian.</p>
+                ) : null}
+              </>
+            ) : <p className="p-4 text-xs text-muted sm:p-5">Belum ada pengeluaran pada periode dan filter ini.</p>}
           </section>
 
           <section className="card p-4 sm:p-5">

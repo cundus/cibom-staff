@@ -638,6 +638,34 @@ export type ReportFilters = {
   staffId?: string;
 };
 
+export async function getReportExpenses(filters: ReportFilters) {
+  const { from, to } = jakartaRange(filters.fromKey, filters.toKey);
+  const clauses: SQL[] = [
+    gte(shiftExpenses.createdAt, from),
+    lte(shiftExpenses.createdAt, to),
+  ];
+  if (filters.branchId) clauses.push(eq(shifts.branchId, filters.branchId));
+  if (filters.staffId) clauses.push(eq(shifts.staffId, filters.staffId));
+
+  return db
+    .select({
+      id: shiftExpenses.id,
+      shiftId: shiftExpenses.shiftId,
+      description: shiftExpenses.description,
+      amount: shiftExpenses.amount,
+      createdAt: shiftExpenses.createdAt,
+      branchId: shifts.branchId,
+      branchName: branches.name,
+      staffName: users.name,
+    })
+    .from(shiftExpenses)
+    .innerJoin(shifts, eq(shifts.id, shiftExpenses.shiftId))
+    .innerJoin(branches, eq(branches.id, shifts.branchId))
+    .innerJoin(users, eq(users.id, shifts.staffId))
+    .where(and(...clauses))
+    .orderBy(desc(shiftExpenses.createdAt));
+}
+
 export async function getReportData(filters: ReportFilters) {
   const { from, to } = jakartaRange(filters.fromKey, filters.toKey);
   const dateFilter: DateFilter = {
@@ -663,6 +691,7 @@ export async function getReportData(filters: ReportFilters) {
     branchRows,
     staffOptions,
     branchOptions,
+    expenses,
   ] = await Promise.all([
     getSalesMetrics(dateFilter),
     getDailySeries(dateFilter),
@@ -679,6 +708,7 @@ export async function getReportData(filters: ReportFilters) {
         cashDifference: shifts.cashDifference,
         totalSales: shifts.totalSales,
         totalTransactions: shifts.totalTransactions,
+        totalExpenses: sql<number>`(select coalesce(sum(${shiftExpenses.amount}), 0) from ${shiftExpenses} where ${shiftExpenses.shiftId} = ${shifts.id})`.mapWith(Number),
         staffName: users.name,
         branchName: branches.name,
       })
@@ -709,6 +739,7 @@ export async function getReportData(filters: ReportFilters) {
       .select({ id: branches.id, name: branches.name })
       .from(branches)
       .orderBy(branches.name),
+    getReportExpenses(filters),
   ]);
 
   // Active shifts keep their live totals in the transactions table, so derive
@@ -742,19 +773,42 @@ export async function getReportData(filters: ReportFilters) {
     (sum, row) => sum + (row.cashDifference ?? 0),
     0,
   );
+  const totalExpenses = expenses.reduce((sum, row) => sum + row.amount, 0);
+  const branchesWithExpenses = new Map(
+    branchRows.map((row) => [row.branchId, { ...row, totalExpenses: 0 }]),
+  );
+  for (const expense of expenses) {
+    const branch = branchesWithExpenses.get(expense.branchId) ?? {
+      branchId: expense.branchId,
+      branchName: expense.branchName,
+      totalSales: 0,
+      transactionCount: 0,
+      totalExpenses: 0,
+    };
+    branch.totalExpenses += expense.amount;
+    branchesWithExpenses.set(expense.branchId, branch);
+  }
 
   return {
     filters,
-    metrics,
+    metrics: {
+      ...metrics,
+      totalExpenses,
+      netSales: metrics.totalSales - totalExpenses,
+    },
     series,
     topProducts,
     recentTransactions,
-    branchRows,
+    expenses: expenses.map((row) => ({ ...row, createdAt: row.createdAt.toISOString() })),
+    branchRows: [...branchesWithExpenses.values()]
+      .map((row) => ({ ...row, netSales: row.totalSales - row.totalExpenses }))
+      .sort((a, b) => b.totalSales - a.totalSales),
     shifts: shiftRows.map((row) => {
       const aggregate = aggregateByShift.get(row.id);
       return {
         ...row,
         totalSales: aggregate?.totalSales ?? row.totalSales,
+        netSales: (aggregate?.totalSales ?? row.totalSales) - row.totalExpenses,
         totalTransactions:
           aggregate?.totalTransactions ?? row.totalTransactions,
         openedAt: row.openedAt.toISOString(),

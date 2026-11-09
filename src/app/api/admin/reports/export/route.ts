@@ -5,6 +5,7 @@ import { apiError, databaseError } from "@/lib/api";
 import { getApiUser } from "@/lib/auth";
 import { formatDateTime, jakartaDateKey, jakartaRange } from "@/lib/format";
 import { isUuid } from "@/lib/validation";
+import { getReportExpenses } from "@/lib/queries";
 
 function csvCell(value: string | number | null) {
   const text = String(value ?? "");
@@ -42,8 +43,10 @@ export async function GET(request: Request) {
     if (branchId) clauses.push(eq(transactions.branchId, branchId));
     if (staffId) clauses.push(eq(transactions.staffId, staffId));
 
-    const rows = await db
+    const [rows, expenses] = await Promise.all([
+      db
       .select({
+        shiftId: transactions.shiftId,
         invoiceNumber: transactions.invoiceNumber,
         createdAt: transactions.createdAt,
         branchName: branches.name,
@@ -59,7 +62,12 @@ export async function GET(request: Request) {
       .innerJoin(users, eq(users.id, transactions.staffId))
       .where(and(...clauses))
       .orderBy(desc(transactions.createdAt))
-      .limit(10_000);
+      .limit(10_001),
+      getReportExpenses({ fromKey, toKey, branchId, staffId }),
+    ]);
+    if (rows.length > 10_000) {
+      return apiError("Maksimal 10.000 transaksi per ekspor. Persempit rentang tanggal atau filter.", 400);
+    }
 
     const header = [
       "No. Invoice",
@@ -71,32 +79,44 @@ export async function GET(request: Request) {
       "Uang Diterima",
       "Kembalian",
       "Catatan",
+      "Jenis",
+      "Pengeluaran",
+      "Hasil setelah pengeluaran",
+      "Shift",
     ];
 
+    const entries = [
+      ...rows.map((row) => ({
+        createdAt: row.createdAt,
+        cells: [
+          row.invoiceNumber, formatDateTime(row.createdAt), row.branchName,
+          row.staffName, row.paymentMethod, row.total, row.cashReceived,
+          row.changeAmount, row.note ?? "", "PENJUALAN", 0, row.total, row.shiftId,
+        ],
+      })),
+      ...expenses.map((expense) => ({
+        createdAt: expense.createdAt,
+        cells: [
+          "", formatDateTime(expense.createdAt), expense.branchName,
+          expense.staffName, "CASH", 0, 0, 0, expense.description,
+          "PENGELUARAN", expense.amount, -expense.amount, expense.shiftId,
+        ],
+      })),
+    ].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    const totalSales = rows.reduce((sum, row) => sum + row.total, 0);
+    const totalExpenses = expenses.reduce((sum, row) => sum + row.amount, 0);
     const lines = [
       header.map(csvCell).join(","),
-      ...rows.map((row) =>
-        [
-          row.invoiceNumber,
-          formatDateTime(row.createdAt),
-          row.branchName,
-          row.staffName,
-          row.paymentMethod,
-          row.total,
-          row.cashReceived,
-          row.changeAmount,
-          row.note ?? "",
-        ]
-          .map(csvCell)
-          .join(","),
-      ),
+      ...entries.map((entry) => entry.cells.map(csvCell).join(",")),
+      ["TOTAL", "", "", "", "", totalSales, "", "", "", "RINGKASAN",
+        totalExpenses, totalSales - totalExpenses, ""].map(csvCell).join(","),
     ];
 
     const fileLabel = `${fromKey}_${toKey}`;
     return new Response(`\uFEFF${lines.join("\r\n")}`, {
       headers: {
         "Content-Type": "text/csv; charset=utf-8",
-        "Content-Disposition": `attachment; filename="cibom-transaksi-${fileLabel}.csv"`,
+        "Content-Disposition": `attachment; filename="cibom-keuangan-${fileLabel}.csv"`,
         "Cache-Control": "no-store",
       },
     });
