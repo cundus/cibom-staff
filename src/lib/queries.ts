@@ -58,37 +58,39 @@ function transactionConditions(filters: DateFilter) {
 }
 
 export async function getShiftTotals(shiftId: string): Promise<ShiftTotals> {
-  const [sales] = await db
-    .select({
-      totalSales: sql<number>`coalesce(sum(${transactions.total}), 0)`.mapWith(
-        Number,
-      ),
-      totalCashSales:
-        sql<number>`coalesce(sum(case when ${transactions.paymentMethod} = 'CASH' then ${transactions.total} else 0 end), 0)`.mapWith(
-          Number,
-        ),
-      totalQrisSales:
-        sql<number>`coalesce(sum(case when ${transactions.paymentMethod} = 'QRIS' then ${transactions.total} else 0 end), 0)`.mapWith(
-          Number,
-        ),
-      totalTransactions: sql<number>`count(*)`.mapWith(Number),
-    })
-    .from(transactions)
-    .where(eq(transactions.shiftId, shiftId));
-
-  const [items] = await db
-    .select({
-      totalItemsSold:
-        sql<number>`coalesce(sum(${transactionItems.quantity}), 0)`.mapWith(
-          Number,
-        ),
-    })
-    .from(transactionItems)
-    .innerJoin(
-      transactions,
-      eq(transactions.id, transactionItems.transactionId),
-    )
-    .where(eq(transactions.shiftId, shiftId));
+  // Both aggregates are independent; run them together so the shift summary
+  // only costs one database round trip instead of two.
+  const [[sales], [items]] = await Promise.all([
+    db
+      .select({
+        totalSales:
+          sql<number>`coalesce(sum(${transactions.total}), 0)`.mapWith(Number),
+        totalCashSales:
+          sql<number>`coalesce(sum(case when ${transactions.paymentMethod} = 'CASH' then ${transactions.total} else 0 end), 0)`.mapWith(
+            Number,
+          ),
+        totalQrisSales:
+          sql<number>`coalesce(sum(case when ${transactions.paymentMethod} = 'QRIS' then ${transactions.total} else 0 end), 0)`.mapWith(
+            Number,
+          ),
+        totalTransactions: sql<number>`count(*)`.mapWith(Number),
+      })
+      .from(transactions)
+      .where(eq(transactions.shiftId, shiftId)),
+    db
+      .select({
+        totalItemsSold:
+          sql<number>`coalesce(sum(${transactionItems.quantity}), 0)`.mapWith(
+            Number,
+          ),
+      })
+      .from(transactionItems)
+      .innerJoin(
+        transactions,
+        eq(transactions.id, transactionItems.transactionId),
+      )
+      .where(eq(transactions.shiftId, shiftId)),
+  ]);
 
   return {
     totalSales: sales?.totalSales ?? 0,
@@ -196,13 +198,17 @@ export async function getActiveShift(
 
   if (!row) return null;
 
-  const stock = await db
-    .select()
-    .from(shiftStock)
-    .where(eq(shiftStock.shiftId, row.shift.id))
-    .orderBy(shiftStock.sortOrder);
-
-  const totals = await getShiftTotals(row.shift.id);
+  // Stock, totals, and recent transactions only depend on the shift id, so
+  // they can all be fetched in one concurrent batch.
+  const [stock, totals, recentTransactions] = await Promise.all([
+    db
+      .select()
+      .from(shiftStock)
+      .where(eq(shiftStock.shiftId, row.shift.id))
+      .orderBy(shiftStock.sortOrder),
+    getShiftTotals(row.shift.id),
+    getTransactionSummaries(row.shift.id, 8),
+  ]);
   totals.expectedCash = row.shift.openingCash + totals.totalCashSales;
 
   return {
@@ -228,7 +234,7 @@ export async function getActiveShift(
       soldQty: item.soldQty,
       remaining: Math.max(0, item.openingStock - item.soldQty),
     })),
-    recentTransactions: await getTransactionSummaries(row.shift.id, 8),
+    recentTransactions,
   };
 }
 
@@ -344,37 +350,37 @@ export async function getProductOptions() {
 
 async function getSalesMetrics(filters: DateFilter): Promise<SalesMetrics> {
   const condition = transactionConditions(filters);
-  const [sales] = await db
-    .select({
-      totalSales: sql<number>`coalesce(sum(${transactions.total}), 0)`.mapWith(
-        Number,
-      ),
-      totalCashSales:
-        sql<number>`coalesce(sum(case when ${transactions.paymentMethod} = 'CASH' then ${transactions.total} else 0 end), 0)`.mapWith(
-          Number,
-        ),
-      totalQrisSales:
-        sql<number>`coalesce(sum(case when ${transactions.paymentMethod} = 'QRIS' then ${transactions.total} else 0 end), 0)`.mapWith(
-          Number,
-        ),
-      totalTransactions: sql<number>`count(*)`.mapWith(Number),
-    })
-    .from(transactions)
-    .where(condition);
-
-  const [items] = await db
-    .select({
-      totalItemsSold:
-        sql<number>`coalesce(sum(${transactionItems.quantity}), 0)`.mapWith(
-          Number,
-        ),
-    })
-    .from(transactionItems)
-    .innerJoin(
-      transactions,
-      eq(transactions.id, transactionItems.transactionId),
-    )
-    .where(condition);
+  const [[sales], [items]] = await Promise.all([
+    db
+      .select({
+        totalSales:
+          sql<number>`coalesce(sum(${transactions.total}), 0)`.mapWith(Number),
+        totalCashSales:
+          sql<number>`coalesce(sum(case when ${transactions.paymentMethod} = 'CASH' then ${transactions.total} else 0 end), 0)`.mapWith(
+            Number,
+          ),
+        totalQrisSales:
+          sql<number>`coalesce(sum(case when ${transactions.paymentMethod} = 'QRIS' then ${transactions.total} else 0 end), 0)`.mapWith(
+            Number,
+          ),
+        totalTransactions: sql<number>`count(*)`.mapWith(Number),
+      })
+      .from(transactions)
+      .where(condition),
+    db
+      .select({
+        totalItemsSold:
+          sql<number>`coalesce(sum(${transactionItems.quantity}), 0)`.mapWith(
+            Number,
+          ),
+      })
+      .from(transactionItems)
+      .innerJoin(
+        transactions,
+        eq(transactions.id, transactionItems.transactionId),
+      )
+      .where(condition),
+  ]);
 
   return {
     totalSales: sales?.totalSales ?? 0,
@@ -388,35 +394,39 @@ async function getSalesMetrics(filters: DateFilter): Promise<SalesMetrics> {
 export async function getStaffDashboardData(staffId: string) {
   const todayKey = jakartaDateKey();
   const { from, to } = jakartaRange(todayKey, todayKey);
-  const activeShift = await getActiveShift(staffId);
-  const today = await getSalesMetrics({ from, to, staffId });
-
-  const [lastClosed] = await db
-    .select({
-      id: shifts.id,
-      openedAt: shifts.openedAt,
-      closedAt: shifts.closedAt,
-      totalSales: shifts.totalSales,
-      totalTransactions: shifts.totalTransactions,
-      cashDifference: shifts.cashDifference,
-      openingCash: shifts.openingCash,
-      branchName: branches.name,
-    })
-    .from(shifts)
-    .innerJoin(branches, eq(branches.id, shifts.branchId))
-    .where(and(eq(shifts.staffId, staffId), eq(shifts.status, "CLOSED")))
-    .orderBy(desc(shifts.openedAt))
-    .limit(1);
-
   const weekAgo = jakartaRange(
     jakartaDateKey(new Date(Date.now() - 6 * 86_400_000)),
     todayKey,
   );
-  const week = await getSalesMetrics({
-    from: weekAgo.from,
-    to: weekAgo.to,
-    staffId,
-  });
+
+  // Nothing below depends on another query, so request everything at once
+  // instead of serially to keep the dashboard at one database round-trip
+  // depth per aggregation.
+  const [activeShift, today, [lastClosed], week] = await Promise.all([
+    getActiveShift(staffId),
+    getSalesMetrics({ from, to, staffId }),
+    db
+      .select({
+        id: shifts.id,
+        openedAt: shifts.openedAt,
+        closedAt: shifts.closedAt,
+        totalSales: shifts.totalSales,
+        totalTransactions: shifts.totalTransactions,
+        cashDifference: shifts.cashDifference,
+        openingCash: shifts.openingCash,
+        branchName: branches.name,
+      })
+      .from(shifts)
+      .innerJoin(branches, eq(branches.id, shifts.branchId))
+      .where(and(eq(shifts.staffId, staffId), eq(shifts.status, "CLOSED")))
+      .orderBy(desc(shifts.openedAt))
+      .limit(1),
+    getSalesMetrics({
+      from: weekAgo.from,
+      to: weekAgo.to,
+      staffId,
+    }),
+  ]);
 
   return {
     activeShift,
@@ -503,61 +513,69 @@ export async function getAdminDashboardData() {
   );
   const weekRange = jakartaRange(weekStartKey, todayKey);
 
-  const [today, week, series, topProducts, recentTransactions] =
-    await Promise.all([
-      getSalesMetrics(range),
-      getSalesMetrics(weekRange),
-      getDailySeries(weekRange),
-      getTopProducts(range, 5),
-      getRecentTransactionList(range, 6),
-    ]);
-
-  const activeShiftRows = await db
-    .select({
-      id: shifts.id,
-      openedAt: shifts.openedAt,
-      openingCash: shifts.openingCash,
-      staffName: users.name,
-      branchName: branches.name,
-      sales: sql<number>`coalesce(sum(${transactions.total}), 0)`.mapWith(
-        Number,
+  // The dashboard is read-only and every query is independent, so fetch the
+  // whole snapshot in a single concurrent batch.
+  const [
+    today,
+    week,
+    series,
+    topProducts,
+    recentTransactions,
+    activeShiftRows,
+    [staffCount],
+    [closedToday],
+    [branchCount],
+  ] = await Promise.all([
+    getSalesMetrics(range),
+    getSalesMetrics(weekRange),
+    getDailySeries(weekRange),
+    getTopProducts(range, 5),
+    getRecentTransactionList(range, 6),
+    db
+      .select({
+        id: shifts.id,
+        openedAt: shifts.openedAt,
+        openingCash: shifts.openingCash,
+        staffName: users.name,
+        branchName: branches.name,
+        sales: sql<number>`coalesce(sum(${transactions.total}), 0)`.mapWith(
+          Number,
+        ),
+        transactionCount:
+          sql<number>`count(${transactions.id})`.mapWith(Number),
+      })
+      .from(shifts)
+      .innerJoin(users, eq(users.id, shifts.staffId))
+      .innerJoin(branches, eq(branches.id, shifts.branchId))
+      .leftJoin(transactions, eq(transactions.shiftId, shifts.id))
+      .where(eq(shifts.status, "OPEN"))
+      .groupBy(
+        shifts.id,
+        shifts.openedAt,
+        shifts.openingCash,
+        users.name,
+        branches.name,
+      )
+      .orderBy(desc(shifts.openedAt)),
+    db
+      .select({ count: sql<number>`count(*)`.mapWith(Number) })
+      .from(users)
+      .where(and(eq(users.role, "STAFF"), eq(users.isActive, true))),
+    db
+      .select({ count: sql<number>`count(*)`.mapWith(Number) })
+      .from(shifts)
+      .where(
+        and(
+          eq(shifts.status, "CLOSED"),
+          gte(shifts.closedAt, range.from),
+          lte(shifts.closedAt, range.to),
+        ),
       ),
-      transactionCount: sql<number>`count(${transactions.id})`.mapWith(Number),
-    })
-    .from(shifts)
-    .innerJoin(users, eq(users.id, shifts.staffId))
-    .innerJoin(branches, eq(branches.id, shifts.branchId))
-    .leftJoin(transactions, eq(transactions.shiftId, shifts.id))
-    .where(eq(shifts.status, "OPEN"))
-    .groupBy(
-      shifts.id,
-      shifts.openedAt,
-      shifts.openingCash,
-      users.name,
-      branches.name,
-    )
-    .orderBy(desc(shifts.openedAt));
-
-  const [staffCount] = await db
-    .select({ count: sql<number>`count(*)`.mapWith(Number) })
-    .from(users)
-    .where(and(eq(users.role, "STAFF"), eq(users.isActive, true)));
-
-  const [closedToday] = await db
-    .select({ count: sql<number>`count(*)`.mapWith(Number) })
-    .from(shifts)
-    .where(
-      and(
-        eq(shifts.status, "CLOSED"),
-        gte(shifts.closedAt, range.from),
-        lte(shifts.closedAt, range.to),
-      ),
-    );
-
-  const [branchCount] = await db
-    .select({ count: sql<number>`count(*)`.mapWith(Number) })
-    .from(branches)
-    .where(eq(branches.isActive, true));
+    db
+      .select({ count: sql<number>`count(*)`.mapWith(Number) })
+      .from(branches)
+      .where(eq(branches.isActive, true)),
+  ]);
 
   return {
     today,
@@ -594,13 +612,6 @@ export async function getReportData(filters: ReportFilters) {
     staffId: filters.staffId,
   };
 
-  const [metrics, series, topProducts, recentTransactions] = await Promise.all([
-    getSalesMetrics(dateFilter),
-    getDailySeries(dateFilter),
-    getTopProducts(dateFilter, 8),
-    getRecentTransactionList(dateFilter, 12),
-  ]);
-
   const shiftClauses: SQL[] = [
     gte(shifts.openedAt, from),
     lte(shifts.openedAt, to),
@@ -608,25 +619,62 @@ export async function getReportData(filters: ReportFilters) {
   if (filters.branchId) shiftClauses.push(eq(shifts.branchId, filters.branchId));
   if (filters.staffId) shiftClauses.push(eq(shifts.staffId, filters.staffId));
 
-  const shiftRows = await db
-    .select({
-      id: shifts.id,
-      status: shifts.status,
-      openedAt: shifts.openedAt,
-      closedAt: shifts.closedAt,
-      openingCash: shifts.openingCash,
-      closingCash: shifts.closingCash,
-      cashDifference: shifts.cashDifference,
-      totalSales: shifts.totalSales,
-      totalTransactions: shifts.totalTransactions,
-      staffName: users.name,
-      branchName: branches.name,
-    })
-    .from(shifts)
-    .innerJoin(users, eq(users.id, shifts.staffId))
-    .innerJoin(branches, eq(branches.id, shifts.branchId))
-    .where(and(...shiftClauses))
-    .orderBy(desc(shifts.openedAt));
+  const [
+    metrics,
+    series,
+    topProducts,
+    recentTransactions,
+    shiftRows,
+    branchRows,
+    staffOptions,
+    branchOptions,
+  ] = await Promise.all([
+    getSalesMetrics(dateFilter),
+    getDailySeries(dateFilter),
+    getTopProducts(dateFilter, 8),
+    getRecentTransactionList(dateFilter, 12),
+    db
+      .select({
+        id: shifts.id,
+        status: shifts.status,
+        openedAt: shifts.openedAt,
+        closedAt: shifts.closedAt,
+        openingCash: shifts.openingCash,
+        closingCash: shifts.closingCash,
+        cashDifference: shifts.cashDifference,
+        totalSales: shifts.totalSales,
+        totalTransactions: shifts.totalTransactions,
+        staffName: users.name,
+        branchName: branches.name,
+      })
+      .from(shifts)
+      .innerJoin(users, eq(users.id, shifts.staffId))
+      .innerJoin(branches, eq(branches.id, shifts.branchId))
+      .where(and(...shiftClauses))
+      .orderBy(desc(shifts.openedAt)),
+    db
+      .select({
+        branchId: branches.id,
+        branchName: branches.name,
+        totalSales:
+          sql<number>`coalesce(sum(${transactions.total}), 0)`.mapWith(Number),
+        transactionCount: sql<number>`count(*)`.mapWith(Number),
+      })
+      .from(transactions)
+      .innerJoin(branches, eq(branches.id, transactions.branchId))
+      .where(transactionConditions(dateFilter))
+      .groupBy(branches.id, branches.name)
+      .orderBy(desc(sql`sum(${transactions.total})`)),
+    db
+      .select({ id: users.id, name: users.name, role: users.role })
+      .from(users)
+      .where(eq(users.role, "STAFF"))
+      .orderBy(users.name),
+    db
+      .select({ id: branches.id, name: branches.name })
+      .from(branches)
+      .orderBy(branches.name),
+  ]);
 
   // Active shifts keep their live totals in the transactions table, so derive
   // per-shift totals instead of relying only on the closed-shift snapshot.
@@ -659,33 +707,6 @@ export async function getReportData(filters: ReportFilters) {
     (sum, row) => sum + (row.cashDifference ?? 0),
     0,
   );
-
-  const branchRows = await db
-    .select({
-      branchId: branches.id,
-      branchName: branches.name,
-      totalSales: sql<number>`coalesce(sum(${transactions.total}), 0)`.mapWith(
-        Number,
-      ),
-      transactionCount: sql<number>`count(*)`.mapWith(Number),
-    })
-    .from(transactions)
-    .innerJoin(branches, eq(branches.id, transactions.branchId))
-    .where(transactionConditions(dateFilter))
-    .groupBy(branches.id, branches.name)
-    .orderBy(desc(sql`sum(${transactions.total})`));
-
-  const [staffOptions, branchOptions] = await Promise.all([
-    db
-      .select({ id: users.id, name: users.name, role: users.role })
-      .from(users)
-      .where(eq(users.role, "STAFF"))
-      .orderBy(users.name),
-    db
-      .select({ id: branches.id, name: branches.name })
-      .from(branches)
-      .orderBy(branches.name),
-  ]);
 
   return {
     filters,
@@ -765,30 +786,30 @@ export async function getStaffShiftHistory(staffId: string, limit = 30) {
 }
 
 export async function getStaffList() {
-  const rows = await db
-    .select({
-      id: users.id,
-      name: users.name,
-      username: users.username,
-      email: users.email,
-      phone: users.phone,
-      isActive: users.isActive,
-      createdAt: users.createdAt,
-    })
-    .from(users)
-    .where(eq(users.role, "STAFF"))
-    .orderBy(desc(users.createdAt));
-
-  const shiftCounts = await db
-    .select({
-      staffId: shifts.staffId,
-      totalShifts: sql<number>`count(*)`.mapWith(Number),
-      totalSales: sql<number>`coalesce(sum(${shifts.totalSales}), 0)`.mapWith(
-        Number,
-      ),
-    })
-    .from(shifts)
-    .groupBy(shifts.staffId);
+  const [rows, shiftCounts] = await Promise.all([
+    db
+      .select({
+        id: users.id,
+        name: users.name,
+        username: users.username,
+        email: users.email,
+        phone: users.phone,
+        isActive: users.isActive,
+        createdAt: users.createdAt,
+      })
+      .from(users)
+      .where(eq(users.role, "STAFF"))
+      .orderBy(desc(users.createdAt)),
+    db
+      .select({
+        staffId: shifts.staffId,
+        totalShifts: sql<number>`count(*)`.mapWith(Number),
+        totalSales:
+          sql<number>`coalesce(sum(${shifts.totalSales}), 0)`.mapWith(Number),
+      })
+      .from(shifts)
+      .groupBy(shifts.staffId),
+  ]);
 
   const countsByStaff = new Map(
     shiftCounts.map((row) => [row.staffId, row]),
@@ -803,29 +824,29 @@ export async function getStaffList() {
 }
 
 export async function getBranchList() {
-  const rows = await db
-    .select({
-      id: branches.id,
-      name: branches.name,
-      address: branches.address,
-      isActive: branches.isActive,
-      createdAt: branches.createdAt,
-      createdByName: users.name,
-    })
-    .from(branches)
-    .leftJoin(users, eq(users.id, branches.createdById))
-    .orderBy(branches.name);
-
-  const counts = await db
-    .select({
-      branchId: shifts.branchId,
-      totalShifts: sql<number>`count(*)`.mapWith(Number),
-      totalSales: sql<number>`coalesce(sum(${shifts.totalSales}), 0)`.mapWith(
-        Number,
-      ),
-    })
-    .from(shifts)
-    .groupBy(shifts.branchId);
+  const [rows, counts] = await Promise.all([
+    db
+      .select({
+        id: branches.id,
+        name: branches.name,
+        address: branches.address,
+        isActive: branches.isActive,
+        createdAt: branches.createdAt,
+        createdByName: users.name,
+      })
+      .from(branches)
+      .leftJoin(users, eq(users.id, branches.createdById))
+      .orderBy(branches.name),
+    db
+      .select({
+        branchId: shifts.branchId,
+        totalShifts: sql<number>`count(*)`.mapWith(Number),
+        totalSales:
+          sql<number>`coalesce(sum(${shifts.totalSales}), 0)`.mapWith(Number),
+      })
+      .from(shifts)
+      .groupBy(shifts.branchId),
+  ]);
 
   const countsByBranch = new Map(counts.map((row) => [row.branchId, row]));
 
