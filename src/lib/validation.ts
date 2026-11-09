@@ -109,6 +109,15 @@ export const openShiftSchema = z.object({
     .max(100, "Maksimal 100 produk per shift"),
 });
 
+export const shiftExpenseSchema = z.object({
+  description: z.string().trim().min(1, "Keterangan wajib diisi").max(200),
+  amount: z
+    .number()
+    .int("Nominal harus bilangan bulat")
+    .min(1, "Pengeluaran harus lebih dari Rp 0")
+    .max(500_000_000),
+});
+
 export const closeShiftSchema = z.object({
   closingCash: z
     .number()

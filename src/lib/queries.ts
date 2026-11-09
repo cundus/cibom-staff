@@ -4,11 +4,13 @@ import {
   branches,
   products,
   shiftStock,
+  shiftExpenses,
   shifts,
   transactionItems,
   transactions,
   users,
 } from "@/db/schema";
+import { calculateExpectedCash } from "./shift-cash";
 import { jakartaDateKey, jakartaRange } from "./format";
 
 type DateFilter = {
@@ -44,6 +46,7 @@ type TransactionSummary = {
 };
 
 type ShiftTotals = SalesMetrics & {
+  totalExpenses: number;
   expectedCash: number;
 };
 
@@ -58,9 +61,7 @@ function transactionConditions(filters: DateFilter) {
 }
 
 export async function getShiftTotals(shiftId: string): Promise<ShiftTotals> {
-  // Both aggregates are independent; run them together so the shift summary
-  // only costs one database round trip instead of two.
-  const [[sales], [items]] = await Promise.all([
+  const [[sales], [items], [expenses]] = await Promise.all([
     db
       .select({
         totalSales:
@@ -90,6 +91,13 @@ export async function getShiftTotals(shiftId: string): Promise<ShiftTotals> {
         eq(transactions.id, transactionItems.transactionId),
       )
       .where(eq(transactions.shiftId, shiftId)),
+    db
+      .select({
+        totalExpenses:
+          sql<number>`coalesce(sum(${shiftExpenses.amount}), 0)`.mapWith(Number),
+      })
+      .from(shiftExpenses)
+      .where(eq(shiftExpenses.shiftId, shiftId)),
   ]);
 
   return {
@@ -98,6 +106,7 @@ export async function getShiftTotals(shiftId: string): Promise<ShiftTotals> {
     totalQrisSales: sales?.totalQrisSales ?? 0,
     totalTransactions: sales?.totalTransactions ?? 0,
     totalItemsSold: items?.totalItemsSold ?? 0,
+    totalExpenses: expenses?.totalExpenses ?? 0,
     expectedCash: 0,
   };
 }
@@ -159,6 +168,17 @@ async function getTransactionSummaries(
   }));
 }
 
+async function getShiftExpenses(shiftId: string) {
+  const rows = await db
+    .select()
+    .from(shiftExpenses)
+    .where(eq(shiftExpenses.shiftId, shiftId))
+    .orderBy(desc(shiftExpenses.createdAt));
+  return rows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString() }));
+}
+
+export type ShiftExpense = Awaited<ReturnType<typeof getShiftExpenses>>[number];
+
 export type OpenShiftData = {
   id: string;
   status: "OPEN";
@@ -179,6 +199,7 @@ export type OpenShiftData = {
     remaining: number;
   }[];
   recentTransactions: TransactionSummary[];
+  expenses: ShiftExpense[];
 };
 
 export async function getActiveShift(
@@ -200,7 +221,7 @@ export async function getActiveShift(
 
   // Stock, totals, and recent transactions only depend on the shift id, so
   // they can all be fetched in one concurrent batch.
-  const [stock, totals, recentTransactions] = await Promise.all([
+  const [stock, totals, recentTransactions, expenses] = await Promise.all([
     db
       .select()
       .from(shiftStock)
@@ -208,8 +229,13 @@ export async function getActiveShift(
       .orderBy(shiftStock.sortOrder),
     getShiftTotals(row.shift.id),
     getTransactionSummaries(row.shift.id, 8),
+    getShiftExpenses(row.shift.id),
   ]);
-  totals.expectedCash = row.shift.openingCash + totals.totalCashSales;
+  totals.expectedCash = calculateExpectedCash(
+    row.shift.openingCash,
+    totals.totalCashSales,
+    totals.totalExpenses,
+  );
 
   return {
     id: row.shift.id,
@@ -235,6 +261,7 @@ export async function getActiveShift(
       remaining: Math.max(0, item.openingStock - item.soldQty),
     })),
     recentTransactions,
+    expenses,
   };
 }
 
@@ -261,6 +288,7 @@ export type ShiftDetail = {
     remaining: number;
   }[];
   transactions: TransactionSummary[];
+  expenses: ShiftExpense[];
 };
 
 export async function getShiftDetail(
@@ -276,7 +304,7 @@ export async function getShiftDetail(
 
   if (!row) return null;
 
-  const [stock, totals, shiftTransactions] = await Promise.all([
+  const [stock, totals, shiftTransactions, expenses] = await Promise.all([
     db
       .select()
       .from(shiftStock)
@@ -284,10 +312,16 @@ export async function getShiftDetail(
       .orderBy(shiftStock.sortOrder),
     getShiftTotals(shiftId),
     getTransactionSummaries(shiftId, 200),
+    getShiftExpenses(shiftId),
   ]);
 
   totals.expectedCash =
-    row.shift.expectedCash ?? row.shift.openingCash + totals.totalCashSales;
+    row.shift.expectedCash ??
+    calculateExpectedCash(
+      row.shift.openingCash,
+      totals.totalCashSales,
+      totals.totalExpenses,
+    );
 
   return {
     id: row.shift.id,
@@ -324,6 +358,7 @@ export async function getShiftDetail(
       remaining: Math.max(0, item.openingStock - item.soldQty),
     })),
     transactions: shiftTransactions,
+    expenses,
   };
 }
 

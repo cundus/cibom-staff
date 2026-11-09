@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   index,
   integer,
   pgEnum,
@@ -123,6 +124,25 @@ export const shifts = pgTable(
     index("shifts_staff_idx").on(table.staffId),
     index("shifts_branch_idx").on(table.branchId),
     index("shifts_opened_at_idx").on(table.openedAt),
+  ],
+);
+
+export const shiftExpenses = pgTable(
+  "shift_expenses",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    shiftId: uuid("shift_id")
+      .notNull()
+      .references(() => shifts.id, { onDelete: "restrict" }),
+    description: text("description").notNull(),
+    amount: integer("amount").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("shift_expenses_shift_idx").on(table.shiftId),
+    check("shift_expenses_positive_amount", sql`${table.amount} > 0`),
   ],
 );
 

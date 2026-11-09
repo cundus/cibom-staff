@@ -12,6 +12,7 @@ import {
   Store,
   Wallet,
 } from "lucide-react";
+import { ShiftExpenses } from "@/components/shift-expenses";
 import { Logo } from "@/components/logo";
 import { Badge } from "@/components/ui/badge";
 import { requireStaff } from "@/lib/auth";
@@ -139,6 +140,10 @@ export default async function CloseShiftPage() {
                     + {formatRupiah(shift.totals.totalCashSales)}
                   </span>
                 </div>
+                <div className="flex items-center justify-between text-[12px]">
+                  <span className="text-muted">Pengeluaran tunai</span>
+                  <span className="font-semibold text-berry">- {formatRupiah(shift.totals.totalExpenses)}</span>
+                </div>
                 <div className="flex items-center justify-between border-t border-dashed border-line pt-3 text-[12px]">
                   <span className="flex items-center gap-2 font-semibold text-ink">
                     <ReceiptText className="size-4 text-brand" />
@@ -159,6 +164,8 @@ export default async function CloseShiftPage() {
                 </div>
               </div>
             </section>
+
+            <ShiftExpenses expenses={shift.expenses} />
 
             <section className="card overflow-hidden">
               <div className="flex items-center justify-between border-b border-line/80 px-4 py-3.5 sm:px-5">

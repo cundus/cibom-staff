@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { shifts, transactionItems, transactions } from "@/db/schema";
+import { shiftExpenses, shifts, transactionItems, transactions } from "@/db/schema";
 import { apiError, databaseError, readJson } from "@/lib/api";
 import { getApiUser } from "@/lib/auth";
 import { closeShiftSchema, fieldErrorsFrom, isUuid } from "@/lib/validation";
+import { calculateExpectedCash } from "@/lib/shift-cash";
 import { sql } from "drizzle-orm";
 
 class CloseError extends Error {
@@ -98,7 +99,19 @@ export async function POST(
         )
         .where(eq(transactions.shiftId, shiftId));
 
-      const expectedCash = shift.openingCash + (sales?.totalCashSales ?? 0);
+      const [expenses] = await tx
+        .select({
+          totalExpenses:
+            sql<number>`coalesce(sum(${shiftExpenses.amount}), 0)`.mapWith(Number),
+        })
+        .from(shiftExpenses)
+        .where(eq(shiftExpenses.shiftId, shiftId));
+      const totalExpenses = expenses?.totalExpenses ?? 0;
+      const expectedCash = calculateExpectedCash(
+        shift.openingCash,
+        sales?.totalCashSales ?? 0,
+        totalExpenses,
+      );
       const cashDifference = parsed.data.closingCash - expectedCash;
 
       const [updated] = await tx
@@ -125,6 +138,7 @@ export async function POST(
 
       return {
         shiftId,
+        totalExpenses,
         totalSales: sales?.totalSales ?? 0,
         expectedCash,
         closingCash: parsed.data.closingCash,

@@ -575,7 +575,7 @@ export function OpenShiftForm({ branches, products }: OpenShiftFormProps) {
                       <p className="text-[11px] leading-relaxed text-[#81631b]">
                         Nanti saat tutup shift, sistem akan menghitung{" "}
                         <strong>kas seharusnya</strong> dari modal ini ditambah
-                        penjualan tunai.
+                        penjualan tunai dikurangi pengeluaran shift.
                       </p>
                     </div>
                   </div>

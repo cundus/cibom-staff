@@ -28,6 +28,8 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
+import { ShiftExpenses } from "@/components/shift-expenses";
+import { calculateExpectedCash } from "@/lib/shift-cash";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -93,6 +95,8 @@ export function PosScreen({
 
   const [cartOpen, setCartOpen] = useState(false);
   const [paymentOpen, setPaymentOpen] = useState(false);
+  const [expensesOpen, setExpensesOpen] = useState(false);
+  const [expenses, setExpenses] = useState(initialShift.expenses);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [closeConfirmOpen, setCloseConfirmOpen] = useState(false);
   const [successPayment, setSuccessPayment] = useState<SuccessPayment | null>(
@@ -131,7 +135,8 @@ export function PosScreen({
     (sum, item) => sum + item.quantity * item.unitPrice,
     0,
   );
-  const expectedCash = initialShift.openingCash + totals.totalCashSales;
+  const totalExpenses = expenses.reduce((sum, expense) => sum + expense.amount, 0);
+  const expectedCash = calculateExpectedCash(initialShift.openingCash, totals.totalCashSales, totalExpenses);
 
   function addToCart(item: StockItem) {
     if (item.remaining <= 0) {
@@ -290,6 +295,10 @@ export function PosScreen({
 
   return (
     <div className="min-h-dvh bg-canvas">
+      <Modal open={expensesOpen} onClose={() => setExpensesOpen(false)} title="Catat pengeluaran">
+        <ShiftExpenses expenses={expenses} shiftId={initialShift.id}
+          onAdded={(expense) => setExpenses((previous) => [expense, ...previous])} />
+      </Modal>
       <header className="sticky top-0 z-30 border-b border-line/80 bg-canvas/95 backdrop-blur-xl">
         <div className="mx-auto max-w-[1320px] px-3 sm:px-6 lg:px-8">
           <div className="flex h-[64px] items-center justify-between gap-2">
@@ -338,6 +347,9 @@ export function PosScreen({
                 </div>
               </div>
 
+              <Button variant="secondary" size="sm" onClick={() => setExpensesOpen(true)}>
+                Pengeluaran
+              </Button>
               <button
                 type="button"
                 onClick={() => setHistoryOpen(true)}

@@ -15,6 +15,7 @@ import {
   UserRound,
   Wallet,
 } from "lucide-react";
+import { ShiftExpenses } from "@/components/shift-expenses";
 import { PrintButton } from "@/components/print-button";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -332,6 +333,7 @@ export default async function ShiftDetailPage({
         </div>
 
         <div className="space-y-4">
+          <ShiftExpenses expenses={shift.expenses} />
           <section className="card p-4 sm:p-5">
             <h2 className="font-display text-base font-bold text-ink">
               Rekonsiliasi kas
@@ -347,6 +349,7 @@ export default async function ShiftDetailPage({
                 value={`+ ${formatRupiah(shift.totals.totalCashSales)}`}
                 icon={<Banknote className="size-3.5" />}
               />
+              <Row label="Pengeluaran tunai" value={`? ${formatRupiah(shift.totals.totalExpenses)}`} icon={<Wallet className="size-3.5" />} />
               <div className="flex items-center justify-between border-t border-dashed border-line pt-3">
                 <span className="text-[12px] font-semibold text-ink">
                   Kas seharusnya
