@@ -165,7 +165,7 @@ export function BranchManager({
           <h1 className="font-display text-[clamp(1.8rem,5vw,2.4rem)] font-extrabold tracking-[-0.03em] text-ink">
             Cabang & gerobak
           </h1>
-          <p className="mt-1.5 max-w-lg text-sm text-muted">
+          <p className="mt-1.5 max-w-lg text-sm text-muted-foreground">
             Kelola lokasi gerobak yang dipakai staff saat membuka shift.
           </p>
         </div>
@@ -181,7 +181,7 @@ export function BranchManager({
             <Store className="size-4" />
           </span>
           <div>
-            <p className="text-[9px] font-semibold text-muted">Total cabang</p>
+            <p className="text-[9px] font-semibold text-muted-foreground">Total cabang</p>
             <p className="font-display text-lg leading-tight font-bold text-ink">
               {branches.length}
             </p>
@@ -192,7 +192,7 @@ export function BranchManager({
             <Store className="size-4" />
           </span>
           <div>
-            <p className="text-[9px] font-semibold text-muted">Aktif</p>
+            <p className="text-[9px] font-semibold text-muted-foreground">Aktif</p>
             <p className="font-display text-lg leading-tight font-bold text-ink">
               {activeCount}
             </p>
@@ -203,7 +203,7 @@ export function BranchManager({
             <Store className="size-4" />
           </span>
           <div>
-            <p className="text-[9px] font-semibold text-muted">Nonaktif</p>
+            <p className="text-[9px] font-semibold text-muted-foreground">Nonaktif</p>
             <p className="font-display text-lg leading-tight font-bold text-ink">
               {branches.length - activeCount}
             </p>
@@ -239,13 +239,13 @@ export function BranchManager({
                   "rounded-full border px-2.5 py-1.5 text-[10px] font-semibold transition",
                   statusFilter === filter.value
                     ? "border-espresso bg-espresso text-white"
-                    : "border-line bg-white text-muted hover:border-[#d8c5b4] hover:text-ink",
+                    : "border-line bg-white text-muted-foreground hover:border-[#d8c5b4] hover:text-ink",
                 )}
               >
                 {filter.label}
               </button>
             ))}
-            <span className="ml-1 text-[9px] text-muted">
+            <span className="ml-1 text-[9px] text-muted-foreground">
               {filtered.length} cabang
             </span>
           </div>
@@ -282,7 +282,7 @@ export function BranchManager({
                         {branch.isActive ? "Aktif" : "Nonaktif"}
                       </Badge>
                     </div>
-                    <p className="mt-1 flex items-start gap-1 text-[10px] leading-relaxed text-muted">
+                    <p className="mt-1 flex items-start gap-1 text-[10px] leading-relaxed text-muted-foreground">
                       <MapPin className="mt-0.5 size-3 shrink-0" />
                       <span className="line-clamp-2">
                         {branch.address || "Belum ada keterangan lokasi"}
@@ -293,13 +293,13 @@ export function BranchManager({
 
                 <div className="mt-3 flex items-center justify-between rounded-xl bg-[#fffaf3] px-2.5 py-2">
                   <div>
-                    <p className="text-[8px] text-muted">Shift</p>
+                    <p className="text-[8px] text-muted-foreground">Shift</p>
                     <p className="mt-0.5 text-[11px] font-bold text-ink">
                       {branch.totalShifts}
                     </p>
                   </div>
                   <div className="text-right">
-                    <p className="text-[8px] text-muted">Omzet tercatat</p>
+                    <p className="text-[8px] text-muted-foreground">Omzet tercatat</p>
                     <p className="mt-0.5 text-[11px] font-bold text-ink">
                       {formatRupiah(branch.totalSales)}
                     </p>
@@ -307,7 +307,7 @@ export function BranchManager({
                 </div>
 
                 <div className="mt-2.5 flex items-center justify-between border-t border-dashed border-line pt-2.5">
-                  <span className="text-[9px] text-muted">
+                  <span className="text-[9px] text-muted-foreground">
                     Dibuat {formatDate(branch.createdAt)}
                     {branch.createdByName
                       ? ` · ${branch.createdByName}`
@@ -316,7 +316,7 @@ export function BranchManager({
                   <button
                     type="button"
                     onClick={() => openEdit(branch)}
-                    className="flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-semibold text-muted transition hover:bg-[#f5ece2] hover:text-ink"
+                    className="flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-semibold text-muted-foreground transition hover:bg-[#f5ece2] hover:text-ink"
                   >
                     <Pencil className="size-3" />
                     Edit
@@ -350,7 +350,7 @@ export function BranchManager({
 
       <div className="flex items-start gap-2.5 rounded-2xl border border-line bg-white px-4 py-3">
         <StoreIcon className="mt-0.5 size-4 shrink-0 text-brand" />
-        <p className="text-[10px] leading-relaxed text-muted">
+        <p className="text-[10px] leading-relaxed text-muted-foreground">
           Staff juga dapat menambahkan cabang baru langsung dari halaman buka
           shift jika lokasinya belum tersedia. Setelah dibuat, cabang akan
           muncul di master ini.
@@ -427,7 +427,7 @@ export function BranchManager({
                 <p className="text-[11px] font-semibold text-ink">
                   Cabang aktif
                 </p>
-                <p className="mt-0.5 text-[9px] text-muted">
+                <p className="mt-0.5 text-[9px] text-muted-foreground">
                   Nonaktifkan bila gerobak sudah tidak dipakai.
                 </p>
               </div>

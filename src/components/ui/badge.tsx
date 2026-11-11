@@ -17,7 +17,7 @@ const toneClasses: Record<BadgeTone, string> = {
   warning: "bg-sun-soft text-[#8a6107]",
   danger: "bg-berry-soft text-berry",
   dark: "bg-espresso text-white",
-  outline: "border border-line bg-white text-muted",
+  outline: "border border-line bg-white text-muted-foreground",
 };
 
 export function Badge({

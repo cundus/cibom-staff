@@ -85,7 +85,7 @@ export function CloseShiftForm({
             <h2 className="font-display text-base font-bold text-ink">
               Hitung uang fisik
             </h2>
-            <p className="text-[10px] text-muted">
+            <p className="text-[10px] text-muted-foreground">
               Masukkan semua uang cash di gerobak
             </p>
           </div>
@@ -119,7 +119,7 @@ export function CloseShiftForm({
             >
               Isi sesuai hitungan sistem ({formatRupiah(expectedCash)})
             </button>
-            <span className="text-[10px] text-muted">Uang fisik, bukan omzet</span>
+            <span className="text-[10px] text-muted-foreground">Uang fisik, bukan omzet</span>
           </div>
         </div>
 
@@ -141,7 +141,7 @@ export function CloseShiftForm({
                 className={cn(
                   "size-4",
                   !cashTouched
-                    ? "text-muted"
+                    ? "text-muted-foreground"
                     : difference === 0
                       ? "text-leaf"
                       : difference > 0
@@ -154,7 +154,7 @@ export function CloseShiftForm({
                   className={cn(
                     "text-[11px] font-bold",
                     !cashTouched
-                      ? "text-muted"
+                      ? "text-muted-foreground"
                       : difference === 0
                         ? "text-leaf"
                         : difference > 0
@@ -165,7 +165,7 @@ export function CloseShiftForm({
                   {cashTouched ? differenceLabel : "Selisih kas"}
                 </p>
                 {!cashTouched ? (
-                  <p className="mt-0.5 text-[9px] text-muted">
+                  <p className="mt-0.5 text-[9px] text-muted-foreground">
                     Akan dihitung setelah uang diisi
                   </p>
                 ) : null}
@@ -189,7 +189,7 @@ export function CloseShiftForm({
             </p>
           </div>
           <div className="mt-2.5 flex items-center justify-between border-t border-current/10 pt-2 text-[10px]">
-            <span className="text-muted">Kas seharusnya</span>
+            <span className="text-muted-foreground">Kas seharusnya</span>
             <span className="font-semibold text-ink">
               {formatRupiah(expectedCash)}
             </span>
@@ -230,7 +230,7 @@ export function CloseShiftForm({
           Tutup shift & simpan
         </Button>
 
-        <div className="flex items-start gap-2 rounded-xl bg-[#f8f1e8] px-3 py-2.5 text-[10px] leading-relaxed text-muted">
+        <div className="flex items-start gap-2 rounded-xl bg-[#f8f1e8] px-3 py-2.5 text-[10px] leading-relaxed text-muted-foreground">
           <Banknote className="mt-0.5 size-3.5 shrink-0 text-[#a38d79]" />
           Setelah shift ditutup, transaksi di shift ini tidak bisa diubah. Pastikan
           hitungan uang sudah benar.

@@ -80,7 +80,7 @@ export function Modal({
               {title}
             </h2>
             {description ? (
-              <p className="mt-1 text-[13px] leading-relaxed text-muted">
+              <p className="mt-1 text-[13px] leading-relaxed text-muted-foreground">
                 {description}
               </p>
             ) : null}
@@ -89,7 +89,7 @@ export function Modal({
             type="button"
             onClick={onClose}
             aria-label="Tutup"
-            className="grid size-9 shrink-0 place-items-center rounded-full text-muted transition hover:bg-[#f3e9de] hover:text-ink"
+            className="grid size-9 shrink-0 place-items-center rounded-full text-muted-foreground transition hover:bg-[#f3e9de] hover:text-ink"
           >
             <X className="size-4.5" />
           </button>

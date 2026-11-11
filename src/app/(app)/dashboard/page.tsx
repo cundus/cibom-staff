@@ -54,13 +54,13 @@ export default async function DashboardPage() {
             {greeting()}, {firstWord}{" "}
             <span className="inline-block origin-bottom-right -rotate-6">👋</span>
           </h1>
-          <p className="mt-1.5 text-sm text-muted">
+          <p className="mt-1.5 text-sm text-muted-foreground">
             {activeShift
               ? "Shift kamu sedang berjalan. Semangat jualannya!"
               : "Belum ada shift aktif. Yuk siapkan gerobak hari ini."}
           </p>
         </div>
-        <div className="hidden items-center gap-2 rounded-full border border-line bg-white px-3.5 py-2 text-xs font-semibold text-muted shadow-sm sm:flex">
+        <div className="hidden items-center gap-2 rounded-full border border-line bg-white px-3.5 py-2 text-xs font-semibold text-muted-foreground shadow-sm sm:flex">
           <Clock3 className="size-3.5 text-brand" />
           {formatTime(new Date())} WIB
         </div>
@@ -224,7 +224,7 @@ export default async function DashboardPage() {
                       <p className="text-[11px] font-bold text-ink">
                         Buka shift
                       </p>
-                      <p className="text-[9px] text-muted">3 langkah singkat</p>
+                      <p className="text-[9px] text-muted-foreground">3 langkah singkat</p>
                     </div>
                   </div>
                   <Sparkles className="size-4 text-brand" />
@@ -243,7 +243,7 @@ export default async function DashboardPage() {
                         className={`grid size-5 place-items-center rounded-full text-[9px] font-bold ${
                           step.done
                             ? "bg-leaf text-white"
-                            : "border border-[#dec8b3] bg-white text-muted"
+                            : "border border-[#dec8b3] bg-white text-muted-foreground"
                         }`}
                       >
                         {step.done ? (
@@ -312,7 +312,7 @@ export default async function DashboardPage() {
               <h2 className="font-display text-base font-bold text-ink">
                 Transaksi terakhir
               </h2>
-              <p className="mt-0.5 text-[11px] text-muted">
+              <p className="mt-0.5 text-[11px] text-muted-foreground">
                 {activeShift ? activeShift.branch.name : "Belum ada shift aktif"}
               </p>
             </div>
@@ -343,7 +343,7 @@ export default async function DashboardPage() {
                         .map((item) => `${item.productName} ×${item.quantity}`)
                         .join(", ") || "Transaksi"}
                     </p>
-                    <p className="mt-0.5 flex items-center gap-1.5 text-[10px] text-muted">
+                    <p className="mt-0.5 flex items-center gap-1.5 text-[10px] text-muted-foreground">
                       {formatTime(transaction.createdAt)}
                       <span className="size-0.5 rounded-full bg-muted/50" />
                       {transaction.invoiceNumber}
@@ -405,7 +405,7 @@ export default async function DashboardPage() {
                   <h2 className="font-display text-base font-bold text-ink">
                     Shift terakhir
                   </h2>
-                  <p className="mt-0.5 text-[11px] text-muted">
+                  <p className="mt-0.5 text-[11px] text-muted-foreground">
                     {formatDate(data.lastClosed.openedAt)}
                   </p>
                 </div>
@@ -431,13 +431,13 @@ export default async function DashboardPage() {
                 </p>
                 <div className="mt-3 grid grid-cols-2 gap-2 text-[10px]">
                   <div className="rounded-lg bg-white/80 px-2.5 py-2">
-                    <p className="text-muted">Transaksi</p>
+                    <p className="text-muted-foreground">Transaksi</p>
                     <p className="mt-0.5 font-bold text-ink">
                       {data.lastClosed.totalTransactions}×
                     </p>
                   </div>
                   <div className="rounded-lg bg-white/80 px-2.5 py-2">
-                    <p className="text-muted">Selisih kas</p>
+                    <p className="text-muted-foreground">Selisih kas</p>
                     <p
                       className={`mt-0.5 font-bold ${
                         (data.lastClosed.cashDifference ?? 0) === 0
@@ -452,7 +452,7 @@ export default async function DashboardPage() {
               </div>
 
               <div className="mt-3 flex items-center justify-between gap-2">
-                <span className="flex min-w-0 items-center gap-1.5 truncate text-[11px] text-muted">
+                <span className="flex min-w-0 items-center gap-1.5 truncate text-[11px] text-muted-foreground">
                   <Store className="size-3.5 shrink-0" />
                   {data.lastClosed.branchName}
                 </span>
@@ -470,7 +470,7 @@ export default async function DashboardPage() {
               <h2 className="font-display text-base font-bold text-ink">
                 Persiapan hari ini
               </h2>
-              <p className="mt-1 text-[11px] text-muted">
+              <p className="mt-1 text-[11px] text-muted-foreground">
                 Tiga hal kecil sebelum mulai jualan.
               </p>
               <div className="mt-3.5 space-y-2.5">

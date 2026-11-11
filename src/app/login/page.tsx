@@ -109,16 +109,16 @@ export default async function LoginPage() {
               </div>
               <div className="mt-3 space-y-2 border-t border-dashed border-[#e7d8c8] pt-3">
                 <div className="flex justify-between text-[10px]">
-                  <span className="text-muted">Cireng rujak × 2</span>
+                  <span className="text-muted-foreground">Cireng rujak × 2</span>
                   <span className="font-semibold">{formatRupiah(20_000)}</span>
                 </div>
                 <div className="flex justify-between text-[10px]">
-                  <span className="text-muted">Es teh jumbo × 1</span>
+                  <span className="text-muted-foreground">Es teh jumbo × 1</span>
                   <span className="font-semibold">{formatRupiah(5_000)}</span>
                 </div>
               </div>
               <div className="mt-3 flex items-center justify-between border-t border-dashed border-[#e7d8c8] pt-2.5">
-                <span className="text-[10px] text-muted">Total</span>
+                <span className="text-[10px] text-muted-foreground">Total</span>
                 <span className="font-display text-base font-bold">
                   {formatRupiah(25_000)}
                 </span>
@@ -143,7 +143,7 @@ export default async function LoginPage() {
       <section className="relative flex min-h-dvh flex-col px-5 py-7 sm:px-8 lg:px-12 lg:py-10 xl:px-20">
         <div className="flex items-center justify-between lg:hidden">
           <Logo compact showTagline />
-          <span className="rounded-full border border-line bg-white px-2.5 py-1 text-[10px] font-semibold text-muted">
+          <span className="rounded-full border border-line bg-white px-2.5 py-1 text-[10px] font-semibold text-muted-foreground">
             Staff & admin
           </span>
         </div>

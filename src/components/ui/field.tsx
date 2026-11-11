@@ -31,7 +31,7 @@ export const Select = forwardRef<
         viewBox="0 0 20 20"
         fill="none"
         aria-hidden="true"
-        className="pointer-events-none absolute top-1/2 right-3.5 size-4 -translate-y-1/2 text-muted"
+        className="pointer-events-none absolute top-1/2 right-3.5 size-4 -translate-y-1/2 text-muted-foreground"
       >
         <path
           d="m6 8 4 4 4-4"
@@ -88,7 +88,7 @@ export function Field({
         {label}
         {required ? <span className="ml-0.5 text-brand">*</span> : null}
         {optional ? (
-          <span className="ml-1.5 font-normal text-muted">(opsional)</span>
+          <span className="ml-1.5 font-normal text-muted-foreground">(opsional)</span>
         ) : null}
       </label>
       {children}

@@ -71,7 +71,7 @@ export default async function ShiftDetailPage({
       <div className="no-print flex items-center justify-between">
         <Link
           href={backHref}
-          className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1.5 text-xs font-semibold text-muted transition hover:border-[#d8c5b4] hover:text-ink"
+          className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1.5 text-xs font-semibold text-muted-foreground transition hover:border-[#d8c5b4] hover:text-ink"
         >
           <ArrowLeft className="size-3.5" />
           {backLabel}
@@ -101,7 +101,7 @@ export default async function ShiftDetailPage({
               {isClosed ? "Shift selesai" : "Shift berjalan"}
             </Badge>
             {isClosed ? (
-              <span className="text-[11px] text-muted">
+              <span className="text-[11px] text-muted-foreground">
                 {formatDateTime(shift.closedAt ?? shift.openedAt, {
                   day: "numeric",
                   month: "short",
@@ -114,7 +114,7 @@ export default async function ShiftDetailPage({
           <h1 className="mt-2 font-display text-[clamp(1.8rem,5vw,2.4rem)] leading-tight font-extrabold tracking-[-0.03em] text-ink">
             Ringkasan shift
           </h1>
-          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted">
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted-foreground">
             <span className="flex items-center gap-1.5">
               <Store className="size-3.5 text-brand" />
               {shift.branch.name}
@@ -249,7 +249,7 @@ export default async function ShiftDetailPage({
                 <h2 className="font-display text-base font-bold text-ink">
                   Daftar transaksi
                 </h2>
-                <p className="mt-0.5 text-[10px] text-muted">
+                <p className="mt-0.5 text-[10px] text-muted-foreground">
                   {shift.transactions.length} transaksi di shift ini
                 </p>
               </div>
@@ -267,7 +267,7 @@ export default async function ShiftDetailPage({
                       <div className="min-w-0">
                         <p className="flex items-center gap-2 text-[12px] font-bold text-ink">
                           {formatTime(transaction.createdAt)}
-                          <span className="text-[10px] font-normal text-muted">
+                          <span className="text-[10px] font-normal text-muted-foreground">
                             {transaction.invoiceNumber}
                           </span>
                         </p>
@@ -279,11 +279,11 @@ export default async function ShiftDetailPage({
                             >
                               <span className="text-[#6f5b4c]">
                                 {item.productName}{" "}
-                                <span className="text-muted">
+                                <span className="text-muted-foreground">
                                   ×{item.quantity}
                                 </span>
                               </span>
-                              <span className="shrink-0 text-[10px] text-muted">
+                              <span className="shrink-0 text-[10px] text-muted-foreground">
                                 {formatRupiah(item.subtotal)}
                               </span>
                             </div>
@@ -312,7 +312,7 @@ export default async function ShiftDetailPage({
                     </div>
                     {transaction.paymentMethod === "CASH" &&
                     transaction.changeAmount > 0 ? (
-                      <p className="mt-1 text-right text-[9px] text-muted">
+                      <p className="mt-1 text-right text-[9px] text-muted-foreground">
                         Diterima {formatRupiah(transaction.cashReceived)} · kembali{" "}
                         {formatRupiah(transaction.changeAmount)}
                       </p>
@@ -417,7 +417,7 @@ export default async function ShiftDetailPage({
 
             {shift.notes ? (
               <div className="mt-3 rounded-xl bg-[#f8f1e8] px-3 py-2.5">
-                <p className="text-[9px] font-bold tracking-wide text-muted uppercase">
+                <p className="text-[9px] font-bold tracking-wide text-muted-foreground uppercase">
                   Catatan staff
                 </p>
                 <p className="mt-1 text-[11px] leading-relaxed text-[#6f5b4c]">
@@ -432,7 +432,7 @@ export default async function ShiftDetailPage({
               <h2 className="font-display text-base font-bold text-ink">
                 Rekap stok
               </h2>
-              <span className="text-[10px] text-muted">
+              <span className="text-[10px] text-muted-foreground">
                 {initialStock - shift.totals.totalItemsSold} dari {initialStock} sisa
               </span>
             </div>
@@ -446,7 +446,7 @@ export default async function ShiftDetailPage({
                     <p className="truncate text-[11px] font-semibold text-ink">
                       {item.productName}
                     </p>
-                    <p className="mt-0.5 text-[9px] text-muted">
+                    <p className="mt-0.5 text-[9px] text-muted-foreground">
                       {formatRupiah(item.unitPrice)} · {item.soldQty} terjual
                     </p>
                   </div>
@@ -474,32 +474,32 @@ export default async function ShiftDetailPage({
                 <p className="truncate text-[12px] font-semibold text-ink">
                   {shift.staff.name}
                 </p>
-                <p className="text-[10px] text-muted">
+                <p className="text-[10px] text-muted-foreground">
                   @{shift.staff.username}
                 </p>
               </div>
             </div>
             <div className="mt-3 space-y-2 border-t border-dashed border-line pt-3 text-[10px]">
               <div className="flex justify-between gap-2">
-                <span className="text-muted">Cabang</span>
+                <span className="text-muted-foreground">Cabang</span>
                 <span className="text-right font-semibold text-ink">
                   {shift.branch.name}
                 </span>
               </div>
               <div className="flex justify-between gap-2">
-                <span className="text-muted">Dibuka</span>
+                <span className="text-muted-foreground">Dibuka</span>
                 <span className="text-right font-semibold text-ink">
                   {formatDateTime(shift.openedAt)}
                 </span>
               </div>
               <div className="flex justify-between gap-2">
-                <span className="text-muted">Ditutup</span>
+                <span className="text-muted-foreground">Ditutup</span>
                 <span className="text-right font-semibold text-ink">
                   {shift.closedAt ? formatDateTime(shift.closedAt) : "—"}
                 </span>
               </div>
               <div className="flex justify-between gap-2">
-                <span className="text-muted">Produk tersisa</span>
+                <span className="text-muted-foreground">Produk tersisa</span>
                 <span className="text-right font-semibold text-ink">
                   {remainingStock} pcs
                 </span>
@@ -525,7 +525,7 @@ function MiniStat({
 }) {
   return (
     <div className="card-flat p-3">
-      <div className="flex items-center gap-1.5 text-muted">
+      <div className="flex items-center gap-1.5 text-muted-foreground">
         {icon}
         <p className="text-[9px] font-semibold">{label}</p>
       </div>
@@ -557,11 +557,11 @@ function Row({
 }) {
   return (
     <div className="flex items-center justify-between gap-3 text-[11px]">
-      <span className="flex items-center gap-2 text-muted">
+      <span className="flex items-center gap-2 text-muted-foreground">
         {icon}
         {label}
       </span>
-      <span className={`font-semibold ${muted ? "text-muted" : "text-ink"}`}>
+      <span className={`font-semibold ${muted ? "text-muted-foreground" : "text-ink"}`}>
         {value}
       </span>
     </div>

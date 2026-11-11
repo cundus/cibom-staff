@@ -54,7 +54,7 @@ export function ShiftExpenses({ expenses, shiftId, onAdded }: {
       </div>
       {shiftId && onAdded ? (
         <form onSubmit={save} className="space-y-3">
-          <p className="text-xs text-muted">Catat uang keluar dari kas, misalnya untuk beli es atau plastik. Pengeluaran mengurangi kas akhir shift.</p>
+          <p className="text-xs text-muted-foreground">Catat uang keluar dari kas, misalnya untuk beli es atau plastik. Pengeluaran mengurangi kas akhir shift.</p>
           <Field label="Keterangan pengeluaran" htmlFor="expense-description" required>
             <Input id="expense-description" value={description} onChange={(event) => setDescription(event.target.value)} maxLength={200} required disabled={saving} placeholder="Contoh: Beli es batu" />
           </Field>
@@ -71,13 +71,13 @@ export function ShiftExpenses({ expenses, shiftId, onAdded }: {
             <li key={expense.id} className="flex items-start justify-between gap-3 py-3 text-xs">
               <div className="min-w-0">
                 <p className="break-words font-semibold text-ink">{expense.description}</p>
-                <p className="mt-1 text-muted">{formatTime(expense.createdAt)}</p>
+                <p className="mt-1 text-muted-foreground">{formatTime(expense.createdAt)}</p>
               </div>
               <span className="shrink-0 font-semibold text-berry">− {formatRupiah(expense.amount)}</span>
             </li>
           ))}
         </ul>
-      ) : <p className="text-xs text-muted">Belum ada pengeluaran tercatat.</p>}
+      ) : <p className="text-xs text-muted-foreground">Belum ada pengeluaran tercatat.</p>}
     </section>
   );
 }

@@ -45,7 +45,7 @@ export const MoneyInput = forwardRef<HTMLInputElement, MoneyInputProps>(
       >
         <span
           className={cn(
-            "shrink-0 pl-3.5 font-semibold text-muted",
+            "shrink-0 pl-3.5 font-semibold text-muted-foreground",
             size === "lg" ? "text-base" : "text-sm",
           )}
         >

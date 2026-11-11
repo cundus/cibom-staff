@@ -295,7 +295,7 @@ export function OpenShiftForm({ branches, products }: OpenShiftFormProps) {
         <div className="mb-5 flex items-center justify-between">
           <Link
             href="/dashboard"
-            className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1.5 text-xs font-semibold text-muted transition hover:border-[#d8c6b5] hover:text-ink"
+            className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1.5 text-xs font-semibold text-muted-foreground transition hover:border-[#d8c6b5] hover:text-ink"
           >
             <ArrowLeft className="size-3.5" />
             Beranda
@@ -307,7 +307,7 @@ export function OpenShiftForm({ branches, products }: OpenShiftFormProps) {
           <h1 className="font-display text-[clamp(1.8rem,5vw,2.4rem)] font-extrabold tracking-[-0.03em] text-ink">
             Buka shift hari ini
           </h1>
-          <p className="mt-1.5 max-w-lg text-sm leading-relaxed text-muted">
+          <p className="mt-1.5 max-w-lg text-sm leading-relaxed text-muted-foreground">
             Isi tiga hal singkat ini, lalu langsung mulai mencatat transaksi.
           </p>
         </div>
@@ -326,7 +326,7 @@ export function OpenShiftForm({ branches, products }: OpenShiftFormProps) {
                           "grid size-8 shrink-0 place-items-center rounded-full border text-[11px] font-bold transition",
                           complete && "border-brand bg-brand text-white",
                           active && "border-espresso bg-espresso text-white",
-                          !active && !complete && "border-line bg-white text-muted",
+                          !active && !complete && "border-line bg-white text-muted-foreground",
                         )}
                       >
                         {complete ? <Check className="size-3.5" /> : item.id}
@@ -335,12 +335,12 @@ export function OpenShiftForm({ branches, products }: OpenShiftFormProps) {
                         <p
                           className={cn(
                             "truncate text-[12px] leading-tight font-bold",
-                            active || complete ? "text-ink" : "text-muted",
+                            active || complete ? "text-ink" : "text-muted-foreground",
                           )}
                         >
                           {item.title}
                         </p>
-                        <p className="truncate text-[10px] text-muted/80">
+                        <p className="truncate text-[10px] text-muted-foreground/80">
                           {item.subtitle}
                         </p>
                       </div>
@@ -368,7 +368,7 @@ export function OpenShiftForm({ branches, products }: OpenShiftFormProps) {
                   {step === 2 && "Berapa modal uang cash hari ini?"}
                   {step === 3 && "Produk apa saja yang dibawa?"}
                 </h2>
-                <p className="mt-1 text-[12px] leading-relaxed text-muted">
+                <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">
                   {step === 1 &&
                     "Pilih gerobak atau cabangmu. Kalau belum ada, tambahkan langsung di sini."}
                   {step === 2 &&
@@ -411,7 +411,7 @@ export function OpenShiftForm({ branches, products }: OpenShiftFormProps) {
                                 <span className="block text-[13px] leading-snug font-bold text-ink">
                                   {branch.name}
                                 </span>
-                                <span className="mt-0.5 line-clamp-2 block text-[10px] leading-relaxed text-muted">
+                                <span className="mt-0.5 line-clamp-2 block text-[10px] leading-relaxed text-muted-foreground">
                                   {branch.address || "Tanpa alamat"}
                                 </span>
                               </span>
@@ -435,7 +435,7 @@ export function OpenShiftForm({ branches, products }: OpenShiftFormProps) {
                         <p className="mt-2 text-sm font-bold text-ink">
                           Belum ada cabang
                         </p>
-                        <p className="mt-1 text-[12px] text-muted">
+                        <p className="mt-1 text-[12px] text-muted-foreground">
                           Tambahkan cabang pertama untuk mulai berjualan.
                         </p>
                       </div>
@@ -456,7 +456,7 @@ export function OpenShiftForm({ branches, products }: OpenShiftFormProps) {
                               setBranchFormOpen(false);
                               setBranchError(null);
                             }}
-                            className="text-[11px] font-semibold text-muted hover:text-ink"
+                            className="text-[11px] font-semibold text-muted-foreground hover:text-ink"
                           >
                             Batal
                           </button>
@@ -546,7 +546,7 @@ export function OpenShiftForm({ branches, products }: OpenShiftFormProps) {
                     </div>
 
                     <div className="mt-4">
-                      <p className="mb-2 text-[11px] font-semibold text-muted">
+                      <p className="mb-2 text-[11px] font-semibold text-muted-foreground">
                         Pilih cepat
                       </p>
                       <div className="grid grid-cols-3 gap-2">
@@ -607,7 +607,7 @@ export function OpenShiftForm({ branches, products }: OpenShiftFormProps) {
                     {items.length > 0 ? (
                       <div>
                         <div className="mb-2.5 flex items-center justify-between">
-                          <p className="text-[11px] font-bold tracking-[0.08em] text-muted uppercase">
+                          <p className="text-[11px] font-bold tracking-[0.08em] text-muted-foreground uppercase">
                             Dijual hari ini
                           </p>
                           <Badge tone="brand">{items.length} produk</Badge>
@@ -628,7 +628,7 @@ export function OpenShiftForm({ branches, products }: OpenShiftFormProps) {
                                     <p className="truncate text-[13px] font-bold text-ink">
                                       {item.name}
                                     </p>
-                                    <p className="text-[10px] text-muted">
+                                    <p className="text-[10px] text-muted-foreground">
                                       {item.category}
                                     </p>
                                   </div>
@@ -640,7 +640,7 @@ export function OpenShiftForm({ branches, products }: OpenShiftFormProps) {
                                       category: item.category,
                                       sellPrice: item.unitPrice,
                                     })}
-                                    className="grid size-8 place-items-center rounded-lg text-muted transition hover:bg-berry-soft hover:text-berry"
+                                    className="grid size-8 place-items-center rounded-lg text-muted-foreground transition hover:bg-berry-soft hover:text-berry"
                                     aria-label={`Hapus ${item.name}`}
                                   >
                                     <Trash2 className="size-3.5" />
@@ -651,7 +651,7 @@ export function OpenShiftForm({ branches, products }: OpenShiftFormProps) {
                                   <div>
                                     <label
                                       htmlFor={`price-${item.productId}`}
-                                      className="mb-1 block text-[10px] font-semibold text-muted"
+                                      className="mb-1 block text-[10px] font-semibold text-muted-foreground"
                                     >
                                       Harga jual
                                     </label>
@@ -667,7 +667,7 @@ export function OpenShiftForm({ branches, products }: OpenShiftFormProps) {
                                     />
                                   </div>
                                   <div>
-                                    <label className="mb-1 block text-[10px] font-semibold text-muted">
+                                    <label className="mb-1 block text-[10px] font-semibold text-muted-foreground">
                                       Stok awal
                                     </label>
                                     <div className="flex h-10 items-center justify-between rounded-lg border border-line bg-white px-1">
@@ -681,7 +681,7 @@ export function OpenShiftForm({ branches, products }: OpenShiftFormProps) {
                                             ),
                                           })
                                         }
-                                        className="grid size-8 place-items-center rounded-md text-muted transition hover:bg-[#f5ece2] hover:text-ink"
+                                        className="grid size-8 place-items-center rounded-md text-muted-foreground transition hover:bg-[#f5ece2] hover:text-ink"
                                         aria-label="Kurangi stok"
                                       >
                                         <Minus className="size-3.5" />
@@ -710,7 +710,7 @@ export function OpenShiftForm({ branches, products }: OpenShiftFormProps) {
                                             openingStock: item.openingStock + 1,
                                           })
                                         }
-                                        className="grid size-8 place-items-center rounded-md text-muted transition hover:bg-[#f5ece2] hover:text-ink"
+                                        className="grid size-8 place-items-center rounded-md text-muted-foreground transition hover:bg-[#f5ece2] hover:text-ink"
                                         aria-label="Tambah stok"
                                       >
                                         <Plus className="size-3.5" />
@@ -731,7 +731,7 @@ export function OpenShiftForm({ branches, products }: OpenShiftFormProps) {
                         <p className="mt-2.5 text-[13px] font-bold text-ink">
                           Belum ada produk dipilih
                         </p>
-                        <p className="mt-1 text-[11px] leading-relaxed text-muted">
+                        <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
                           Ketuk produk di bawah untuk menambahkannya ke shift.
                         </p>
                       </div>
@@ -739,10 +739,10 @@ export function OpenShiftForm({ branches, products }: OpenShiftFormProps) {
 
                     <div>
                       <div className="mb-2.5 flex items-center justify-between">
-                        <p className="text-[11px] font-bold tracking-[0.08em] text-muted uppercase">
+                        <p className="text-[11px] font-bold tracking-[0.08em] text-muted-foreground uppercase">
                           Pilih dari produk
                         </p>
-                        <span className="text-[10px] text-muted">
+                        <span className="text-[10px] text-muted-foreground">
                           {filteredProducts.length} tersedia
                         </span>
                       </div>
@@ -769,7 +769,7 @@ export function OpenShiftForm({ branches, products }: OpenShiftFormProps) {
                                 <span className="block truncate text-[12px] font-semibold text-ink">
                                   {product.name}
                                 </span>
-                                <span className="mt-0.5 block text-[10px] text-muted">
+                                <span className="mt-0.5 block text-[10px] text-muted-foreground">
                                   {product.category} · {formatRupiah(product.sellPrice)}
                                 </span>
                               </span>
@@ -808,7 +808,7 @@ export function OpenShiftForm({ branches, products }: OpenShiftFormProps) {
                     </div>
 
                     <div className="flex items-center justify-between rounded-xl bg-[#f8f1e8] px-3.5 py-3 text-[11px]">
-                      <span className="text-muted">
+                      <span className="text-muted-foreground">
                         {items.length} produk · {totalStock} pcs
                       </span>
                       <span className="font-bold text-ink">
@@ -842,7 +842,7 @@ export function OpenShiftForm({ branches, products }: OpenShiftFormProps) {
                 ) : (
                   <Link
                     href="/dashboard"
-                    className="text-xs font-semibold text-muted hover:text-ink"
+                    className="text-xs font-semibold text-muted-foreground hover:text-ink"
                   >
                     Nanti saja
                   </Link>
@@ -940,7 +940,7 @@ export function OpenShiftForm({ branches, products }: OpenShiftFormProps) {
               <span className="truncate font-semibold text-ink">
                 {selectedBranch?.name ?? "Pilih cabang"}
               </span>
-              <span className="shrink-0 text-muted">
+              <span className="shrink-0 text-muted-foreground">
                 {step === 2
                   ? `Modal ${formatRupiah(openingCash)}`
                   : `${items.length} produk · ${formatRupiah(stockValue)}`}
@@ -1091,7 +1091,7 @@ function SummaryRow({
 }) {
   return (
     <div className="flex items-center justify-between gap-3">
-      <span className="text-[11px] text-muted">{label}</span>
+      <span className="text-[11px] text-muted-foreground">{label}</span>
       <span
         className={cn(
           "max-w-[190px] truncate text-right text-[12px] font-semibold",

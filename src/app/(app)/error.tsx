@@ -20,12 +20,12 @@ export default function AppError({
         <h1 className="mt-4 font-display text-2xl font-extrabold tracking-[-0.02em] text-ink">
           Ada kendala sebentar
         </h1>
-        <p className="mt-2 text-sm leading-relaxed text-muted">
+        <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
           Data kamu tidak hilang. Coba muat ulang halaman ini, atau kembali ke
           beranda bila masih bermasalah.
         </p>
         {error.digest ? (
-          <p className="mt-3 rounded-lg bg-[#f8f1e8] px-3 py-2 text-[10px] text-muted">
+          <p className="mt-3 rounded-lg bg-[#f8f1e8] px-3 py-2 text-[10px] text-muted-foreground">
             Kode kendala: {error.digest}
           </p>
         ) : null}

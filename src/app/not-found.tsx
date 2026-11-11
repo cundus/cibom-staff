@@ -8,7 +8,7 @@ export default function NotFound() {
     <div className="flex min-h-dvh flex-col bg-canvas">
       <header className="flex items-center justify-between px-5 py-5 sm:px-8">
         <Logo compact />
-        <span className="rounded-full border border-line bg-white px-3 py-1.5 text-[10px] font-semibold text-muted">
+        <span className="rounded-full border border-line bg-white px-3 py-1.5 text-[10px] font-semibold text-muted-foreground">
           Halaman tidak ditemukan
         </span>
       </header>
@@ -23,7 +23,7 @@ export default function NotFound() {
           <h1 className="mt-6 font-display text-3xl font-extrabold tracking-[-0.03em] text-ink">
             Halaman tidak ketemu
           </h1>
-          <p className="mt-2 text-sm leading-relaxed text-muted">
+          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
             Tautan ini mungkin sudah pindah atau bukan bagian dari CIBOM. Yuk
             kembali ke halaman utama.
           </p>

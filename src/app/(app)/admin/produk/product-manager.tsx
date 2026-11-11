@@ -175,7 +175,7 @@ export function ProductManager({
           <h1 className="font-display text-[clamp(1.8rem,5vw,2.4rem)] font-extrabold tracking-[-0.03em] text-ink">
             Produk & harga
           </h1>
-          <p className="mt-1.5 max-w-lg text-sm text-muted">
+          <p className="mt-1.5 max-w-lg text-sm text-muted-foreground">
             Atur daftar snack dan minuman. Harga jual tetap bisa disesuaikan
             staff saat membuka shift.
           </p>
@@ -192,7 +192,7 @@ export function ProductManager({
             <Cookie className="size-4" />
           </span>
           <div>
-            <p className="text-[9px] font-semibold text-muted">Total produk</p>
+            <p className="text-[9px] font-semibold text-muted-foreground">Total produk</p>
             <p className="font-display text-lg leading-tight font-bold text-ink">
               {products.length}
             </p>
@@ -203,7 +203,7 @@ export function ProductManager({
             <Cookie className="size-4" />
           </span>
           <div>
-            <p className="text-[9px] font-semibold text-muted">Aktif</p>
+            <p className="text-[9px] font-semibold text-muted-foreground">Aktif</p>
             <p className="font-display text-lg leading-tight font-bold text-ink">
               {activeCount}
             </p>
@@ -214,7 +214,7 @@ export function ProductManager({
             <Cookie className="size-4" />
           </span>
           <div>
-            <p className="text-[9px] font-semibold text-muted">Kategori</p>
+            <p className="text-[9px] font-semibold text-muted-foreground">Kategori</p>
             <p className="font-display text-lg leading-tight font-bold text-ink">
               {categoryCount}
             </p>
@@ -244,7 +244,7 @@ export function ProductManager({
                   "shrink-0 rounded-full border px-2.5 py-1.5 text-[10px] font-semibold transition",
                   categoryFilter === category
                     ? "border-espresso bg-espresso text-white"
-                    : "border-line bg-white text-muted hover:border-[#d8c5b4] hover:text-ink",
+                    : "border-line bg-white text-muted-foreground hover:border-[#d8c5b4] hover:text-ink",
                 )}
               >
                 {category}
@@ -282,14 +282,14 @@ export function ProductManager({
                           {product.isActive ? "Aktif" : "Nonaktif"}
                         </Badge>
                       </div>
-                      <p className="mt-1 text-[10px] text-muted">
+                      <p className="mt-1 text-[10px] text-muted-foreground">
                         {product.category}
                       </p>
                     </div>
                   </div>
                   <div className="mt-3 flex items-end justify-between">
                     <div>
-                      <p className="text-[8px] text-muted">Harga jual</p>
+                      <p className="text-[8px] text-muted-foreground">Harga jual</p>
                       <p className="mt-0.5 font-display text-lg font-bold text-ink">
                         {formatRupiah(product.sellPrice)}
                       </p>
@@ -297,13 +297,13 @@ export function ProductManager({
                     <button
                       type="button"
                       onClick={() => openEdit(product)}
-                      className="flex items-center gap-1 rounded-lg border border-line px-2 py-1.5 text-[10px] font-semibold text-muted transition hover:border-[#d8c5b4] hover:bg-[#fffaf3] hover:text-ink"
+                      className="flex items-center gap-1 rounded-lg border border-line px-2 py-1.5 text-[10px] font-semibold text-muted-foreground transition hover:border-[#d8c5b4] hover:bg-[#fffaf3] hover:text-ink"
                     >
                       <Pencil className="size-3" />
                       Edit
                     </button>
                   </div>
-                  <p className="mt-2.5 border-t border-dashed border-line pt-2 text-[9px] text-muted">
+                  <p className="mt-2.5 border-t border-dashed border-line pt-2 text-[9px] text-muted-foreground">
                     Ditambahkan {formatDate(product.createdAt)}
                     {product.createdByName
                       ? ` · ${product.createdByName}`
@@ -338,7 +338,7 @@ export function ProductManager({
 
       <div className="flex items-start gap-2.5 rounded-2xl border border-line bg-white px-4 py-3">
         <CircleAlert className="mt-0.5 size-4 shrink-0 text-[#a98f79]" />
-        <p className="text-[10px] leading-relaxed text-muted">
+        <p className="text-[10px] leading-relaxed text-muted-foreground">
           Staff juga bisa menambahkan produk baru langsung dari langkah stok
           saat buka shift. Setelah itu produk akan muncul di master ini dan bisa
           dirapikan admin.
@@ -438,7 +438,7 @@ export function ProductManager({
                 <p className="text-[11px] font-semibold text-ink">
                   Produk aktif
                 </p>
-                <p className="mt-0.5 text-[9px] text-muted">
+                <p className="mt-0.5 text-[9px] text-muted-foreground">
                   Produk nonaktif tidak muncul saat buka shift.
                 </p>
               </div>

@@ -185,7 +185,7 @@ export function StaffManager({ initialStaff }: { initialStaff: StaffMember[] }) 
           <h1 className="font-display text-[clamp(1.8rem,5vw,2.4rem)] font-extrabold tracking-[-0.03em] text-ink">
             Kelola staff
           </h1>
-          <p className="mt-1.5 max-w-lg text-sm text-muted">
+          <p className="mt-1.5 max-w-lg text-sm text-muted-foreground">
             Buat akun penjual, atur akses, dan pantau performa tim.
           </p>
         </div>
@@ -241,13 +241,13 @@ export function StaffManager({ initialStaff }: { initialStaff: StaffMember[] }) 
                   "rounded-full border px-2.5 py-1.5 text-[10px] font-semibold transition",
                   statusFilter === filter.value
                     ? "border-espresso bg-espresso text-white"
-                    : "border-line bg-white text-muted hover:border-[#d8c5b4] hover:text-ink",
+                    : "border-line bg-white text-muted-foreground hover:border-[#d8c5b4] hover:text-ink",
                 )}
               >
                 {filter.label}
               </button>
             ))}
-            <span className="ml-1 text-[9px] text-muted">
+            <span className="ml-1 text-[9px] text-muted-foreground">
               {filtered.length} akun
             </span>
           </div>
@@ -255,7 +255,7 @@ export function StaffManager({ initialStaff }: { initialStaff: StaffMember[] }) 
 
         {filtered.length > 0 ? (
           <>
-            <div className="hidden grid-cols-[1.4fr_1.2fr_0.65fr_0.7fr_0.6fr_auto] gap-3 border-b border-line/70 bg-[#fffaf3] px-5 py-2 text-[9px] font-bold tracking-wide text-muted uppercase lg:grid">
+            <div className="hidden grid-cols-[1.4fr_1.2fr_0.65fr_0.7fr_0.6fr_auto] gap-3 border-b border-line/70 bg-[#fffaf3] px-5 py-2 text-[9px] font-bold tracking-wide text-muted-foreground uppercase lg:grid">
               <span>Staff</span>
               <span>Kontak</span>
               <span>Status</span>
@@ -275,7 +275,7 @@ export function StaffManager({ initialStaff }: { initialStaff: StaffMember[] }) 
                       <p className="truncate text-[12px] font-bold text-ink">
                         {member.name}
                       </p>
-                      <p className="mt-0.5 truncate text-[10px] text-muted">
+                      <p className="mt-0.5 truncate text-[10px] text-muted-foreground">
                         @{member.username}
                       </p>
                     </div>
@@ -285,7 +285,7 @@ export function StaffManager({ initialStaff }: { initialStaff: StaffMember[] }) 
                     <p className="truncate text-[10px] text-ink">
                       {member.email ?? "Tanpa email"}
                     </p>
-                    <p className="mt-0.5 truncate text-[9px] text-muted">
+                    <p className="mt-0.5 truncate text-[9px] text-muted-foreground">
                       {member.phone ? formatPhone(member.phone) : "Tanpa no. HP"}
                     </p>
                   </div>
@@ -296,7 +296,7 @@ export function StaffManager({ initialStaff }: { initialStaff: StaffMember[] }) 
                     </Badge>
                   </div>
 
-                  <div className="hidden text-[10px] text-muted lg:block">
+                  <div className="hidden text-[10px] text-muted-foreground lg:block">
                     <p className="font-semibold text-ink">
                       {member.totalShifts} shift
                     </p>
@@ -309,7 +309,7 @@ export function StaffManager({ initialStaff }: { initialStaff: StaffMember[] }) 
                     <p className="text-[11px] font-bold text-ink">
                       {formatRupiah(member.totalSales)}
                     </p>
-                    <p className="mt-0.5 text-[9px] text-muted">total omzet</p>
+                    <p className="mt-0.5 text-[9px] text-muted-foreground">total omzet</p>
                   </div>
 
                   <div className="ml-auto flex items-center gap-1.5 lg:ml-0 lg:justify-end">
@@ -323,7 +323,7 @@ export function StaffManager({ initialStaff }: { initialStaff: StaffMember[] }) 
                     <button
                       type="button"
                       onClick={() => openEdit(member)}
-                      className="grid size-8 place-items-center rounded-lg border border-line bg-white text-muted transition hover:border-[#d8c5b4] hover:text-ink"
+                      className="grid size-8 place-items-center rounded-lg border border-line bg-white text-muted-foreground transition hover:border-[#d8c5b4] hover:text-ink"
                       aria-label={`Edit ${member.name}`}
                     >
                       <Pencil className="size-3.5" />
@@ -331,7 +331,7 @@ export function StaffManager({ initialStaff }: { initialStaff: StaffMember[] }) 
                   </div>
 
                   <div className="flex w-full items-center gap-3 border-t border-dashed border-line/70 pt-2 text-[10px] lg:hidden">
-                    <span className="text-muted">
+                    <span className="text-muted-foreground">
                       {member.email ?? member.phone ?? "Kontak belum diisi"}
                     </span>
                     <span className="ml-auto font-semibold text-ink">
@@ -367,7 +367,7 @@ export function StaffManager({ initialStaff }: { initialStaff: StaffMember[] }) 
 
       <div className="flex items-start gap-2.5 rounded-2xl border border-line bg-white px-4 py-3">
         <ShieldCheck className="mt-0.5 size-4 shrink-0 text-leaf" />
-        <p className="text-[10px] leading-relaxed text-muted">
+        <p className="text-[10px] leading-relaxed text-muted-foreground">
           Staff bisa masuk dengan username, email, atau nomor HP. Hanya admin
           yang dapat membuat akun, mengubah data, dan menonaktifkan akses.
           Total omzet dihitung dari shift yang sudah ditutup.
@@ -507,7 +507,7 @@ export function StaffManager({ initialStaff }: { initialStaff: StaffMember[] }) 
                 <p className="text-[11px] font-semibold text-ink">
                   Akses akun aktif
                 </p>
-                <p className="mt-0.5 text-[9px] text-muted">
+                <p className="mt-0.5 text-[9px] text-muted-foreground">
                   Nonaktifkan jika staff berhenti.
                 </p>
               </div>
@@ -543,7 +543,7 @@ export function StaffManager({ initialStaff }: { initialStaff: StaffMember[] }) 
             </div>
           ) : null}
 
-          <div className="flex items-start gap-2 rounded-xl bg-[#f8f1e8] px-3 py-2.5 text-[10px] leading-relaxed text-muted">
+          <div className="flex items-start gap-2 rounded-xl bg-[#f8f1e8] px-3 py-2.5 text-[10px] leading-relaxed text-muted-foreground">
             <KeyRound className="mt-0.5 size-3.5 shrink-0" />
             Staff hanya bisa melihat shift miliknya sendiri. Admin tetap bisa
             memantau semua laporan.
@@ -580,7 +580,7 @@ function Summary({
         {icon}
       </span>
       <div>
-        <p className="text-[9px] font-semibold text-muted">{label}</p>
+        <p className="text-[9px] font-semibold text-muted-foreground">{label}</p>
         <p className="font-display text-lg leading-tight font-bold text-ink">
           {value}
         </p>

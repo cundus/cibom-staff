@@ -1,75 +1,100 @@
-import { forwardRef, type ButtonHTMLAttributes } from "react";
+import type { ComponentProps } from "react";
+import { cva, type VariantProps } from "class-variance-authority";
 import { LoaderCircle } from "lucide-react";
-import { cn } from "@/lib/format";
+import { Slot } from "radix-ui";
+import { cn } from "@/lib/utils";
 
-type ButtonVariant =
-  | "primary"
-  | "secondary"
-  | "ghost"
-  | "dark"
-  | "danger"
-  | "sun";
-type ButtonSize = "sm" | "md" | "lg" | "icon";
+/**
+ * Tombol CIBOM. Varian brand (`primary`, `dark`, `sun`, ...) dipakai di kode aplikasi.
+ * Alias shadcn (`default`, `outline`, `destructive`, `link`) dan ukuran shadcn
+ * (`xs`, `icon-sm`, ...) disediakan agar komponen shadcn yang mengimpor
+ * `buttonVariants` langsung tampil sesuai brand.
+ */
+const buttonVariants = cva("btn [&_svg]:pointer-events-none [&_svg]:shrink-0", {
+  variants: {
+    variant: {
+      primary: "btn-primary",
+      secondary: "btn-secondary",
+      ghost: "btn-ghost",
+      dark: "btn-dark",
+      danger: "btn-danger",
+      sun: "btn-sun",
+      // alias shadcn
+      default: "btn-primary",
+      outline: "btn-secondary",
+      destructive: "btn-danger",
+      link: "h-auto px-0 text-brand underline-offset-4 hover:underline",
+    },
+    size: {
+      sm: "h-9 px-3 text-[13px]",
+      md: "h-11 px-4 text-sm",
+      lg: "h-12 px-5 text-[15px]",
+      icon: "size-10 shrink-0",
+      // alias shadcn
+      default: "h-11 px-4 text-sm",
+      xs: "h-7 gap-1 rounded-lg px-2 text-xs",
+      "icon-xs": "size-7 shrink-0 rounded-lg",
+      "icon-sm": "size-9 shrink-0",
+      "icon-lg": "size-12 shrink-0",
+    },
+  },
+  defaultVariants: {
+    variant: "primary",
+    size: "md",
+  },
+});
 
-const variantClasses: Record<ButtonVariant, string> = {
-  primary: "btn-primary",
-  secondary: "btn-secondary",
-  ghost: "btn-ghost",
-  dark: "btn-dark",
-  danger: "btn-danger",
-  sun: "btn-sun",
-};
+type ButtonVariantProps = VariantProps<typeof buttonVariants>;
 
-const sizeClasses: Record<ButtonSize, string> = {
-  sm: "h-9 px-3 text-[13px]",
-  md: "h-11 px-4 text-sm",
-  lg: "h-12 px-5 text-[15px]",
-  icon: "size-10 shrink-0",
-};
-
+/** Kelas tombol untuk elemen non-button, mis. `<Link className={buttonClass(...)}>`. */
 export function buttonClass({
-  variant = "primary",
-  size = "md",
+  variant,
+  size,
   className,
-}: {
-  variant?: ButtonVariant;
-  size?: ButtonSize;
-  className?: string;
-} = {}) {
-  return cn("btn", variantClasses[variant], sizeClasses[size], className);
+}: ButtonVariantProps & { className?: string } = {}) {
+  return cn(buttonVariants({ variant, size }), className);
 }
 
-type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
-  variant?: ButtonVariant;
-  size?: ButtonSize;
-  loading?: boolean;
-};
+type ButtonProps = ComponentProps<"button"> &
+  ButtonVariantProps & {
+    loading?: boolean;
+    /** Render sebagai child (mis. `<Link>`) dengan gaya tombol. */
+    asChild?: boolean;
+  };
 
-export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
-  function Button(
-    {
-      className,
-      variant = "primary",
-      size = "md",
-      loading = false,
-      disabled,
-      children,
-      type = "button",
-      ...props
-    },
-    ref,
-  ) {
+export function Button({
+  className,
+  variant,
+  size,
+  loading = false,
+  asChild = false,
+  disabled,
+  children,
+  type = "button",
+  ...props
+}: ButtonProps) {
+  const classes = buttonClass({ variant, size, className });
+
+  if (asChild) {
     return (
-      <button
-        ref={ref}
-        type={type}
-        disabled={disabled || loading}
-        className={buttonClass({ variant, size, className })}
-        {...props}
-      >
-        {loading ? <LoaderCircle className="size-4 animate-spin" /> : null}
+      <Slot.Root data-slot="button" className={classes} {...props}>
         {children}
-      </button>
+      </Slot.Root>
     );
-  },
-);
+  }
+
+  return (
+    <button
+      data-slot="button"
+      type={type}
+      disabled={disabled || loading}
+      className={classes}
+      {...props}
+    >
+      {loading ? <LoaderCircle className="size-4 animate-spin" /> : null}
+      {children}
+    </button>
+  );
+}
+
+export { buttonVariants };

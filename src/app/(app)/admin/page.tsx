@@ -62,7 +62,7 @@ export default async function AdminDashboardPage() {
             Halo, {firstWord}{" "}
             <span className="inline-block origin-bottom-right -rotate-6">👋</span>
           </h1>
-          <p className="mt-1.5 text-sm text-muted">
+          <p className="mt-1.5 text-sm text-muted-foreground">
             Ini kondisi bisnis CIBOM hari ini. Semua gerobak terpantau dari sini.
           </p>
         </div>
@@ -74,7 +74,7 @@ export default async function AdminDashboardPage() {
             <ChartNoAxesColumnIncreasing className="size-3.5" />
             Laporan lengkap
           </Link>
-          <span className="hidden items-center gap-1.5 rounded-full border border-line bg-white px-3 py-2 text-[10px] font-semibold text-muted sm:flex">
+          <span className="hidden items-center gap-1.5 rounded-full border border-line bg-white px-3 py-2 text-[10px] font-semibold text-muted-foreground sm:flex">
             <CloudSun className="size-3.5 text-sun" />
             {formatTime(new Date())} WIB
           </span>
@@ -124,7 +124,7 @@ export default async function AdminDashboardPage() {
                 <h2 className="font-display text-lg font-bold tracking-[-0.01em] text-ink">
                   Omzet 7 hari terakhir
                 </h2>
-                <p className="mt-0.5 text-[11px] text-muted">
+                <p className="mt-0.5 text-[11px] text-muted-foreground">
                   Akumulasi semua cabang
                 </p>
               </div>
@@ -132,7 +132,7 @@ export default async function AdminDashboardPage() {
                 <p className="font-display text-xl font-extrabold tracking-[-0.02em] text-ink sm:text-2xl">
                   {formatRupiah(data.week.totalSales)}
                 </p>
-                <p className="mt-0.5 text-[10px] text-muted">
+                <p className="mt-0.5 text-[10px] text-muted-foreground">
                   {data.week.totalTransactions} transaksi
                 </p>
               </div>
@@ -151,7 +151,7 @@ export default async function AdminDashboardPage() {
                     className="group flex min-w-0 flex-1 flex-col items-center justify-end gap-2"
                     title={`${formatDate(`${day.date}T12:00:00+07:00`)}: ${formatRupiah(day.total)}`}
                   >
-                    <span className="block text-[8px] font-semibold text-muted group-hover:block sm:text-[9px]">
+                    <span className="block text-[8px] font-semibold text-muted-foreground group-hover:block sm:text-[9px]">
                       {day.total > 0 ? `${Math.round(day.total / 1000)}rb` : ""}
                     </span>
                     <div className="flex w-full flex-1 items-end">
@@ -166,7 +166,7 @@ export default async function AdminDashboardPage() {
                     </div>
                     <span
                       className={`text-[9px] font-semibold sm:text-[10px] ${
-                        isToday ? "text-brand" : "text-muted"
+                        isToday ? "text-brand" : "text-muted-foreground"
                       }`}
                     >
                       {isToday ? "Hari ini" : formatDayLabel(`${day.date}T12:00:00+07:00`)}
@@ -187,7 +187,7 @@ export default async function AdminDashboardPage() {
                   <span className="absolute inline-flex size-full animate-ping rounded-full bg-leaf opacity-50" />
                   <span className="relative inline-flex size-2 rounded-full bg-leaf" />
                 </span>
-                <span className="text-[10px] text-muted">
+                <span className="text-[10px] text-muted-foreground">
                   {data.activeShiftCount} aktif
                 </span>
               </div>
@@ -213,7 +213,7 @@ export default async function AdminDashboardPage() {
                       <p className="truncate text-[12px] font-bold text-ink">
                         {shift.staffName}
                       </p>
-                      <p className="mt-0.5 flex items-center gap-1 truncate text-[10px] text-muted">
+                      <p className="mt-0.5 flex items-center gap-1 truncate text-[10px] text-muted-foreground">
                         <Store className="size-3" />
                         {shift.branchName}
                         <span className="mx-1 size-0.5 rounded-full bg-[#cdbcaa]" />
@@ -224,7 +224,7 @@ export default async function AdminDashboardPage() {
                       <p className="text-[13px] font-bold text-ink">
                         {formatRupiah(shift.sales)}
                       </p>
-                      <p className="mt-0.5 text-[9px] text-muted">
+                      <p className="mt-0.5 text-[9px] text-muted-foreground">
                         {shift.transactionCount} trx ·{" "}
                         {shiftDuration(shift.openedAt)}
                       </p>
@@ -272,7 +272,7 @@ export default async function AdminDashboardPage() {
                       <p className="truncate text-[11px] font-semibold text-ink">
                         {transaction.invoiceNumber}
                       </p>
-                      <p className="mt-0.5 truncate text-[9px] text-muted">
+                      <p className="mt-0.5 truncate text-[9px] text-muted-foreground">
                         {transaction.staffName} · {transaction.branchName} ·{" "}
                         {formatTime(transaction.createdAt)}
                       </p>
@@ -306,7 +306,7 @@ export default async function AdminDashboardPage() {
                 <h2 className="font-display text-base font-bold text-ink">
                   Produk terlaris
                 </h2>
-                <p className="mt-0.5 text-[10px] text-muted">Hari ini</p>
+                <p className="mt-0.5 text-[10px] text-muted-foreground">Hari ini</p>
               </div>
               <span className="grid size-8 place-items-center rounded-lg bg-brand-soft text-brand-dark">
                 <Cookie className="size-4" />
@@ -324,7 +324,7 @@ export default async function AdminDashboardPage() {
                       <p className="min-w-0 flex-1 truncate text-[11px] font-semibold text-ink">
                         {product.productName}
                       </p>
-                      <span className="shrink-0 text-[9px] text-muted">
+                      <span className="shrink-0 text-[9px] text-muted-foreground">
                         {product.quantity} pcs
                       </span>
                     </div>

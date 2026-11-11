@@ -68,7 +68,7 @@ export default async function HistoryPage() {
           <h1 className="font-display text-[clamp(1.8rem,5vw,2.4rem)] font-extrabold tracking-[-0.03em] text-ink">
             Riwayat shift
           </h1>
-          <p className="mt-1.5 max-w-md text-sm text-muted">
+          <p className="mt-1.5 max-w-md text-sm text-muted-foreground">
             Semua shift yang sudah kamu tutup, lengkap dengan omzet dan selisih
             kasnya.
           </p>
@@ -154,10 +154,10 @@ export default async function HistoryPage() {
           {groups.map((group) => (
             <section key={group.label}>
               <div className="mb-2.5 flex items-center justify-between">
-                <h2 className="text-[11px] font-bold tracking-[0.1em] text-muted uppercase">
+                <h2 className="text-[11px] font-bold tracking-[0.1em] text-muted-foreground uppercase">
                   {group.label}
                 </h2>
-                <span className="text-[10px] text-muted">
+                <span className="text-[10px] text-muted-foreground">
                   {group.shifts.length} shift
                 </span>
               </div>
@@ -177,7 +177,7 @@ export default async function HistoryPage() {
                             day: "numeric",
                           }).format(new Date(shift.openedAt))}
                         </span>
-                        <span className="mt-0.5 text-[8px] font-semibold tracking-wide text-muted uppercase">
+                        <span className="mt-0.5 text-[8px] font-semibold tracking-wide text-muted-foreground uppercase">
                           {new Intl.DateTimeFormat("id-ID", {
                             timeZone: "Asia/Jakarta",
                             month: "short",
@@ -197,7 +197,7 @@ export default async function HistoryPage() {
                             {difference === 0 ? "Kas pas" : "Ada selisih"}
                           </Badge>
                         </div>
-                        <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-muted">
+                        <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-muted-foreground">
                           <span className="flex items-center gap-1">
                             <Clock3 className="size-3" />
                             {formatTime(shift.openedAt)}
@@ -216,7 +216,7 @@ export default async function HistoryPage() {
                         <p className="font-display text-base font-extrabold tracking-[-0.01em] text-ink sm:text-lg">
                           {formatRupiah(shift.totalSales)}
                         </p>
-                        <p className="mt-0.5 flex items-center justify-end gap-1 text-[9px] text-muted">
+                        <p className="mt-0.5 flex items-center justify-end gap-1 text-[9px] text-muted-foreground">
                           <Wallet className="size-2.5" />
                           {difference === 0
                             ? "kas pas"
@@ -231,7 +231,7 @@ export default async function HistoryPage() {
             </section>
           ))}
 
-          <div className="flex items-center justify-center gap-1.5 pb-2 text-[10px] text-muted">
+          <div className="flex items-center justify-center gap-1.5 pb-2 text-[10px] text-muted-foreground">
             <CalendarDays className="size-3.5" />
             Menampilkan {closedShifts.length} shift terakhir
           </div>
@@ -257,7 +257,7 @@ function Summary({
   return (
     <div className={`card-flat p-3.5 ${className ?? ""}`}>
       <div className="flex items-center justify-between gap-2">
-        <p className="text-[10px] font-semibold text-muted">{label}</p>
+        <p className="text-[10px] font-semibold text-muted-foreground">{label}</p>
         <span className="grid size-7 place-items-center rounded-lg bg-[#f8f1e8] text-[#8d7662]">
           {icon}
         </span>
@@ -265,7 +265,7 @@ function Summary({
       <p className="mt-2 truncate font-display text-lg font-bold tracking-[-0.01em] text-ink sm:text-xl">
         {value}
       </p>
-      {hint ? <p className="mt-0.5 text-[9px] text-muted">{hint}</p> : null}
+      {hint ? <p className="mt-0.5 text-[9px] text-muted-foreground">{hint}</p> : null}
     </div>
   );
 }

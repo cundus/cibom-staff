@@ -39,7 +39,7 @@ export default async function CloseShiftPage() {
         <div className="mx-auto flex h-16 max-w-5xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
           <Link
             href="/shift/pos"
-            className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1.5 text-xs font-semibold text-muted transition hover:border-[#d8c5b4] hover:text-ink"
+            className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1.5 text-xs font-semibold text-muted-foreground transition hover:border-[#d8c5b4] hover:text-ink"
           >
             <ArrowLeft className="size-3.5" />
             Kembali ke kasir
@@ -57,7 +57,7 @@ export default async function CloseShiftPage() {
           <h1 className="mt-1 font-display text-[clamp(1.8rem,5vw,2.4rem)] font-extrabold tracking-[-0.03em] text-ink">
             Tutup shift & cek uang
           </h1>
-          <p className="mt-1.5 max-w-lg text-sm leading-relaxed text-muted">
+          <p className="mt-1.5 max-w-lg text-sm leading-relaxed text-muted-foreground">
             Cocokkan uang fisik di gerobak dengan hitungan sistem. Setelah
             ditutup, ringkasan shift langsung tersimpan.
           </p>
@@ -123,7 +123,7 @@ export default async function CloseShiftPage() {
               </h2>
               <div className="mt-3 space-y-3">
                 <div className="flex items-center justify-between text-[12px]">
-                  <span className="flex items-center gap-2 text-muted">
+                  <span className="flex items-center gap-2 text-muted-foreground">
                     <Wallet className="size-4 text-[#9a836f]" />
                     Modal kas awal
                   </span>
@@ -132,7 +132,7 @@ export default async function CloseShiftPage() {
                   </span>
                 </div>
                 <div className="flex items-center justify-between text-[12px]">
-                  <span className="flex items-center gap-2 text-muted">
+                  <span className="flex items-center gap-2 text-muted-foreground">
                     <Banknote className="size-4 text-leaf" />
                     Penjualan tunai
                   </span>
@@ -141,7 +141,7 @@ export default async function CloseShiftPage() {
                   </span>
                 </div>
                 <div className="flex items-center justify-between text-[12px]">
-                  <span className="text-muted">Pengeluaran tunai</span>
+                  <span className="text-muted-foreground">Pengeluaran tunai</span>
                   <span className="font-semibold text-berry">- {formatRupiah(shift.totals.totalExpenses)}</span>
                 </div>
                 <div className="flex items-center justify-between border-t border-dashed border-line pt-3 text-[12px]">
@@ -154,7 +154,7 @@ export default async function CloseShiftPage() {
                   </span>
                 </div>
                 <div className="flex items-center justify-between rounded-xl bg-[#f8f1e8] px-3 py-2.5 text-[11px]">
-                  <span className="flex items-center gap-1.5 text-muted">
+                  <span className="flex items-center gap-1.5 text-muted-foreground">
                     <QrCode className="size-3.5" />
                     Penjualan QRIS (tidak masuk kas)
                   </span>
@@ -173,7 +173,7 @@ export default async function CloseShiftPage() {
                   <h2 className="font-display text-base font-bold text-ink">
                     Stok akhir hari ini
                   </h2>
-                  <p className="mt-0.5 text-[10px] text-muted">
+                  <p className="mt-0.5 text-[10px] text-muted-foreground">
                     {shift.stock.length} produk di shift ini
                   </p>
                 </div>
@@ -196,7 +196,7 @@ export default async function CloseShiftPage() {
                       <p className="truncate text-[12px] font-semibold text-ink">
                         {item.productName}
                       </p>
-                      <p className="mt-0.5 text-[10px] text-muted">
+                      <p className="mt-0.5 text-[10px] text-muted-foreground">
                         {item.openingStock} awal · {item.soldQty} terjual
                       </p>
                     </div>
@@ -204,14 +204,14 @@ export default async function CloseShiftPage() {
                       <p className="text-[12px] font-bold text-ink">
                         {item.remaining} pcs
                       </p>
-                      <p className="text-[9px] text-muted">tersisa</p>
+                      <p className="text-[9px] text-muted-foreground">tersisa</p>
                     </div>
                   </div>
                 ))}
               </div>
             </section>
 
-            <div className="flex items-center gap-2 px-1 text-[10px] text-muted">
+            <div className="flex items-center gap-2 px-1 text-[10px] text-muted-foreground">
               <CalendarDays className="size-3.5" />
               Dibuka {formatTime(shift.openedAt)} · {shift.staff.name} ·{" "}
               {shift.branch.name}

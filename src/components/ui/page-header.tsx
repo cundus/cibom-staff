@@ -31,7 +31,7 @@ export function PageHeader({
           {title}
         </h1>
         {description ? (
-          <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-muted">
+          <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-muted-foreground">
             {description}
           </p>
         ) : null}
@@ -66,7 +66,7 @@ export function SectionHeader({
           {title}
         </h2>
         {description ? (
-          <p className="mt-1 text-xs leading-relaxed text-muted">{description}</p>
+          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{description}</p>
         ) : null}
       </div>
       {action}

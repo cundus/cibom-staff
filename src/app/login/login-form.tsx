@@ -67,7 +67,7 @@ export function LoginForm({ showDemo }: LoginFormProps) {
   return (
     <div className="w-full max-w-[420px]">
       <div className="mb-7">
-        <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-line bg-white px-3 py-1.5 text-[11px] font-semibold text-muted shadow-sm">
+        <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-line bg-white px-3 py-1.5 text-[11px] font-semibold text-muted-foreground shadow-sm">
           <span className="relative flex size-2">
             <span className="absolute inline-flex size-full animate-ping rounded-full bg-leaf opacity-40" />
             <span className="relative inline-flex size-2 rounded-full bg-leaf" />
@@ -77,7 +77,7 @@ export function LoginForm({ showDemo }: LoginFormProps) {
         <h1 className="font-display text-[2.15rem] leading-[1.05] font-extrabold tracking-[-0.035em] text-ink">
           Masuk ke CIBOM
         </h1>
-        <p className="mt-2 text-sm leading-relaxed text-muted">
+        <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
           Pakai email, nomor HP, atau username yang terdaftar.
         </p>
       </div>
@@ -133,7 +133,7 @@ export function LoginForm({ showDemo }: LoginFormProps) {
             <button
               type="button"
               onClick={() => setShowPassword((value) => !value)}
-              className="absolute top-1/2 right-2 grid size-8 -translate-y-1/2 place-items-center rounded-lg text-muted transition hover:bg-[#f5ece2] hover:text-ink"
+              className="absolute top-1/2 right-2 grid size-8 -translate-y-1/2 place-items-center rounded-lg text-muted-foreground transition hover:bg-[#f5ece2] hover:text-ink"
               aria-label={showPassword ? "Sembunyikan password" : "Tampilkan password"}
             >
               {showPassword ? (
@@ -160,7 +160,7 @@ export function LoginForm({ showDemo }: LoginFormProps) {
         <div className="mt-6 rounded-2xl border border-dashed border-[#dccbba] bg-[#fffaf3] p-3.5">
           <div className="flex items-center gap-2">
             <Sparkles className="size-3.5 text-brand" />
-            <p className="text-[11px] font-bold tracking-[0.08em] text-muted uppercase">
+            <p className="text-[11px] font-bold tracking-[0.08em] text-muted-foreground uppercase">
               Akun demo
             </p>
           </div>
@@ -177,7 +177,7 @@ export function LoginForm({ showDemo }: LoginFormProps) {
                 <span className="block text-[12px] leading-tight font-bold text-ink">
                   Staff
                 </span>
-                <span className="mt-0.5 block text-[10px] text-muted">
+                <span className="mt-0.5 block text-[10px] text-muted-foreground">
                   rina / staff123
                 </span>
               </span>
@@ -194,7 +194,7 @@ export function LoginForm({ showDemo }: LoginFormProps) {
                 <span className="block text-[12px] leading-tight font-bold text-ink">
                   Admin
                 </span>
-                <span className="mt-0.5 block text-[10px] text-muted">
+                <span className="mt-0.5 block text-[10px] text-muted-foreground">
                   admin / admin123
                 </span>
               </span>

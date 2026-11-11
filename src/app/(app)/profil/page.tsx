@@ -37,7 +37,7 @@ export default async function ProfilePage() {
         <h1 className="font-display text-[clamp(1.8rem,5vw,2.4rem)] font-extrabold tracking-[-0.03em] text-ink">
           Profil saya
         </h1>
-        <p className="mt-1.5 text-sm text-muted">
+        <p className="mt-1.5 text-sm text-muted-foreground">
           Informasi akun dan akses kamu ke aplikasi CIBOM.
         </p>
       </div>
@@ -128,7 +128,7 @@ export default async function ProfilePage() {
         <h3 className="font-display text-base font-bold text-ink">
           Cara masuk
         </h3>
-        <p className="mt-1 text-[11px] leading-relaxed text-muted">
+        <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
           Gunakan salah satu dari data berikut di halaman login.
         </p>
         <div className="mt-3 space-y-2">
@@ -144,7 +144,7 @@ export default async function ProfilePage() {
               key={item.label}
               className="flex items-center justify-between gap-3 rounded-xl border border-line bg-[#fffaf3] px-3 py-2.5"
             >
-              <span className="text-[10px] font-semibold text-muted">
+              <span className="text-[10px] font-semibold text-muted-foreground">
                 {item.label}
               </span>
               <span className="truncate text-[12px] font-semibold text-ink">
@@ -214,7 +214,7 @@ export default async function ProfilePage() {
         <div className="flex items-center justify-between gap-4">
           <div>
             <p className="text-[12px] font-bold text-ink">Keluar dari akun</p>
-            <p className="mt-0.5 text-[10px] text-muted">
+            <p className="mt-0.5 text-[10px] text-muted-foreground">
               Kamu perlu masuk kembali untuk membuka CIBOM.
             </p>
           </div>
@@ -242,7 +242,7 @@ function InfoRow({
     <div className="flex items-center gap-2.5 rounded-xl border border-line bg-[#fffaf3] px-3 py-2.5">
       <span className="text-[#a38c78]">{icon}</span>
       <div className="min-w-0">
-        <p className="text-[9px] text-muted">{label}</p>
+        <p className="text-[9px] text-muted-foreground">{label}</p>
         <p className="mt-0.5 truncate text-[11px] font-semibold text-ink">
           {value}
         </p>
@@ -272,7 +272,7 @@ function QuickLink({
       </span>
       <span className="min-w-0 flex-1">
         <span className="block text-[12px] font-semibold text-ink">{title}</span>
-        <span className="mt-0.5 block text-[10px] text-muted">
+        <span className="mt-0.5 block text-[10px] text-muted-foreground">
           {description}
         </span>
       </span>

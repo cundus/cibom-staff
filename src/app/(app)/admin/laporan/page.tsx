@@ -153,7 +153,7 @@ export default async function ReportsPage({
           <h1 className="font-display text-[clamp(1.8rem,5vw,2.4rem)] font-extrabold tracking-[-0.03em] text-ink">
             Laporan penjualan
           </h1>
-          <p className="mt-1.5 max-w-lg text-sm text-muted">
+          <p className="mt-1.5 max-w-lg text-sm text-muted-foreground">
             Pantau omzet, transaksi, dan kesehatan kas semua cabang dalam satu
             tempat.
           </p>
@@ -167,7 +167,7 @@ export default async function ReportsPage({
             <ArrowDownToLine className="size-3.5" />
             Ekspor CSV
           </Link>
-          <span className="hidden items-center gap-1.5 rounded-full border border-line bg-white px-3 py-2 text-[10px] font-semibold text-muted sm:flex">
+          <span className="hidden items-center gap-1.5 rounded-full border border-line bg-white px-3 py-2 text-[10px] font-semibold text-muted-foreground sm:flex">
             <span className="size-1.5 rounded-full bg-leaf" />
             Data real-time
           </span>
@@ -177,7 +177,7 @@ export default async function ReportsPage({
       <section className="card p-3.5 sm:p-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="mr-1 flex items-center gap-1.5 text-[10px] font-bold tracking-wide text-muted uppercase">
+            <span className="mr-1 flex items-center gap-1.5 text-[10px] font-bold tracking-wide text-muted-foreground uppercase">
               <CalendarRange className="size-3.5" />
               Periode
             </span>
@@ -196,7 +196,7 @@ export default async function ReportsPage({
                     "rounded-full border px-2.5 py-1.5 text-[10px] font-semibold transition",
                     active
                       ? "border-espresso bg-espresso text-white"
-                      : "border-line bg-white text-muted hover:border-[#d8c5b4] hover:text-ink",
+                      : "border-line bg-white text-muted-foreground hover:border-[#d8c5b4] hover:text-ink",
                   )}
                 >
                   {preset.label}
@@ -204,7 +204,7 @@ export default async function ReportsPage({
               );
             })}
           </div>
-          <p className="text-[10px] text-muted">
+          <p className="text-[10px] text-muted-foreground">
             {formatDate(`${fromKey}T12:00:00+07:00`)} —{" "}
             {formatDate(`${toKey}T12:00:00+07:00`)}
           </p>
@@ -218,7 +218,7 @@ export default async function ReportsPage({
           <div>
             <label
               htmlFor="from"
-              className="mb-1 block text-[10px] font-semibold text-muted"
+              className="mb-1 block text-[10px] font-semibold text-muted-foreground"
             >
               Dari tanggal
             </label>
@@ -233,7 +233,7 @@ export default async function ReportsPage({
           <div>
             <label
               htmlFor="to"
-              className="mb-1 block text-[10px] font-semibold text-muted"
+              className="mb-1 block text-[10px] font-semibold text-muted-foreground"
             >
               Sampai tanggal
             </label>
@@ -248,7 +248,7 @@ export default async function ReportsPage({
           <div>
             <label
               htmlFor="branchId"
-              className="mb-1 block text-[10px] font-semibold text-muted"
+              className="mb-1 block text-[10px] font-semibold text-muted-foreground"
             >
               Cabang
             </label>
@@ -269,7 +269,7 @@ export default async function ReportsPage({
           <div>
             <label
               htmlFor="staffId"
-              className="mb-1 block text-[10px] font-semibold text-muted"
+              className="mb-1 block text-[10px] font-semibold text-muted-foreground"
             >
               Staff
             </label>
@@ -315,7 +315,7 @@ export default async function ReportsPage({
 
         {isFiltered ? (
           <div className="mt-3 flex flex-wrap items-center gap-1.5">
-            <span className="text-[10px] text-muted">Filter aktif:</span>
+            <span className="text-[10px] text-muted-foreground">Filter aktif:</span>
             {selectedBranch ? (
               <Badge tone="brand">{selectedBranch.name}</Badge>
             ) : null}
@@ -388,7 +388,7 @@ export default async function ReportsPage({
                 <h2 className="font-display text-lg font-bold tracking-[-0.01em] text-ink">
                   Tren omzet
                 </h2>
-                <p className="mt-0.5 text-[11px] text-muted">
+                <p className="mt-0.5 text-[11px] text-muted-foreground">
                   {chart.length} hari dalam periode terpilih
                 </p>
               </div>
@@ -396,7 +396,7 @@ export default async function ReportsPage({
                 <p className="font-display text-xl font-extrabold tracking-[-0.02em] text-ink sm:text-2xl">
                   {formatRupiah(data.metrics.totalSales)}
                 </p>
-                <p className="mt-0.5 text-[10px] text-muted">
+                <p className="mt-0.5 text-[10px] text-muted-foreground">
                   {data.metrics.totalTransactions} transaksi
                 </p>
               </div>
@@ -425,7 +425,7 @@ export default async function ReportsPage({
                       title={`${dateLabel}: ${formatRupiah(day.total)}`}
                     >
                       {!chartIsDense ? (
-                        <span className="block text-[8px] font-semibold text-muted group-hover:block sm:text-[9px]">
+                        <span className="block text-[8px] font-semibold text-muted-foreground group-hover:block sm:text-[9px]">
                           {day.total > 0
                             ? `${Math.round(day.total / 1000)}rb`
                             : ""}
@@ -444,7 +444,7 @@ export default async function ReportsPage({
                       </div>
                       <span
                         className={cn(
-                          "max-w-full truncate text-[8px] font-medium text-muted sm:text-[9px]",
+                          "max-w-full truncate text-[8px] font-medium text-muted-foreground sm:text-[9px]",
                           isLast && "font-bold text-brand",
                           chartIsDense && index % 3 !== 0 && "opacity-0",
                         )}
@@ -464,7 +464,7 @@ export default async function ReportsPage({
                 <h2 className="font-display text-base font-bold text-ink">
                   Performa cabang
                 </h2>
-                <p className="mt-0.5 text-[10px] text-muted">
+                <p className="mt-0.5 text-[10px] text-muted-foreground">
                   Omzet, pengeluaran, dan hasil per gerobak
                 </p>
               </div>
@@ -481,14 +481,14 @@ export default async function ReportsPage({
                       <p className="min-w-0 flex-1 truncate text-[11px] font-semibold text-ink">
                         {branch.branchName}
                       </p>
-                      <span className="text-[9px] text-muted">
+                      <span className="text-[9px] text-muted-foreground">
                         {branch.transactionCount} trx
                       </span>
                       <span className="text-[11px] font-bold text-ink">
                         {formatRupiah(branch.totalSales)}
                       </span>
                     </div>
-                    <div className="mt-1 ml-7 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-muted">
+                    <div className="mt-1 ml-7 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-muted-foreground">
                       <span>Pengeluaran {formatRupiah(branch.totalExpenses)}</span>
                       <span className="font-semibold text-ink">Hasil {formatRupiah(branch.netSales)}</span>
                     </div>
@@ -522,15 +522,15 @@ export default async function ReportsPage({
             <div className="flex items-center justify-between border-b border-line/80 px-4 py-3.5 sm:px-5">
               <div>
                 <h2 className="font-display text-base font-bold text-ink">Riwayat shift</h2>
-                <p className="mt-0.5 text-[10px] text-muted">Total sepanjang shift, berdasarkan tanggal buka shift.</p>
+                <p className="mt-0.5 text-[10px] text-muted-foreground">Total sepanjang shift, berdasarkan tanggal buka shift.</p>
               </div>
-              <span className="text-[10px] text-muted">
+              <span className="text-[10px] text-muted-foreground">
                 {data.shifts.length} shift
               </span>
             </div>
             {data.shifts.length > 0 ? (
               <div>
-                <div className="hidden grid-cols-[1.1fr_0.9fr_0.9fr_0.7fr_0.7fr] gap-3 border-b border-line/70 bg-[#fffaf3] px-5 py-2 text-[9px] font-bold tracking-wide text-muted uppercase sm:grid">
+                <div className="hidden grid-cols-[1.1fr_0.9fr_0.9fr_0.7fr_0.7fr] gap-3 border-b border-line/70 bg-[#fffaf3] px-5 py-2 text-[9px] font-bold tracking-wide text-muted-foreground uppercase sm:grid">
                   <span>Waktu</span>
                   <span>Staff</span>
                   <span>Cabang</span>
@@ -549,7 +549,7 @@ export default async function ReportsPage({
                           <span className="font-display text-sm leading-none font-bold text-ink">
                             {new Date(shift.openedAt).getDate()}
                           </span>
-                          <span className="text-[7px] text-muted uppercase">
+                          <span className="text-[7px] text-muted-foreground uppercase">
                             {new Intl.DateTimeFormat("id-ID", {
                               month: "short",
                               timeZone: "Asia/Jakarta",
@@ -571,7 +571,7 @@ export default async function ReportsPage({
                               {shift.status === "OPEN" ? "Aktif" : "Selesai"}
                             </Badge>
                           </p>
-                          <p className="mt-0.5 text-[9px] text-muted">
+                          <p className="mt-0.5 text-[9px] text-muted-foreground">
                             {formatTime(shift.openedAt)}
                             {shift.closedAt
                               ? `–${formatTime(shift.closedAt)}`
@@ -589,20 +589,20 @@ export default async function ReportsPage({
                           {shift.staffName}
                         </span>
                       </div>
-                      <p className="mt-1 truncate text-[10px] text-muted sm:mt-0 sm:text-ink">
+                      <p className="mt-1 truncate text-[10px] text-muted-foreground sm:mt-0 sm:text-ink">
                         {shift.branchName}
                       </p>
                       <div className="mt-1 flex items-center justify-between sm:mt-0 sm:block sm:text-right">
-                        <span className="text-[10px] text-muted sm:hidden">
+                        <span className="text-[10px] text-muted-foreground sm:hidden">
                           Omzet
                         </span>
                         <span className="text-[11px] font-bold text-ink">
                           {formatRupiah(shift.totalSales)}
                         </span>
-                        <span className="block text-[9px] text-muted">
+                        <span className="block text-[9px] text-muted-foreground">
                           {shift.totalTransactions} trx
                         </span>
-                        <span className="block text-[9px] text-muted">
+                        <span className="block text-[9px] text-muted-foreground">
                           Pengeluaran {formatRupiah(shift.totalExpenses)}
                         </span>
                         <span className="block text-[9px] font-semibold text-ink">
@@ -610,14 +610,14 @@ export default async function ReportsPage({
                         </span>
                       </div>
                       <div className="mt-1 flex items-center justify-between sm:mt-0 sm:block sm:text-right">
-                        <span className="text-[10px] text-muted sm:hidden">
+                        <span className="text-[10px] text-muted-foreground sm:hidden">
                           Selisih kas
                         </span>
                         <span
                           className={cn(
                             "text-[10px] font-semibold",
                             shift.status === "OPEN"
-                              ? "text-muted"
+                              ? "text-muted-foreground"
                               : (shift.cashDifference ?? 0) === 0
                                 ? "text-leaf"
                                 : "text-[#a0710a]",
@@ -665,25 +665,25 @@ export default async function ReportsPage({
             </div>
             <div className="mt-3 space-y-2.5">
               <div className="flex items-center justify-between">
-                <span className="flex items-center gap-1.5 text-[10px] text-muted">
+                <span className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
                   <span className="size-2 rounded-full bg-brand" />
                   Tunai
                 </span>
                 <span className="text-[11px] font-bold text-ink">
                   {formatRupiah(data.metrics.totalCashSales)}{" "}
-                  <span className="text-[9px] font-normal text-muted">
+                  <span className="text-[9px] font-normal text-muted-foreground">
                     ({cashPercent}%)
                   </span>
                 </span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="flex items-center gap-1.5 text-[10px] text-muted">
+                <span className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
                   <span className="size-2 rounded-full bg-[#9dc9b7]" />
                   QRIS
                 </span>
                 <span className="text-[11px] font-bold text-ink">
                   {formatRupiah(data.metrics.totalQrisSales)}{" "}
-                  <span className="text-[9px] font-normal text-muted">
+                  <span className="text-[9px] font-normal text-muted-foreground">
                     ({qrisPercent}%)
                   </span>
                 </span>
@@ -692,13 +692,13 @@ export default async function ReportsPage({
 
             <div className="mt-4 grid grid-cols-2 gap-2 border-t border-dashed border-line pt-3">
               <div className="rounded-xl bg-[#fffaf3] px-3 py-2.5">
-                <p className="text-[9px] text-muted">Shift aktif</p>
+                <p className="text-[9px] text-muted-foreground">Shift aktif</p>
                 <p className="mt-0.5 text-[13px] font-bold text-ink">
                   {data.activeShiftCount}
                 </p>
               </div>
               <div className="rounded-xl bg-[#fffaf3] px-3 py-2.5">
-                <p className="text-[9px] text-muted">Shift ditutup</p>
+                <p className="text-[9px] text-muted-foreground">Shift ditutup</p>
                 <p className="mt-0.5 text-[13px] font-bold text-ink">
                   {data.closedShiftCount}
                 </p>
@@ -729,7 +729,7 @@ export default async function ReportsPage({
           <section className="card overflow-hidden">
             <div className="border-b border-line/80 px-4 py-3.5 sm:px-5">
               <h2 className="font-display text-base font-bold text-ink">Rincian pengeluaran</h2>
-              <p className="mt-0.5 text-[10px] text-muted">
+              <p className="mt-0.5 text-[10px] text-muted-foreground">
                 Berdasarkan waktu pencatatan. {data.expenses.length} pengeluaran sesuai filter.
               </p>
             </div>
@@ -741,18 +741,18 @@ export default async function ReportsPage({
                       className="flex items-start justify-between gap-3 px-4 py-3 hover:bg-[#fffaf3] sm:px-5">
                       <div className="min-w-0">
                         <p className="break-words text-xs font-semibold text-ink">{expense.description}</p>
-                        <p className="mt-1 break-words text-[10px] text-muted">{expense.branchName} · {expense.staffName}</p>
-                        <p className="mt-0.5 text-[10px] text-muted">{formatDateTime(expense.createdAt)}</p>
+                        <p className="mt-1 break-words text-[10px] text-muted-foreground">{expense.branchName} · {expense.staffName}</p>
+                        <p className="mt-0.5 text-[10px] text-muted-foreground">{formatDateTime(expense.createdAt)}</p>
                       </div>
                       <span className="shrink-0 text-xs font-bold text-berry">{formatRupiah(expense.amount)}</span>
                     </Link>
                   ))}
                 </div>
                 {data.expenses.length > 12 ? (
-                  <p className="px-4 py-3 text-[10px] text-muted sm:px-5">Menampilkan 12 terbaru. Unduh CSV untuk seluruh rincian.</p>
+                  <p className="px-4 py-3 text-[10px] text-muted-foreground sm:px-5">Menampilkan 12 terbaru. Unduh CSV untuk seluruh rincian.</p>
                 ) : null}
               </>
-            ) : <p className="p-4 text-xs text-muted sm:p-5">Belum ada pengeluaran pada periode dan filter ini.</p>}
+            ) : <p className="p-4 text-xs text-muted-foreground sm:p-5">Belum ada pengeluaran pada periode dan filter ini.</p>}
           </section>
 
           <section className="card p-4 sm:p-5">
@@ -761,7 +761,7 @@ export default async function ReportsPage({
                 <h2 className="font-display text-base font-bold text-ink">
                   Produk teratas
                 </h2>
-                <p className="mt-0.5 text-[10px] text-muted">
+                <p className="mt-0.5 text-[10px] text-muted-foreground">
                   Berdasarkan jumlah terjual
                 </p>
               </div>
@@ -779,7 +779,7 @@ export default async function ReportsPage({
                         <p className="min-w-0 truncate text-[11px] font-semibold text-ink">
                           {product.productName}
                         </p>
-                        <span className="shrink-0 text-[9px] text-muted">
+                        <span className="shrink-0 text-[9px] text-muted-foreground">
                           {product.quantity} pcs
                         </span>
                       </div>
@@ -831,7 +831,7 @@ export default async function ReportsPage({
                       <p className="truncate text-[10px] font-semibold text-ink">
                         {transaction.invoiceNumber}
                       </p>
-                      <p className="mt-0.5 truncate text-[9px] text-muted">
+                      <p className="mt-0.5 truncate text-[9px] text-muted-foreground">
                         {transaction.staffName} · {transaction.branchName}
                       </p>
                     </div>
@@ -839,7 +839,7 @@ export default async function ReportsPage({
                       <p className="text-[10px] font-bold text-ink">
                         {formatRupiah(transaction.total)}
                       </p>
-                      <p className="mt-0.5 text-[8px] text-muted">
+                      <p className="mt-0.5 text-[8px] text-muted-foreground">
                         {transaction.paymentMethod}
                       </p>
                     </div>
@@ -847,7 +847,7 @@ export default async function ReportsPage({
                 ))}
               </div>
             ) : (
-              <div className="px-4 py-6 text-center text-[10px] text-muted">
+              <div className="px-4 py-6 text-center text-[10px] text-muted-foreground">
                 Belum ada transaksi.
               </div>
             )}
@@ -871,7 +871,7 @@ export default async function ReportsPage({
         </div>
       </div>
 
-      <div className="flex items-center justify-between border-t border-line/80 pt-3 text-[10px] text-muted">
+      <div className="flex items-center justify-between border-t border-line/80 pt-3 text-[10px] text-muted-foreground">
         <span>
           Laporan untuk {selectedBranch?.name ?? "semua cabang"} ·{" "}
           {selectedStaff?.name ?? "semua staff"}

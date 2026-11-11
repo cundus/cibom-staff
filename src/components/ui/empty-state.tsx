@@ -28,7 +28,7 @@ export function EmptyState({
       ) : null}
       <h3 className="font-display text-base font-bold text-ink">{title}</h3>
       {description ? (
-        <p className="mt-1 max-w-sm text-[13px] leading-relaxed text-muted">
+        <p className="mt-1 max-w-sm text-[13px] leading-relaxed text-muted-foreground">
           {description}
         </p>
       ) : null}

@@ -75,7 +75,7 @@ export function Logo({
           <span
             className={cn(
               "mt-1 text-[10px] font-semibold tracking-[0.18em] uppercase",
-              variant === "light" ? "text-white/50" : "text-muted",
+              variant === "light" ? "text-white/50" : "text-muted-foreground",
             )}
           >
             Snack gerobak
