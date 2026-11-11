@@ -1,5 +1,6 @@
 import { AppShell } from "@/components/app-shell";
 import { requireUser } from "@/lib/auth";
+import { formatDate } from "@/lib/format";
 
 export default async function AppLayout({ children }: LayoutProps<"/">) {
   const user = await requireUser();
@@ -12,6 +13,11 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
         username: user.username,
         role: user.role,
       }}
+      todayLabel={formatDate(new Date(), {
+        weekday: "short",
+        day: "numeric",
+        month: "short",
+      })}
     >
       {children}
     </AppShell>

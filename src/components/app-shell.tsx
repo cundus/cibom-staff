@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Menu } from "lucide-react";
@@ -8,7 +8,7 @@ import { Logo } from "@/components/logo";
 import { LogoutButton } from "@/components/logout-button";
 import { Avatar } from "@/components/ui/avatar";
 import { Modal } from "@/components/ui/modal";
-import { cn, formatDate } from "@/lib/format";
+import { cn } from "@/lib/format";
 import {
   hrefWithParams,
   isNavActive,
@@ -25,54 +25,26 @@ export type ShellUser = {
   role: Role;
 };
 
-/**
- * Href item navigasi beserta filter yang dibawa (`carryParams` milik induk).
- * `useSearchParams` dibungkus Suspense agar aman bila route diprerender;
- * fallback-nya link tanpa filter.
- */
-function NavHref({
-  item,
-  parent,
-  children,
-}: {
-  item: NavItem;
-  parent?: NavItem;
-  children: (href: string) => React.ReactNode;
-}) {
-  return (
-    <Suspense fallback={children(item.href)}>
-      <NavHrefWithParams item={item} parent={parent}>
-        {children}
-      </NavHrefWithParams>
-    </Suspense>
-  );
-}
-
-function NavHrefWithParams({
-  item,
-  parent,
-  children,
-}: {
-  item: NavItem;
-  parent?: NavItem;
-  children: (href: string) => React.ReactNode;
-}) {
-  const searchParams = useSearchParams();
-  const carry = parent?.carryParams ?? item.carryParams;
-  return children(hrefWithParams(item.href, carry, searchParams));
-}
-
 const mobileTabClass =
   "relative flex flex-col items-center gap-1 py-1.5 text-[10px] font-semibold transition";
 
 export function AppShell({
   user,
+  todayLabel,
   children,
 }: {
   user: ShellUser;
+  /** Tanggal hari ini (WIB), diformat di server agar SSR dan klien identik. */
+  todayLabel: string;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
+  // Aman tanpa <Suspense>: layout (app) selalu dinamis (membaca cookie sesi),
+  // jadi tidak pernah diprerender statis.
+  const searchParams = useSearchParams();
+  /** Href sub-menu beserta filter yang dibawa (`carryParams` milik induk). */
+  const navHref = (item: NavItem, parent?: NavItem) =>
+    hrefWithParams(item.href, parent?.carryParams ?? item.carryParams, searchParams);
   const [menuOpen, setMenuOpen] = useState(false);
   const isAdmin = user.role === "ADMIN";
   const groups = navForRole(user.role);
@@ -150,37 +122,36 @@ export function AppShell({
                         <span className="ml-auto size-1.5 rounded-full bg-espresso/70" />
                       ) : null}
                     </Link>
-                    {item.children && active ? (
+                    {item.children?.length ? (
+                      // Sub-menu selalu dirender (tidak bergantung status aktif)
+                      // agar halaman detail laporan bisa dijangkau dari mana saja.
                       <div className="mt-1.5 ml-[21px] space-y-0.5 border-l border-white/10 pl-3">
                         {item.children.map((child) => {
                           const current = isNavActive(child, pathname);
                           return (
-                            <NavHref key={child.href} item={child} parent={item}>
-                              {(href) => (
-                                <Link
-                                  href={href}
-                                  aria-current={current ? "page" : undefined}
-                                  className={cn(
-                                    "relative flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium transition",
-                                    current
-                                      ? "bg-white/10 text-white"
-                                      : "text-white/50 hover:bg-white/6 hover:text-white/85",
-                                  )}
-                                >
-                                  {current ? (
-                                    <span className="absolute top-1/2 -left-[13.5px] h-4 w-0.5 -translate-y-1/2 rounded-full bg-sun" />
-                                  ) : null}
-                                  <child.icon
-                                    className={cn(
-                                      "size-[15px] shrink-0",
-                                      current ? "text-sun" : "text-white/35",
-                                    )}
-                                    strokeWidth={2}
-                                  />
-                                  <span className="truncate">{child.label}</span>
-                                </Link>
+                            <Link
+                              key={child.href}
+                              href={navHref(child, item)}
+                              aria-current={current ? "page" : undefined}
+                              className={cn(
+                                "relative flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium transition",
+                                current
+                                  ? "bg-white/10 text-white"
+                                  : "text-white/50 hover:bg-white/6 hover:text-white/85",
                               )}
-                            </NavHref>
+                            >
+                              {current ? (
+                                <span className="absolute top-1/2 -left-[13.5px] h-4 w-0.5 -translate-y-1/2 rounded-full bg-sun" />
+                              ) : null}
+                              <child.icon
+                                className={cn(
+                                  "size-[15px] shrink-0",
+                                  current ? "text-sun" : "text-white/35",
+                                )}
+                                strokeWidth={2}
+                              />
+                              <span className="truncate">{child.label}</span>
+                            </Link>
                           );
                         })}
                       </div>
@@ -220,11 +191,7 @@ export function AppShell({
               <Logo compact markClassName="size-8 rounded-[11px]" />
               <div className="flex items-center gap-2">
                 <span className="hidden rounded-full border border-line bg-white px-2.5 py-1 text-[10px] font-semibold text-muted-foreground min-[390px]:inline">
-                  {formatDate(new Date(), {
-                    weekday: "short",
-                    day: "numeric",
-                    month: "short",
-                  })}
+                  {todayLabel}
                 </span>
                 <Link
                   href="/profil"
@@ -333,24 +300,21 @@ export function AppShell({
                           isNavActive(child, pathname),
                         ));
                     return (
-                      <NavHref key={item.href} item={item} parent={group.parent}>
-                        {(href) => (
-                          <Link
-                            href={href}
-                            onClick={() => setMenuOpen(false)}
-                            aria-current={active ? "page" : undefined}
-                            className={cn(
-                              "flex flex-col items-center gap-1.5 rounded-2xl border px-2 py-3 text-center text-[11px] font-semibold transition",
-                              active
-                                ? "border-brand/30 bg-brand-soft text-brand"
-                                : "border-line text-ink hover:bg-[#f3e9de]",
-                            )}
-                          >
-                            <item.icon className="size-5" strokeWidth={2} />
-                            {item.label}
-                          </Link>
+                      <Link
+                        key={item.href}
+                        href={navHref(item, group.parent)}
+                        onClick={() => setMenuOpen(false)}
+                        aria-current={active ? "page" : undefined}
+                        className={cn(
+                          "flex flex-col items-center gap-1.5 rounded-2xl border px-2 py-3 text-center text-[11px] font-semibold transition",
+                          active
+                            ? "border-brand/30 bg-brand-soft text-brand"
+                            : "border-line text-ink hover:bg-[#f3e9de]",
                         )}
-                      </NavHref>
+                      >
+                        <item.icon className="size-5" strokeWidth={2} />
+                        {item.label}
+                      </Link>
                     );
                   })}
                 </div>

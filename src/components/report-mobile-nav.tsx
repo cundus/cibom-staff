@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { navGroups } from "@/lib/navigation";
+import { isNavActive, navGroups } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 
 /** Sub-menu laporan, diambil dari `navGroups` agar sama dengan sidebar. */
@@ -74,7 +74,7 @@ export function ReportMobileNav({
         }}
       >
         {reportNav.map((item) => {
-          const active = item.href === pathname;
+          const active = isNavActive(item, pathname);
           return (
             <Link
               key={item.href}
