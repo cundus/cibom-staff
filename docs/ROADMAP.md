@@ -2,7 +2,7 @@
 
 Terakhir diperbarui: 12 November 2026.
 
-Dokumen ini berisi rencana pelengkapan fitur dan struktur navigasi yang dituju. Urutan fase mengikuti risiko bisnis: tutup celah kerugian dulu (lihat `AUDIT-FRAUD.md`), baru tambah kapabilitas baru.
+Dokumen ini berisi rencana pelengkapan fitur dan struktur navigasi yang dituju. Urutan fase mengikuti risiko bisnis: tutup celah kerugian dulu (lihat [`AUDIT-FRAUD.md`](AUDIT-FRAUD.md)), baru tambah kapabilitas baru.
 
 ## Struktur navigasi
 
@@ -34,7 +34,7 @@ Grup baru baru muncul di sidebar setelah halamannya benar-benar ada. Jangan tamb
 
 ## Fase 1 — Kontrol fraud dan keamanan
 
-Sumber: `AUDIT-FRAUD.md`. Ini prioritas tertinggi karena celah F01–F03 memungkinkan kerugian langsung dengan selisih kas nol.
+Sumber: [`AUDIT-FRAUD.md`](AUDIT-FRAUD.md). Ini prioritas tertinggi karena celah F01–F03 memungkinkan kerugian langsung dengan selisih kas nol.
 
 - [ ] **Harga dikunci dari master** (F02). Server mengambil `sellPrice` dari tabel `products` saat buka shift. Perubahan harga hanya lewat admin, atau lewat pengajuan yang disetujui.
 - [ ] **Persetujuan pengeluaran** (F01). Status `PENDING/APPROVED/REJECTED`, foto bukti, dan batas nominal. Hanya pengeluaran yang disetujui mengurangi kewajiban setor. → menu *Persetujuan › Pengeluaran*.

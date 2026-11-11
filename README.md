@@ -117,9 +117,20 @@ src/
     login/
   components/              # Shell, logo, UI primitives
   db/                      # Schema Drizzle, koneksi, migrate, seed
-  lib/                     # Auth, validasi, query, format, API helper
+  lib/                     # Auth, validasi, query, format, navigasi, API helper
 drizzle/                   # SQL migration yang ter-generate
+docs/                      # Dokumentasi proyek (lihat bagian Dokumentasi)
 ```
+
+## Dokumentasi
+
+| Dokumen | Isi |
+| --- | --- |
+| [`docs/ROADMAP.md`](docs/ROADMAP.md) | Rencana fitur per fase dan target struktur navigasi |
+| [`docs/UI-KIT.md`](docs/UI-KIT.md) | Komponen UI (CIBOM + shadcn/ui), token warna, cara menambah komponen |
+| [`docs/AUDIT-FRAUD.md`](docs/AUDIT-FRAUD.md) | Audit celah fraud dan urutan penanganannya |
+
+Dokumen baru diletakkan di `docs/`. Hanya `README.md` dan `AGENTS.md` (dibuat ulang oleh `next dev`) yang tetap di root.
 
 ## Endpoint penting
 
