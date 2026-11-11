@@ -72,7 +72,6 @@ export default async function ReportExpensesPage({
   const state = parseTableParams(params, {
     sortKeys: REPORT_EXPENSE_SORT_KEYS,
     defaultSort: { key: "createdAt", dir: "desc" },
-    pageSizes: [25, 50, 100],
   });
   const { rows, total, totalAmount } = await listReportExpenses(
     context.filters,

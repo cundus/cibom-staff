@@ -110,7 +110,6 @@ export default async function ReportBranchesPage({
   const state = parseTableParams(params, {
     sortKeys: SORT_KEYS,
     defaultSort: { key: "totalSales", dir: "desc" },
-    pageSizes: [25, 50, 100],
   });
   const branches = await getBranchReport(context.filters);
   const totalSales = branches.reduce((sum, b) => sum + b.totalSales, 0);
@@ -153,6 +152,7 @@ export default async function ReportBranchesPage({
         getRowKey={(branch) => branch.branchId}
         getRowHref={(branch) => shiftHref(branch.branchId)}
         search={{ placeholder: "Cari nama cabang" }}
+        showPageSize
         empty={{
           icon: <Store className="size-5" />,
           title: "Belum ada data cabang",

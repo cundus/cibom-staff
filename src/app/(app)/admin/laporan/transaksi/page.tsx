@@ -108,7 +108,6 @@ export default async function ReportTransactionsPage({
   const state = parseTableParams(params, {
     sortKeys: REPORT_TRANSACTION_SORT_KEYS,
     defaultSort: { key: "createdAt", dir: "desc" },
-    pageSizes: [25, 50, 100],
   });
   const { rows, total, totalAmount } = await listReportTransactions(
     { ...context.filters, paymentMethod: method },

@@ -102,7 +102,6 @@ export default async function ReportProductsPage({
   const state = parseTableParams(params, {
     sortKeys: SORT_KEYS,
     defaultSort: { key: "quantity", dir: "desc" },
-    pageSizes: [25, 50, 100],
   });
   const products = await getReportProducts(context.filters);
   const maxQuantity = Math.max(...products.map((p) => p.quantity), 1);

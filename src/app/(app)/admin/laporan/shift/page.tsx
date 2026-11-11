@@ -130,7 +130,6 @@ export default async function ReportShiftsPage({
   const state = parseTableParams(params, {
     sortKeys: REPORT_SHIFT_SORT_KEYS,
     defaultSort: { key: "openedAt", dir: "desc" },
-    pageSizes: [25, 50, 100],
   });
   const { rows, total } = await listReportShifts(context.filters, state);
 

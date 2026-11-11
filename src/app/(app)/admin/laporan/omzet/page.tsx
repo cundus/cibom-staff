@@ -91,7 +91,6 @@ export default async function ReportSalesTrendPage({
   const state = parseTableParams(params, {
     sortKeys: SORT_KEYS,
     defaultSort: { key: "date", dir: "desc" },
-    pageSizes: [31, 62, 92],
   });
   const days = await getDailyReport(context.filters);
   const { rows, total } = paginateInMemory(days, state, {
