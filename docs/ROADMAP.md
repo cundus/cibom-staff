@@ -52,7 +52,8 @@ Sumber: [`AUDIT-FRAUD.md`](AUDIT-FRAUD.md). Ini prioritas tertinggi karena celah
 - [ ] **Pengajuan master**: produk atau cabang baru dari staff berstatus pending sampai disetujui admin.
 - [ ] **Kategori produk terkelola** (tabel sendiri, bukan teks bebas).
 - [ ] **Harga per cabang** (opsional) dan riwayat perubahan harga.
-- [ ] **Pagination** detail shift (batas 200 transaksi sekarang) dan laporan.
+- [ ] **Pecah laporan jadi halaman detail.** `/admin/laporan` sekarang menumpuk semua bagian (tren omzet, performa cabang, riwayat shift, ringkasan pembayaran, rincian pengeluaran, produk teratas, transaksi terbaru) di satu halaman. Jadikan `/admin/laporan` ringkasan berisi kartu ringkas per bagian, dan setiap kartu menautkan ke halaman detail sendiri: `/admin/laporan/omzet`, `/cabang`, `/shift`, `/pembayaran`, `/pengeluaran`, `/produk`, `/transaksi`. Filter rentang tanggal dan cabang ikut terbawa lewat query string, dan ekspor CSV tersedia per halaman detail. Tabel di halaman detail memakai `DataTable` (`src/components/data-table.tsx`, sudah tersedia). Tetap satu item menu *Laporan penjualan*; navigasi antar-detail lewat tab di dalam halaman.
+- [ ] **Pagination** detail shift (batas 200 transaksi sekarang) dan laporan (di halaman detail laporan di atas).
 - [ ] **Void / koreksi transaksi** dengan alasan dan persetujuan.
 
 ## Fase 3 — Inventori
