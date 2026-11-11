@@ -29,7 +29,7 @@ import {
   greeting,
   shiftDuration,
 } from "@/lib/format";
-import { getStaffDashboardData } from "@/lib/queries";
+import { getStaffDashboardData } from "@/queries";
 
 export const metadata: Metadata = {
   title: "Beranda",

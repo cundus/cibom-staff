@@ -113,14 +113,24 @@ src/
       riwayat/             # Riwayat shift staff
       admin/               # Ringkasan, laporan, staff, cabang, produk
       profil/
-    api/                   # Route handlers (auth, shift, transaksi, admin)
+    api/                   # Route handlers tipis: auth → validasi → panggil service
     login/
   components/              # Shell, logo, UI primitives
   db/                      # Schema Drizzle, koneksi, migrate, seed
-  lib/                     # Auth, validasi, query, format, navigasi, API helper
+  queries/                 # Baca data per domain (shifts, sales, reports, dashboard, master)
+  services/                # Aturan bisnis & penulisan data (shift, transaksi, master, laporan)
+  lib/                     # Auth, validasi, format, navigasi, API helper
 drizzle/                   # SQL migration yang ter-generate
 docs/                      # Dokumentasi proyek (lihat bagian Dokumentasi)
 ```
+
+Pembagian lapisan:
+
+- **`src/queries/`** — hanya `SELECT`. Satu file per domain, tanpa aturan bisnis. Dipakai oleh page (server component) dan service.
+- **`src/services/`** — logic bisnis dan semua `INSERT`/`UPDATE` (termasuk transaksi DB & locking). Error yang boleh dilihat user dilempar sebagai `ServiceError(message, status, fields?)`.
+- **`src/app/api/**/route.ts`** — cek sesi/role, parse body dengan Zod, panggil service, lalu `handleRouteError(error)` di `catch`.
+
+Import per file (`@/queries/shifts`, `@/services/sales`) atau lewat barrel (`@/queries`, `@/services`).
 
 ## Dokumentasi
 

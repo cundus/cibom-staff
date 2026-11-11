@@ -5,7 +5,7 @@ import {
   getActiveShift,
   getBranchOptions,
   getProductOptions,
-} from "@/lib/queries";
+} from "@/queries";
 import { OpenShiftForm } from "./open-shift-form";
 
 export const metadata: Metadata = {

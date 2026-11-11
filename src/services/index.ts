@@ -1,0 +1,17 @@
+/**
+ * Lapisan service: aturan bisnis dan penulisan data (buka/tutup shift,
+ * transaksi, master data, laporan). Route handler & page cukup validasi
+ * input lalu memanggil fungsi di sini. Error yang boleh dilihat user
+ * dilempar sebagai `ServiceError`.
+ *
+ * Boleh import dari sini (`@/services`) atau langsung per file
+ * (`@/services/shifts`).
+ */
+export * from "./errors";
+export * from "./auth";
+export * from "./branches";
+export * from "./products";
+export * from "./staff";
+export * from "./shifts";
+export * from "./sales";
+export * from "./reports";

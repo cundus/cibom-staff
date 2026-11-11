@@ -1,0 +1,95 @@
+import { and, desc, eq, ne, or, sql } from "drizzle-orm";
+import { db } from "@/db";
+import { shifts, users } from "@/db/schema";
+
+export async function getStaffList() {
+  const [rows, shiftCounts] = await Promise.all([
+    db
+      .select({
+        id: users.id,
+        name: users.name,
+        username: users.username,
+        email: users.email,
+        phone: users.phone,
+        isActive: users.isActive,
+        createdAt: users.createdAt,
+      })
+      .from(users)
+      .where(eq(users.role, "STAFF"))
+      .orderBy(desc(users.createdAt)),
+    db
+      .select({
+        staffId: shifts.staffId,
+        totalShifts: sql<number>`count(*)`.mapWith(Number),
+        totalSales:
+          sql<number>`coalesce(sum(${shifts.totalSales}), 0)`.mapWith(Number),
+      })
+      .from(shifts)
+      .groupBy(shifts.staffId),
+  ]);
+
+  const countsByStaff = new Map(
+    shiftCounts.map((row) => [row.staffId, row]),
+  );
+
+  return rows.map((row) => ({
+    ...row,
+    createdAt: row.createdAt.toISOString(),
+    totalShifts: countsByStaff.get(row.id)?.totalShifts ?? 0,
+    totalSales: countsByStaff.get(row.id)?.totalSales ?? 0,
+  }));
+}
+
+export type StaffMember = Awaited<ReturnType<typeof getStaffList>>[number];
+
+/** Semua akun staff (aktif & nonaktif) untuk label/filter laporan. */
+export async function getStaffOptions() {
+  return db
+    .select({ id: users.id, name: users.name })
+    .from(users)
+    .where(eq(users.role, "STAFF"))
+    .orderBy(users.name);
+}
+
+export async function countActiveStaff() {
+  const [row] = await db
+    .select({ count: sql<number>`count(*)`.mapWith(Number) })
+    .from(users)
+    .where(and(eq(users.role, "STAFF"), eq(users.isActive, true)));
+  return row?.count ?? 0;
+}
+
+export async function getUserRole(id: string) {
+  const [row] = await db
+    .select({ id: users.id, role: users.role })
+    .from(users)
+    .where(eq(users.id, id))
+    .limit(1);
+  return row ?? null;
+}
+
+/**
+ * Cari akun berdasarkan username/email/HP yang sudah dinormalisasi
+ * (username & email lowercase). Dipakai untuk login dan cek duplikat.
+ */
+export async function findUserByIdentifiers(
+  identifiers: { username: string; email?: string | null; phone?: string | null },
+  excludeId?: string,
+) {
+  const conditions = [eq(sql`lower(${users.username})`, identifiers.username)];
+  if (identifiers.email) {
+    conditions.push(eq(sql`lower(${users.email})`, identifiers.email));
+  }
+  if (identifiers.phone) {
+    conditions.push(eq(users.phone, identifiers.phone));
+  }
+
+  const match = or(...conditions);
+  const [row] = await db
+    .select()
+    .from(users)
+    .where(excludeId ? and(match, ne(users.id, excludeId)) : match)
+    .limit(1);
+
+  return row ?? null;
+}

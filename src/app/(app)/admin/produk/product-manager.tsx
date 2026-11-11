@@ -24,7 +24,7 @@ import {
   formatRupiah,
   PRODUCT_CATEGORIES,
 } from "@/lib/format";
-import type { ProductRow } from "@/lib/queries";
+import type { ProductRow } from "@/queries";
 
 type ProductForm = {
   name: string;

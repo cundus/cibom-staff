@@ -26,3 +26,8 @@ if (process.env.NODE_ENV !== "production") {
 
 export const db = drizzle(pool, { schema });
 export { pool };
+
+/** `db` itu sendiri atau `tx` di dalam `db.transaction(...)`. */
+export type DbExecutor =
+  | typeof db
+  | Parameters<Parameters<typeof db.transaction>[0]>[0];

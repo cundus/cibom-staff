@@ -22,10 +22,8 @@ import { buttonClass } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { StatCard } from "@/components/ui/stat-card";
 import { requireAdmin } from "@/lib/auth";
-import {
-  fillDailySeries,
-  getReportData,
-} from "@/lib/queries";
+import { fillDailySeries } from "@/lib/daily-series";
+import { getReportData } from "@/services/reports";
 import {
   formatDate,
   formatDateTime,

@@ -21,7 +21,7 @@ import {
   formatTime,
   shiftDuration,
 } from "@/lib/format";
-import { getActiveShift } from "@/lib/queries";
+import { getActiveShift } from "@/queries";
 import { CloseShiftForm } from "./close-shift-form";
 
 export const metadata: Metadata = {

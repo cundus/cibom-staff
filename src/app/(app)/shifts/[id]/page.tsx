@@ -28,7 +28,7 @@ import {
   formatTime,
   shiftDuration,
 } from "@/lib/format";
-import { getShiftDetail } from "@/lib/queries";
+import { getShiftDetail } from "@/queries";
 import { isUuid } from "@/lib/validation";
 
 export const metadata: Metadata = {

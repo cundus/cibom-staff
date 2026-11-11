@@ -94,7 +94,7 @@ Pembuatan produk/cabang menyimpan `createdById`, tetapi perubahan selanjutnya ha
 
 - Semua akun login dapat membuat produk dan cabang aktif (`src/app/api/products/route.ts:13-43`, `src/app/api/branches/route.ts:14-43`); dokumentasi menyatakan ini fitur sengaja. Staff juga dapat memilih cabang aktif mana pun saat membuka shift. Jika cabang atau produk harus disetujui owner atau staff dibatasi cabang, aturan itu belum ditegakkan. Pertimbangkan pengajuan master berstatus pending dan penugasan cabang; jangan menganggap lokasi pada laporan sebagai bukti kehadiran fisik.
 - Transaksi dan pengeluaran belum memiliki idempotency key. Pengiriman ulang dapat membuat catatan ganda; ini terutama risiko integritas dan duplikasi, bukan bukti jalur pencurian tersendiri.
-- `getShiftDetail` membatasi daftar transaksi ke 200 (`src/lib/queries.ts:307-315`). Total dihitung dari seluruh transaksi, tetapi investigasi harus memakai ekspor yang lengkap agar tidak melewatkan transaksi lama dalam shift yang panjang.
+- `getShiftDetail` membatasi daftar transaksi ke 200 (`src/queries/shifts.ts`, `getShiftDetail`). Total dihitung dari seluruh transaksi, tetapi investigasi harus memakai ekspor yang lengkap agar tidak melewatkan transaksi lama dalam shift yang panjang.
 
 ## Kontrol yang sudah ada
 

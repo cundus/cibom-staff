@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import type { z } from "zod";
+import { ServiceError } from "@/services/errors";
 import { fieldErrorsFrom } from "./validation";
 
 export function apiError(
@@ -10,14 +11,11 @@ export function apiError(
   return NextResponse.json({ error: message, fields }, { status });
 }
 
-export function validationError(error: z.ZodError) {
-  return NextResponse.json(
-    {
-      error: "Periksa kembali data yang diisi.",
-      fields: fieldErrorsFrom(error),
-    },
-    { status: 400 },
-  );
+export function validationError(
+  error: z.ZodError,
+  message = "Periksa kembali data yang diisi.",
+) {
+  return apiError(message, 400, fieldErrorsFrom(error));
 }
 
 export async function readJson(request: Request): Promise<unknown | null> {
@@ -28,16 +26,15 @@ export async function readJson(request: Request): Promise<unknown | null> {
   }
 }
 
-export function isUniqueViolation(error: unknown) {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    (error as { code?: string }).code === "23505"
-  );
-}
-
 export function databaseError(error: unknown) {
   console.error("[CIBOM API]", error);
   return apiError("Terjadi kendala di server. Coba lagi sebentar.", 500);
+}
+
+/** Ubah error dari service jadi respons: `ServiceError` → pesannya, lainnya → 500. */
+export function handleRouteError(error: unknown) {
+  if (error instanceof ServiceError) {
+    return apiError(error.message, error.status, error.fields);
+  }
+  return databaseError(error);
 }

@@ -23,7 +23,7 @@ import { Modal } from "@/components/ui/modal";
 import { apiRequest } from "@/lib/client-api";
 import { cn, formatDate, formatRupiah } from "@/lib/format";
 import { formatPhone } from "@/lib/normalize";
-import type { StaffMember } from "@/lib/queries";
+import type { StaffMember } from "@/queries";
 
 type StaffFormState = {
   name: string;

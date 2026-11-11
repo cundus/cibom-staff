@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { requireAdmin } from "@/lib/auth";
-import { getStaffList } from "@/lib/queries";
+import { getStaffList } from "@/queries";
 import { StaffManager } from "./staff-manager";
 
 export const metadata: Metadata = {

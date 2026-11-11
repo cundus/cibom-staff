@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { requireStaff } from "@/lib/auth";
-import { getActiveShift } from "@/lib/queries";
+import { getActiveShift } from "@/queries";
 import { PosScreen } from "./pos-screen";
 
 export const metadata: Metadata = {

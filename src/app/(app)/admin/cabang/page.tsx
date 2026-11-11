@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { requireAdmin } from "@/lib/auth";
-import { getBranchList } from "@/lib/queries";
+import { getBranchList } from "@/queries";
 import { BranchManager } from "./branch-manager";
 
 export const metadata: Metadata = {

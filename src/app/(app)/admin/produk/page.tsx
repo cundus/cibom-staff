@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { requireAdmin } from "@/lib/auth";
-import { getProductList } from "@/lib/queries";
+import { getProductList } from "@/queries";
 import { ProductManager } from "./product-manager";
 
 export const metadata: Metadata = {

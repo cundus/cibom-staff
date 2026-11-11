@@ -7,7 +7,7 @@ import { Field, Input } from "@/components/ui/field";
 import { MoneyInput } from "@/components/ui/money-input";
 import { apiRequest } from "@/lib/client-api";
 import { formatRupiah, formatTime } from "@/lib/format";
-import type { ShiftExpense } from "@/lib/queries";
+import type { ShiftExpense } from "@/queries";
 
 export function ShiftExpenses({ expenses, shiftId, onAdded }: {
   expenses: ShiftExpense[];

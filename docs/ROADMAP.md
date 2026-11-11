@@ -83,4 +83,4 @@ Sumber: [`AUDIT-FRAUD.md`](AUDIT-FRAUD.md). Ini prioritas tertinggi karena celah
 - [ ] Perluas tes: alur shift, transaksi bersamaan, otorisasi per role.
 - [ ] CI: typecheck, lint, dan tes di setiap push.
 - [ ] Error monitoring dan backup database terjadwal.
-- [ ] Pisahkan `src/lib/queries.ts` per domain (`shifts`, `reports`, `master`) begitu file mulai besar.
+- [x] Pisahkan query per domain (`src/queries/`) dan logic bisnis ke `src/services/`.

@@ -37,7 +37,7 @@ import { Input } from "@/components/ui/field";
 import { MoneyInput } from "@/components/ui/money-input";
 import { Modal } from "@/components/ui/modal";
 import { apiRequest } from "@/lib/client-api";
-import type { OpenShiftData } from "@/lib/queries";
+import type { OpenShiftData } from "@/queries";
 import {
   categoryMeta,
   cn,

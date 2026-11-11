@@ -1,0 +1,181 @@
+import { and, eq, inArray } from "drizzle-orm";
+import type { z } from "zod";
+import { db } from "@/db";
+import {
+  branches,
+  products,
+  shiftExpenses,
+  shiftStock,
+  shifts,
+} from "@/db/schema";
+import { calculateExpectedCash } from "@/lib/shift-cash";
+import type {
+  closeShiftSchema,
+  openShiftSchema,
+  shiftExpenseSchema,
+} from "@/lib/validation";
+import { getShiftTotals, lockOpenShift } from "@/queries/shifts";
+import { isUniqueViolation, ServiceError } from "./errors";
+
+type OpenShiftInput = z.infer<typeof openShiftSchema>;
+type CloseShiftInput = z.infer<typeof closeShiftSchema>;
+type ShiftExpenseInput = z.infer<typeof shiftExpenseSchema>;
+
+const ALREADY_OPEN =
+  "Kamu masih punya shift yang berjalan. Tutup dulu sebelum membuka shift baru.";
+
+/**
+ * Buka shift baru untuk staff: validasi cabang & produk aktif, lalu simpan
+ * shift beserta stok awal. Satu staff hanya boleh punya satu shift OPEN
+ * (dijaga juga oleh partial unique index).
+ */
+export async function openShift(staffId: string, input: OpenShiftInput) {
+  try {
+    return await db.transaction(async (tx) => {
+      const [active] = await tx
+        .select({ id: shifts.id })
+        .from(shifts)
+        .where(and(eq(shifts.staffId, staffId), eq(shifts.status, "OPEN")))
+        .limit(1);
+      if (active) throw new ServiceError(ALREADY_OPEN, 409);
+
+      const [branch] = await tx
+        .select({ id: branches.id })
+        .from(branches)
+        .where(and(eq(branches.id, input.branchId), eq(branches.isActive, true)))
+        .limit(1);
+      if (!branch) {
+        throw new ServiceError("Cabang tidak ditemukan atau sudah nonaktif.");
+      }
+
+      const uniqueIds = [...new Set(input.items.map((item) => item.productId))];
+      if (uniqueIds.length !== input.items.length) {
+        throw new ServiceError("Ada produk yang dipilih lebih dari sekali.");
+      }
+
+      const productRows = await tx
+        .select({
+          id: products.id,
+          name: products.name,
+          category: products.category,
+        })
+        .from(products)
+        .where(and(inArray(products.id, uniqueIds), eq(products.isActive, true)));
+      if (productRows.length !== uniqueIds.length) {
+        throw new ServiceError(
+          "Beberapa produk tidak tersedia lagi. Muat ulang halaman lalu coba lagi.",
+        );
+      }
+      const productById = new Map(productRows.map((p) => [p.id, p]));
+
+      const [shift] = await tx
+        .insert(shifts)
+        .values({
+          staffId,
+          branchId: input.branchId,
+          openingCash: input.openingCash,
+          status: "OPEN",
+        })
+        .returning({ id: shifts.id });
+
+      await tx.insert(shiftStock).values(
+        input.items.map((item, index) => {
+          const product = productById.get(item.productId)!;
+          return {
+            shiftId: shift.id,
+            productId: item.productId,
+            productName: product.name,
+            category: product.category,
+            unitPrice: item.unitPrice,
+            openingStock: item.openingStock,
+            sortOrder: index,
+          };
+        }),
+      );
+
+      return shift.id;
+    });
+  } catch (error) {
+    if (isUniqueViolation(error)) throw new ServiceError(ALREADY_OPEN, 409);
+    throw error;
+  }
+}
+
+/**
+ * Tutup shift: hitung ulang total dari transaksi & pengeluaran di bawah kunci
+ * shift, simpan snapshot, dan hitung selisih kas fisik vs kas seharusnya.
+ */
+export async function closeShift(
+  shiftId: string,
+  staffId: string,
+  input: CloseShiftInput,
+) {
+  return db.transaction(async (tx) => {
+    const shift = await lockOpenShift(tx, shiftId, staffId);
+    if (!shift) {
+      throw new ServiceError(
+        "Shift tidak ditemukan atau sudah ditutup sebelumnya.",
+        409,
+      );
+    }
+
+    const totals = await getShiftTotals(shiftId, tx);
+    const expectedCash = calculateExpectedCash(
+      shift.openingCash,
+      totals.totalCashSales,
+      totals.totalExpenses,
+    );
+    const cashDifference = input.closingCash - expectedCash;
+
+    const [updated] = await tx
+      .update(shifts)
+      .set({
+        status: "CLOSED",
+        closedAt: new Date(),
+        closingCash: input.closingCash,
+        expectedCash,
+        cashDifference,
+        totalSales: totals.totalSales,
+        totalCashSales: totals.totalCashSales,
+        totalQrisSales: totals.totalQrisSales,
+        totalTransactions: totals.totalTransactions,
+        totalItemsSold: totals.totalItemsSold,
+        notes: input.notes || null,
+      })
+      .where(and(eq(shifts.id, shiftId), eq(shifts.status, "OPEN")))
+      .returning({ id: shifts.id });
+
+    if (!updated) {
+      throw new ServiceError("Shift baru saja ditutup. Muat ulang halaman.", 409);
+    }
+
+    return {
+      shiftId,
+      totalExpenses: totals.totalExpenses,
+      totalSales: totals.totalSales,
+      expectedCash,
+      closingCash: input.closingCash,
+      cashDifference,
+    };
+  });
+}
+
+/** Catat pengeluaran kas pada shift yang masih OPEN milik staff. */
+export async function addShiftExpense(
+  shiftId: string,
+  staffId: string,
+  input: ShiftExpenseInput,
+) {
+  return db.transaction(async (tx) => {
+    // Use the same shift lock as sales and closing to prevent late expenses.
+    const shift = await lockOpenShift(tx, shiftId, staffId);
+    if (!shift) {
+      throw new ServiceError("Shift tidak ditemukan atau sudah ditutup.", 409);
+    }
+    const [created] = await tx
+      .insert(shiftExpenses)
+      .values({ shiftId, ...input })
+      .returning();
+    return { ...created, createdAt: created.createdAt.toISOString() };
+  });
+}

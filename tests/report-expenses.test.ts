@@ -5,7 +5,7 @@ import test from "node:test";
 import { randomUUID } from "node:crypto";
 import { SignJWT } from "jose";
 import { pool } from "../src/db";
-import { getReportData } from "../src/lib/queries";
+import { getReportData } from "../src/services/reports";
 
 test("report and CSV include filtered expenses, negative results and overnight shifts", async () => {
   assert.equal(new URL(process.env.DATABASE_URL!).hostname, "localhost");

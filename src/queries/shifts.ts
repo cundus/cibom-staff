@@ -1,0 +1,467 @@
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { db, type DbExecutor } from "@/db";
+import {
+  branches,
+  shiftExpenses,
+  shiftStock,
+  shifts,
+  transactionItems,
+  transactions,
+  users,
+} from "@/db/schema";
+import { calculateExpectedCash } from "@/lib/shift-cash";
+import { salesSumColumns, type SalesMetrics } from "./shared";
+
+export type ShiftTotals = SalesMetrics & {
+  totalExpenses: number;
+  expectedCash: number;
+};
+
+export type TransactionSummary = {
+  id: string;
+  invoiceNumber: string;
+  paymentMethod: "CASH" | "QRIS";
+  total: number;
+  cashReceived: number;
+  changeAmount: number;
+  note: string | null;
+  createdAt: string;
+  items: {
+    productName: string;
+    quantity: number;
+    unitPrice: number;
+    subtotal: number;
+  }[];
+};
+
+/**
+ * Agregat penjualan, item terjual, dan pengeluaran satu shift. `expectedCash`
+ * selalu 0 di sini; pemanggil yang menghitungnya sesuai konteks shift.
+ * Terima `tx` agar bisa dipakai di dalam transaksi (mis. saat tutup shift).
+ */
+export async function getShiftTotals(
+  shiftId: string,
+  executor: DbExecutor = db,
+): Promise<ShiftTotals> {
+  const [[sales], [items], [expenses]] = await Promise.all([
+    executor
+      .select(salesSumColumns)
+      .from(transactions)
+      .where(eq(transactions.shiftId, shiftId)),
+    executor
+      .select({
+        totalItemsSold:
+          sql<number>`coalesce(sum(${transactionItems.quantity}), 0)`.mapWith(
+            Number,
+          ),
+      })
+      .from(transactionItems)
+      .innerJoin(
+        transactions,
+        eq(transactions.id, transactionItems.transactionId),
+      )
+      .where(eq(transactions.shiftId, shiftId)),
+    executor
+      .select({
+        totalExpenses:
+          sql<number>`coalesce(sum(${shiftExpenses.amount}), 0)`.mapWith(Number),
+      })
+      .from(shiftExpenses)
+      .where(eq(shiftExpenses.shiftId, shiftId)),
+  ]);
+
+  return {
+    totalSales: sales?.totalSales ?? 0,
+    totalCashSales: sales?.totalCashSales ?? 0,
+    totalQrisSales: sales?.totalQrisSales ?? 0,
+    totalTransactions: sales?.totalTransactions ?? 0,
+    totalItemsSold: items?.totalItemsSold ?? 0,
+    totalExpenses: expenses?.totalExpenses ?? 0,
+    expectedCash: 0,
+  };
+}
+
+async function getTransactionSummaries(
+  shiftId: string,
+  limit = 20,
+): Promise<TransactionSummary[]> {
+  const rows = await db
+    .select({
+      id: transactions.id,
+      invoiceNumber: transactions.invoiceNumber,
+      paymentMethod: transactions.paymentMethod,
+      total: transactions.total,
+      cashReceived: transactions.cashReceived,
+      changeAmount: transactions.changeAmount,
+      note: transactions.note,
+      createdAt: transactions.createdAt,
+    })
+    .from(transactions)
+    .where(eq(transactions.shiftId, shiftId))
+    .orderBy(desc(transactions.createdAt))
+    .limit(limit);
+
+  if (rows.length === 0) return [];
+
+  const itemRows = await db
+    .select({
+      transactionId: transactionItems.transactionId,
+      productName: transactionItems.productName,
+      quantity: transactionItems.quantity,
+      unitPrice: transactionItems.unitPrice,
+      subtotal: transactionItems.subtotal,
+    })
+    .from(transactionItems)
+    .where(
+      inArray(
+        transactionItems.transactionId,
+        rows.map((row) => row.id),
+      ),
+    );
+
+  const itemsByTransaction = new Map<string, TransactionSummary["items"]>();
+  for (const item of itemRows) {
+    const existing = itemsByTransaction.get(item.transactionId) ?? [];
+    existing.push({
+      productName: item.productName,
+      quantity: item.quantity,
+      unitPrice: item.unitPrice,
+      subtotal: item.subtotal,
+    });
+    itemsByTransaction.set(item.transactionId, existing);
+  }
+
+  return rows.map((row) => ({
+    ...row,
+    createdAt: row.createdAt.toISOString(),
+    items: itemsByTransaction.get(row.id) ?? [],
+  }));
+}
+
+async function getShiftExpenses(shiftId: string) {
+  const rows = await db
+    .select()
+    .from(shiftExpenses)
+    .where(eq(shiftExpenses.shiftId, shiftId))
+    .orderBy(desc(shiftExpenses.createdAt));
+  return rows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString() }));
+}
+
+export type ShiftExpense = Awaited<ReturnType<typeof getShiftExpenses>>[number];
+
+function getShiftStock(shiftId: string) {
+  return db
+    .select()
+    .from(shiftStock)
+    .where(eq(shiftStock.shiftId, shiftId))
+    .orderBy(shiftStock.sortOrder);
+}
+
+export type OpenShiftData = {
+  id: string;
+  status: "OPEN";
+  openingCash: number;
+  openedAt: string;
+  branch: { id: string; name: string; address: string | null };
+  staff: { id: string; name: string };
+  totals: ShiftTotals;
+  expectedCash: number;
+  stock: {
+    id: string;
+    productId: string | null;
+    productName: string;
+    category: string;
+    unitPrice: number;
+    openingStock: number;
+    soldQty: number;
+    remaining: number;
+  }[];
+  recentTransactions: TransactionSummary[];
+  expenses: ShiftExpense[];
+};
+
+export async function getActiveShift(
+  staffId: string,
+): Promise<OpenShiftData | null> {
+  const [row] = await db
+    .select({
+      shift: shifts,
+      branch: branches,
+      staff: users,
+    })
+    .from(shifts)
+    .innerJoin(branches, eq(branches.id, shifts.branchId))
+    .innerJoin(users, eq(users.id, shifts.staffId))
+    .where(and(eq(shifts.staffId, staffId), eq(shifts.status, "OPEN")))
+    .limit(1);
+
+  if (!row) return null;
+
+  // Stock, totals, and recent transactions only depend on the shift id, so
+  // they can all be fetched in one concurrent batch.
+  const [stock, totals, recentTransactions, expenses] = await Promise.all([
+    getShiftStock(row.shift.id),
+    getShiftTotals(row.shift.id),
+    getTransactionSummaries(row.shift.id, 8),
+    getShiftExpenses(row.shift.id),
+  ]);
+  totals.expectedCash = calculateExpectedCash(
+    row.shift.openingCash,
+    totals.totalCashSales,
+    totals.totalExpenses,
+  );
+
+  return {
+    id: row.shift.id,
+    status: "OPEN",
+    openingCash: row.shift.openingCash,
+    openedAt: row.shift.openedAt.toISOString(),
+    branch: {
+      id: row.branch.id,
+      name: row.branch.name,
+      address: row.branch.address,
+    },
+    staff: { id: row.staff.id, name: row.staff.name },
+    totals,
+    expectedCash: totals.expectedCash,
+    stock: stock.map((item) => ({
+      id: item.id,
+      productId: item.productId,
+      productName: item.productName,
+      category: item.category,
+      unitPrice: item.unitPrice,
+      openingStock: item.openingStock,
+      soldQty: item.soldQty,
+      remaining: Math.max(0, item.openingStock - item.soldQty),
+    })),
+    recentTransactions,
+    expenses,
+  };
+}
+
+export type ShiftDetail = {
+  id: string;
+  status: "OPEN" | "CLOSED";
+  openingCash: number;
+  closingCash: number | null;
+  expectedCash: number | null;
+  cashDifference: number | null;
+  notes: string | null;
+  openedAt: string;
+  closedAt: string | null;
+  branch: { id: string; name: string; address: string | null };
+  staff: { id: string; name: string; username: string };
+  totals: ShiftTotals;
+  stock: {
+    id: string;
+    productName: string;
+    category: string;
+    unitPrice: number;
+    openingStock: number;
+    soldQty: number;
+    remaining: number;
+  }[];
+  transactions: TransactionSummary[];
+  expenses: ShiftExpense[];
+};
+
+export async function getShiftDetail(
+  shiftId: string,
+): Promise<ShiftDetail | null> {
+  const [row] = await db
+    .select({ shift: shifts, branch: branches, staff: users })
+    .from(shifts)
+    .innerJoin(branches, eq(branches.id, shifts.branchId))
+    .innerJoin(users, eq(users.id, shifts.staffId))
+    .where(eq(shifts.id, shiftId))
+    .limit(1);
+
+  if (!row) return null;
+
+  const [stock, totals, shiftTransactions, expenses] = await Promise.all([
+    getShiftStock(shiftId),
+    getShiftTotals(shiftId),
+    getTransactionSummaries(shiftId, 200),
+    getShiftExpenses(shiftId),
+  ]);
+
+  totals.expectedCash =
+    row.shift.expectedCash ??
+    calculateExpectedCash(
+      row.shift.openingCash,
+      totals.totalCashSales,
+      totals.totalExpenses,
+    );
+
+  return {
+    id: row.shift.id,
+    status: row.shift.status,
+    openingCash: row.shift.openingCash,
+    closingCash: row.shift.closingCash,
+    expectedCash: totals.expectedCash,
+    cashDifference:
+      row.shift.cashDifference ??
+      (row.shift.closingCash !== null
+        ? row.shift.closingCash - totals.expectedCash
+        : null),
+    notes: row.shift.notes,
+    openedAt: row.shift.openedAt.toISOString(),
+    closedAt: row.shift.closedAt?.toISOString() ?? null,
+    branch: {
+      id: row.branch.id,
+      name: row.branch.name,
+      address: row.branch.address,
+    },
+    staff: {
+      id: row.staff.id,
+      name: row.staff.name,
+      username: row.staff.username,
+    },
+    totals,
+    stock: stock.map((item) => ({
+      id: item.id,
+      productName: item.productName,
+      category: item.category,
+      unitPrice: item.unitPrice,
+      openingStock: item.openingStock,
+      soldQty: item.soldQty,
+      remaining: Math.max(0, item.openingStock - item.soldQty),
+    })),
+    transactions: shiftTransactions,
+    expenses,
+  };
+}
+
+export async function getStaffShiftHistory(staffId: string, limit = 30) {
+  const rows = await db
+    .select({
+      id: shifts.id,
+      status: shifts.status,
+      openedAt: shifts.openedAt,
+      closedAt: shifts.closedAt,
+      openingCash: shifts.openingCash,
+      closingCash: shifts.closingCash,
+      cashDifference: shifts.cashDifference,
+      totalSales: shifts.totalSales,
+      totalCashSales: shifts.totalCashSales,
+      totalQrisSales: shifts.totalQrisSales,
+      totalTransactions: shifts.totalTransactions,
+      totalItemsSold: shifts.totalItemsSold,
+      branchName: branches.name,
+    })
+    .from(shifts)
+    .innerJoin(branches, eq(branches.id, shifts.branchId))
+    .where(eq(shifts.staffId, staffId))
+    .orderBy(desc(shifts.openedAt))
+    .limit(limit);
+
+  return rows.map((row) => ({
+    ...row,
+    openedAt: row.openedAt.toISOString(),
+    closedAt: row.closedAt?.toISOString() ?? null,
+  }));
+}
+
+export type StaffShiftRow = Awaited<
+  ReturnType<typeof getStaffShiftHistory>
+>[number];
+
+export async function getLastClosedShift(staffId: string) {
+  const [row] = await db
+    .select({
+      id: shifts.id,
+      openedAt: shifts.openedAt,
+      closedAt: shifts.closedAt,
+      totalSales: shifts.totalSales,
+      totalTransactions: shifts.totalTransactions,
+      cashDifference: shifts.cashDifference,
+      openingCash: shifts.openingCash,
+      branchName: branches.name,
+    })
+    .from(shifts)
+    .innerJoin(branches, eq(branches.id, shifts.branchId))
+    .where(and(eq(shifts.staffId, staffId), eq(shifts.status, "CLOSED")))
+    .orderBy(desc(shifts.openedAt))
+    .limit(1);
+
+  return row
+    ? {
+        ...row,
+        openedAt: row.openedAt.toISOString(),
+        closedAt: row.closedAt?.toISOString() ?? null,
+      }
+    : null;
+}
+
+/** Shift yang sedang berjalan beserta omzet live-nya, untuk dashboard admin. */
+export async function getOpenShiftsOverview() {
+  const rows = await db
+    .select({
+      id: shifts.id,
+      openedAt: shifts.openedAt,
+      openingCash: shifts.openingCash,
+      staffName: users.name,
+      branchName: branches.name,
+      sales: sql<number>`coalesce(sum(${transactions.total}), 0)`.mapWith(
+        Number,
+      ),
+      transactionCount: sql<number>`count(${transactions.id})`.mapWith(Number),
+    })
+    .from(shifts)
+    .innerJoin(users, eq(users.id, shifts.staffId))
+    .innerJoin(branches, eq(branches.id, shifts.branchId))
+    .leftJoin(transactions, eq(transactions.shiftId, shifts.id))
+    .where(eq(shifts.status, "OPEN"))
+    .groupBy(
+      shifts.id,
+      shifts.openedAt,
+      shifts.openingCash,
+      users.name,
+      branches.name,
+    )
+    .orderBy(desc(shifts.openedAt));
+
+  return rows.map((row) => ({ ...row, openedAt: row.openedAt.toISOString() }));
+}
+
+/** Ada shift OPEN untuk cabang/staff tertentu? Dipakai sebelum menonaktifkan. */
+export async function hasOpenShift(by: { branchId: string } | { staffId: string }) {
+  const condition =
+    "branchId" in by
+      ? eq(shifts.branchId, by.branchId)
+      : eq(shifts.staffId, by.staffId);
+  const [row] = await db
+    .select({ id: shifts.id })
+    .from(shifts)
+    .where(and(condition, eq(shifts.status, "OPEN")))
+    .limit(1);
+  return Boolean(row);
+}
+
+/**
+ * Kunci (`FOR UPDATE`) shift OPEN milik staff. Semua penulisan ke shift
+ * (transaksi, pengeluaran, tutup) memakai kunci yang sama agar tidak balapan.
+ */
+export async function lockOpenShift(
+  tx: DbExecutor,
+  shiftId: string,
+  staffId: string,
+) {
+  const [row] = await tx
+    .select({
+      id: shifts.id,
+      branchId: shifts.branchId,
+      openingCash: shifts.openingCash,
+    })
+    .from(shifts)
+    .where(
+      and(
+        eq(shifts.id, shiftId),
+        eq(shifts.staffId, staffId),
+        eq(shifts.status, "OPEN"),
+      ),
+    )
+    .for("update")
+    .limit(1);
+  return row ?? null;
+}

@@ -19,7 +19,7 @@ import { Field, Input, Textarea } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
 import { apiRequest } from "@/lib/client-api";
 import { cn, formatDate, formatRupiah } from "@/lib/format";
-import type { BranchRow } from "@/lib/queries";
+import type { BranchRow } from "@/queries";
 
 type BranchForm = {
   name: string;

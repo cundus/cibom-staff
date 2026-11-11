@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { requireStaff } from "@/lib/auth";
-import { getActiveShift } from "@/lib/queries";
+import { getActiveShift } from "@/queries";
 
 export default async function ShiftIndexPage() {
   const user = await requireStaff();

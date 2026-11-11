@@ -1,5 +1,5 @@
 import { jakartaDateKey } from "./format";
-import type { ReportFilters } from "./queries";
+import type { ReportFilters } from "@/queries/shared";
 import { isUuid } from "./validation";
 
 /** Rentang laporan maksimal, agar query tetap ringan. */

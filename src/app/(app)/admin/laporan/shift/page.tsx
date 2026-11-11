@@ -12,7 +12,7 @@ import {
   getReportFilterOptions,
   listReportShifts,
   REPORT_SHIFT_SORT_KEYS,
-} from "@/lib/queries";
+} from "@/queries";
 import { parseReportFilters, reportQuery } from "@/lib/report-filters";
 import { cn } from "@/lib/utils";
 

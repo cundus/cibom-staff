@@ -1,0 +1,15 @@
+/**
+ * Lapisan query: fungsi baca dari database, dikelompokkan per domain.
+ * Tidak berisi aturan bisnis atau penulisan data — itu tugas `@/services`.
+ *
+ * Boleh import dari sini (`@/queries`) atau langsung per file
+ * (`@/queries/shifts`).
+ */
+export * from "./shared";
+export * from "./shifts";
+export * from "./sales";
+export * from "./reports";
+export * from "./dashboard";
+export * from "./branches";
+export * from "./products";
+export * from "./users";

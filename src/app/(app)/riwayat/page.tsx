@@ -21,7 +21,7 @@ import {
   formatRupiah,
   formatTime,
 } from "@/lib/format";
-import { getActiveShift, getStaffShiftHistory } from "@/lib/queries";
+import { getActiveShift, getStaffShiftHistory } from "@/queries";
 
 export const metadata: Metadata = {
   title: "Riwayat shift",
