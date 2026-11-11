@@ -1,4 +1,5 @@
-import { and, desc, eq, gte, inArray, lte, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, gte, ilike, inArray, lte, or, sql, type SQL } from "drizzle-orm";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { db } from "@/db";
 import {
   branches,
@@ -974,3 +975,115 @@ export type ProductRow = Awaited<ReturnType<typeof getProductList>>[number];
 export type StaffShiftRow = Awaited<
   ReturnType<typeof getStaffShiftHistory>
 >[number];
+
+export const REPORT_SHIFT_SORT_KEYS = [
+  "openedAt",
+  "staffName",
+  "branchName",
+  "totalSales",
+  "netSales",
+  "cashDifference",
+] as const;
+export type ReportShiftSortKey = (typeof REPORT_SHIFT_SORT_KEYS)[number];
+
+/**
+ * Daftar shift untuk halaman detail laporan, dengan sorting, pencarian
+ * (nama staff/cabang), dan pagination di database. Omzet dan jumlah transaksi
+ * dihitung langsung dari tabel transaksi agar shift aktif ikut akurat.
+ */
+export async function listReportShifts(
+  filters: ReportFilters,
+  table: {
+    sort: ReportShiftSortKey | null;
+    dir: "asc" | "desc";
+    q: string;
+    pageSize: number;
+    offset: number;
+  },
+) {
+  const { from, to } = jakartaRange(filters.fromKey, filters.toKey);
+  const clauses: SQL[] = [gte(shifts.openedAt, from), lte(shifts.openedAt, to)];
+  if (filters.branchId) clauses.push(eq(shifts.branchId, filters.branchId));
+  if (filters.staffId) clauses.push(eq(shifts.staffId, filters.staffId));
+  if (table.q) {
+    const pattern = `%${table.q.replace(/[\\%_]/g, "\\$&")}%`;
+    clauses.push(
+      or(ilike(users.name, pattern), ilike(branches.name, pattern)) as SQL,
+    );
+  }
+  const where = and(...clauses);
+
+  const totalSales = sql<number>`(select coalesce(sum(${transactions.total}), 0) from ${transactions} where ${transactions.shiftId} = ${shifts.id})`;
+  const totalTransactions = sql<number>`(select count(*) from ${transactions} where ${transactions.shiftId} = ${shifts.id})`;
+  const totalExpenses = sql<number>`(select coalesce(sum(${shiftExpenses.amount}), 0) from ${shiftExpenses} where ${shiftExpenses.shiftId} = ${shifts.id})`;
+  const netSales = sql<number>`(${totalSales} - ${totalExpenses})`;
+
+  const sortExpressions: Record<ReportShiftSortKey, SQL | AnyPgColumn> = {
+    openedAt: shifts.openedAt,
+    staffName: sql`lower(${users.name})`,
+    branchName: sql`lower(${branches.name})`,
+    totalSales,
+    netSales,
+    cashDifference: shifts.cashDifference,
+  };
+  const sortExpression = sortExpressions[table.sort ?? "openedAt"];
+  const order =
+    table.dir === "asc"
+      ? sql`${sortExpression} asc nulls last`
+      : sql`${sortExpression} desc nulls last`;
+
+  const [rows, [{ count }]] = await Promise.all([
+    db
+      .select({
+        id: shifts.id,
+        status: shifts.status,
+        openedAt: shifts.openedAt,
+        closedAt: shifts.closedAt,
+        cashDifference: shifts.cashDifference,
+        totalSales: totalSales.mapWith(Number),
+        totalTransactions: totalTransactions.mapWith(Number),
+        totalExpenses: totalExpenses.mapWith(Number),
+        netSales: netSales.mapWith(Number),
+        staffName: users.name,
+        branchName: branches.name,
+      })
+      .from(shifts)
+      .innerJoin(users, eq(users.id, shifts.staffId))
+      .innerJoin(branches, eq(branches.id, shifts.branchId))
+      .where(where)
+      .orderBy(order, desc(shifts.id))
+      .limit(table.pageSize)
+      .offset(table.offset),
+    db
+      .select({ count: sql<number>`count(*)`.mapWith(Number) })
+      .from(shifts)
+      .innerJoin(users, eq(users.id, shifts.staffId))
+      .innerJoin(branches, eq(branches.id, shifts.branchId))
+      .where(where),
+  ]);
+
+  return {
+    rows: rows.map((row) => ({
+      ...row,
+      openedAt: row.openedAt.toISOString(),
+      closedAt: row.closedAt?.toISOString() ?? null,
+    })),
+    total: count,
+  };
+}
+
+/** Pilihan cabang dan staff untuk label/filter halaman laporan. */
+export async function getReportFilterOptions() {
+  const [branchOptions, staffOptions] = await Promise.all([
+    db
+      .select({ id: branches.id, name: branches.name })
+      .from(branches)
+      .orderBy(branches.name),
+    db
+      .select({ id: users.id, name: users.name })
+      .from(users)
+      .where(eq(users.role, "STAFF"))
+      .orderBy(users.name),
+  ]);
+  return { branchOptions, staffOptions };
+}

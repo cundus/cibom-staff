@@ -25,33 +25,26 @@ import { requireAdmin } from "@/lib/auth";
 import {
   fillDailySeries,
   getReportData,
-  type ReportFilters,
 } from "@/lib/queries";
 import {
   formatDate,
   formatDateTime,
   formatRupiah,
   formatTime,
-  jakartaDateKey,
 } from "@/lib/format";
 import { cn } from "@/lib/format";
-import { isUuid } from "@/lib/validation";
+import {
+  addDays,
+  parseReportFilters,
+  reportQuery,
+} from "@/lib/report-filters";
+
+/** Jumlah shift yang tampil di ringkasan; sisanya di halaman detail. */
+const RECENT_SHIFT_LIMIT = 5;
 
 export const metadata: Metadata = {
   title: "Laporan penjualan",
 };
-
-function validDateKey(value: string | undefined): string | null {
-  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
-  const date = new Date(`${value}T12:00:00+07:00`);
-  return Number.isNaN(date.getTime()) ? null : value;
-}
-
-function addDays(dateKey: string, days: number) {
-  const date = new Date(`${dateKey}T12:00:00+07:00`);
-  date.setUTCDate(date.getUTCDate() + days);
-  return jakartaDateKey(date);
-}
 
 function buildQuery(
   from: string,
@@ -77,32 +70,8 @@ export default async function ReportsPage({
 }) {
   await requireAdmin();
   const query = await searchParams;
-  const today = jakartaDateKey();
-  let fromKey = validDateKey(query.from) ?? today;
-  let toKey = validDateKey(query.to) ?? today;
-  let rangeWarning: string | null = null;
-
-  if (fromKey > toKey) {
-    [fromKey, toKey] = [toKey, fromKey];
-  }
-
-  const spanDays =
-    (new Date(`${toKey}T12:00:00+07:00`).getTime() -
-      new Date(`${fromKey}T12:00:00+07:00`).getTime()) /
-      86_400_000 +
-    1;
-  if (spanDays > 92) {
-    toKey = addDays(fromKey, 91);
-    rangeWarning =
-      "Rentang dibatasi maksimal 92 hari agar laporan tetap ringan.";
-  }
-
-  const filters: ReportFilters = {
-    fromKey,
-    toKey,
-    branchId: isUuid(query.branchId) ? query.branchId : undefined,
-    staffId: isUuid(query.staffId) ? query.staffId : undefined,
-  };
+  const { filters, today, rangeWarning } = parseReportFilters(query);
+  const { fromKey, toKey } = filters;
   const data = await getReportData(filters);
   const chart = fillDailySeries(fromKey, toKey, data.series);
   const maxChart = Math.max(...chart.map((day) => day.total), 1);
@@ -125,9 +94,8 @@ export default async function ReportsPage({
     data.metrics.totalTransactions > 0
       ? Math.round(data.metrics.totalSales / data.metrics.totalTransactions)
       : 0;
-  const exportParams = new URLSearchParams({ from: fromKey, to: toKey });
-  if (filters.branchId) exportParams.set("branchId", filters.branchId);
-  if (filters.staffId) exportParams.set("staffId", filters.staffId);
+  const filterQuery = reportQuery(filters);
+  const recentShifts = data.shifts.slice(0, RECENT_SHIFT_LIMIT);
   const selectedBranch = data.branchOptions.find(
     (branch) => branch.id === filters.branchId,
   );
@@ -160,7 +128,7 @@ export default async function ReportsPage({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Link
-            href={`/api/admin/reports/export?${exportParams.toString()}`}
+            href={`/api/admin/reports/export?${filterQuery}`}
             className={buttonClass({ variant: "secondary", size: "sm" })}
             prefetch={false}
           >
@@ -524,9 +492,13 @@ export default async function ReportsPage({
                 <h2 className="font-display text-base font-bold text-ink">Riwayat shift</h2>
                 <p className="mt-0.5 text-[10px] text-muted-foreground">Total sepanjang shift, berdasarkan tanggal buka shift.</p>
               </div>
-              <span className="text-[10px] text-muted-foreground">
-                {data.shifts.length} shift
-              </span>
+              <Link
+                href={`/admin/laporan/shift?${filterQuery}`}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand hover:underline"
+              >
+                Lihat semua {data.shifts.length}
+                <ChevronRight className="size-3.5" />
+              </Link>
             </div>
             {data.shifts.length > 0 ? (
               <div>
@@ -538,7 +510,7 @@ export default async function ReportsPage({
                   <span className="text-right">Kas</span>
                 </div>
                 <div className="divide-y divide-line/70">
-                  {data.shifts.map((shift) => (
+                  {recentShifts.map((shift) => (
                     <Link
                       key={shift.id}
                       href={`/shifts/${shift.id}`}
