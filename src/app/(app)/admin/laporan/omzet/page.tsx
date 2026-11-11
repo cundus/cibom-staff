@@ -1,0 +1,186 @@
+import type { Metadata } from "next";
+import { Banknote, ReceiptText, TrendingUp, Wallet } from "lucide-react";
+import { DailySalesChart } from "@/components/daily-sales-chart";
+import { DataTable, type DataTableColumn } from "@/components/data-table";
+import { ReportDetailPage } from "@/components/report-page";
+import { StatCard } from "@/components/ui/stat-card";
+import { requireAdmin } from "@/lib/auth";
+import {
+  paginateInMemory,
+  parseTableParams,
+  type RawSearchParams,
+} from "@/lib/data-table";
+import { formatDate, formatRupiah } from "@/lib/format";
+import { cn } from "@/lib/utils";
+import { getDailyReport, getReportContext } from "@/services/reports";
+
+export const metadata: Metadata = {
+  title: "Tren omzet · Laporan",
+};
+
+const PATHNAME = "/admin/laporan/omzet";
+const SORT_KEYS = ["date", "count", "total", "totalExpenses", "netSales"] as const;
+
+type DayRow = Awaited<ReturnType<typeof getDailyReport>>[number];
+
+const columns: DataTableColumn<DayRow>[] = [
+  {
+    id: "date",
+    header: "Tanggal",
+    sortKey: "date",
+    sortFirst: "desc",
+    cell: (day) => (
+      <span className={cn("font-semibold", day.count === 0 && "text-muted-foreground")}>
+        {formatDate(`${day.date}T12:00:00+07:00`, {
+          weekday: "short",
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+        })}
+      </span>
+    ),
+  },
+  {
+    id: "count",
+    header: "Transaksi",
+    sortKey: "count",
+    sortFirst: "desc",
+    align: "right",
+    hideBelow: "sm",
+    cell: (day) => day.count,
+  },
+  {
+    id: "total",
+    header: "Omzet",
+    sortKey: "total",
+    sortFirst: "desc",
+    align: "right",
+    cell: (day) => <span className="font-bold">{formatRupiah(day.total)}</span>,
+  },
+  {
+    id: "totalExpenses",
+    header: "Pengeluaran",
+    sortKey: "totalExpenses",
+    sortFirst: "desc",
+    align: "right",
+    hideBelow: "md",
+    cell: (day) => (
+      <span className={cn(day.totalExpenses === 0 ? "text-muted-foreground" : "text-berry")}>
+        {formatRupiah(day.totalExpenses)}
+      </span>
+    ),
+  },
+  {
+    id: "netSales",
+    header: "Hasil",
+    sortKey: "netSales",
+    sortFirst: "desc",
+    align: "right",
+    cell: (day) => <span className="font-semibold">{formatRupiah(day.netSales)}</span>,
+  },
+];
+
+export default async function ReportSalesTrendPage({
+  searchParams,
+}: {
+  searchParams: Promise<RawSearchParams>;
+}) {
+  await requireAdmin();
+  const params = await searchParams;
+  const context = await getReportContext(params);
+  const state = parseTableParams(params, {
+    sortKeys: SORT_KEYS,
+    defaultSort: { key: "date", dir: "desc" },
+    pageSizes: [31, 62, 92],
+  });
+  const days = await getDailyReport(context.filters);
+  const { rows, total } = paginateInMemory(days, state, {
+    sortValues: {
+      date: (d) => d.date,
+      count: (d) => d.count,
+      total: (d) => d.total,
+      totalExpenses: (d) => d.totalExpenses,
+      netSales: (d) => d.netSales,
+    },
+  });
+
+  const totalSales = days.reduce((sum, d) => sum + d.total, 0);
+  const totalExpenses = days.reduce((sum, d) => sum + d.totalExpenses, 0);
+  const totalTransactions = days.reduce((sum, d) => sum + d.count, 0);
+  const activeDays = days.filter((d) => d.count > 0).length;
+  const best = days.reduce<DayRow | null>(
+    (top, d) => (d.total > (top?.total ?? 0) ? d : top),
+    null,
+  );
+
+  return (
+    <ReportDetailPage
+      pathname={PATHNAME}
+      title="Tren omzet"
+      description="Omzet, pengeluaran, dan hasil bersih per hari dalam periode terpilih."
+      context={context}
+      exportType="omzet"
+    >
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-4 xl:grid-cols-4">
+        <StatCard
+          label="Total omzet"
+          value={formatRupiah(totalSales)}
+          icon={<Banknote className="size-4" />}
+          hint={`${totalTransactions} transaksi`}
+        />
+        <StatCard
+          label="Rata-rata / hari aktif"
+          value={formatRupiah(activeDays > 0 ? Math.round(totalSales / activeDays) : 0)}
+          icon={<TrendingUp className="size-4" />}
+          accent="leaf"
+          hint={`${activeDays} dari ${days.length} hari ada penjualan`}
+        />
+        <StatCard
+          label="Hari terbaik"
+          value={best ? formatRupiah(best.total) : "—"}
+          icon={<ReceiptText className="size-4" />}
+          accent="sun"
+          hint={
+            best
+              ? formatDate(`${best.date}T12:00:00+07:00`, {
+                  weekday: "long",
+                  day: "numeric",
+                  month: "short",
+                })
+              : "Belum ada penjualan"
+          }
+        />
+        <StatCard
+          label="Hasil setelah pengeluaran"
+          value={formatRupiah(totalSales - totalExpenses)}
+          icon={<Wallet className="size-4" />}
+          accent={totalSales - totalExpenses >= 0 ? "leaf" : "sun"}
+          hint={`Pengeluaran ${formatRupiah(totalExpenses)}`}
+        />
+      </div>
+
+      <section className="card p-4 sm:p-5">
+        <h2 className="font-display text-base font-bold text-ink">Omzet harian</h2>
+        <p className="mt-0.5 text-[10px] text-muted-foreground">
+          {days.length} hari · arahkan kursor ke batang untuk melihat nilainya
+        </p>
+        <div className="mt-5">
+          <DailySalesChart days={days} height={220} />
+        </div>
+      </section>
+
+      <DataTable
+        title="Rincian per hari"
+        description="Hari tanpa transaksi tetap ditampilkan dengan nilai nol."
+        columns={columns}
+        rows={rows}
+        total={total}
+        state={state}
+        pathname={PATHNAME}
+        searchParams={params}
+        getRowKey={(day) => day.date}
+        showPageSize
+      />
+    </ReportDetailPage>
+  );
+}

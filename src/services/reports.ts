@@ -1,9 +1,18 @@
-import { formatDateTime, jakartaRange } from "@/lib/format";
+import { fillDailySeries } from "@/lib/daily-series";
+import { formatDateTime, jakartaDateKey, jakartaRange } from "@/lib/format";
+import {
+  parseReportFilters,
+  type ReportSearchParams,
+} from "@/lib/report-filters";
 import {
   getReportExpenses,
   getReportFilterOptions,
+  getReportProducts,
   getReportShifts,
   getShiftSalesAggregates,
+  listReportShifts,
+  listReportTransactions,
+  type PaymentMethod,
 } from "@/queries/reports";
 import {
   getBranchSales,
@@ -13,13 +22,25 @@ import {
   getTopProducts,
   getTransactionsForExport,
 } from "@/queries/sales";
-import type { DateFilter, ReportFilters } from "@/queries/shared";
+import type { DateFilter, ReportFilters, TableQuery } from "@/queries/shared";
 import { ServiceError } from "./errors";
 
 function toDateFilter(filters: ReportFilters): DateFilter {
   const { from, to } = jakartaRange(filters.fromKey, filters.toKey);
   return { from, to, branchId: filters.branchId, staffId: filters.staffId };
 }
+
+/**
+ * Filter laporan dari query string beserta pilihan cabang/staff untuk form
+ * filter. Dipakai semua halaman di `/admin/laporan`.
+ */
+export async function getReportContext(query: ReportSearchParams) {
+  const parsed = parseReportFilters(query);
+  const options = await getReportFilterOptions();
+  return { ...parsed, ...options };
+}
+
+export type ReportContext = Awaited<ReturnType<typeof getReportContext>>;
 
 /**
  * Data lengkap halaman laporan admin: metrik, grafik, produk terlaris,
@@ -64,20 +85,6 @@ export async function getReportData(filters: ReportFilters) {
   );
   const totalExpenses = expenses.reduce((sum, row) => sum + row.amount, 0);
 
-  const branchesWithExpenses = new Map(
-    branchSales.map((row) => [row.branchId, { ...row, totalExpenses: 0 }]),
-  );
-  for (const expense of expenses) {
-    const branch = branchesWithExpenses.get(expense.branchId) ?? {
-      branchId: expense.branchId,
-      branchName: expense.branchName,
-      totalSales: 0,
-      transactionCount: 0,
-      totalExpenses: 0,
-    };
-    branch.totalExpenses += expense.amount;
-    branchesWithExpenses.set(expense.branchId, branch);
-  }
 
   return {
     filters,
@@ -93,9 +100,7 @@ export async function getReportData(filters: ReportFilters) {
       ...row,
       createdAt: row.createdAt.toISOString(),
     })),
-    branchRows: [...branchesWithExpenses.values()]
-      .map((row) => ({ ...row, netSales: row.totalSales - row.totalExpenses }))
-      .sort((a, b) => b.totalSales - a.totalSales),
+    branchRows: mergeBranchExpenses(branchSales, expenses),
     shifts: shiftRows.map((row) => {
       const aggregate = aggregateByShift.get(row.id);
       const totalSales = aggregate?.totalSales ?? row.totalSales;
@@ -115,6 +120,61 @@ export async function getReportData(filters: ReportFilters) {
     staffOptions,
     branchOptions,
   };
+}
+
+type BranchSalesRow = Awaited<ReturnType<typeof getBranchSales>>[number];
+type ExpenseRow = Awaited<ReturnType<typeof getReportExpenses>>[number];
+
+/** Gabungkan omzet per cabang dengan pengeluaran shift di cabang tersebut. */
+function mergeBranchExpenses(branchSales: BranchSalesRow[], expenses: ExpenseRow[]) {
+  const byBranch = new Map(
+    branchSales.map((row) => [row.branchId, { ...row, totalExpenses: 0, expenseCount: 0 }]),
+  );
+  for (const expense of expenses) {
+    const branch = byBranch.get(expense.branchId) ?? {
+      branchId: expense.branchId,
+      branchName: expense.branchName,
+      totalSales: 0,
+      transactionCount: 0,
+      totalExpenses: 0,
+      expenseCount: 0,
+    };
+    branch.totalExpenses += expense.amount;
+    branch.expenseCount += 1;
+    byBranch.set(expense.branchId, branch);
+  }
+  return [...byBranch.values()]
+    .map((row) => ({ ...row, netSales: row.totalSales - row.totalExpenses }))
+    .sort((a, b) => b.totalSales - a.totalSales);
+}
+
+/** Data halaman detail *Performa cabang*. */
+export async function getBranchReport(filters: ReportFilters) {
+  const [branchSales, expenses] = await Promise.all([
+    getBranchSales(toDateFilter(filters)),
+    getReportExpenses(filters),
+  ]);
+  return mergeBranchExpenses(branchSales, expenses);
+}
+
+/**
+ * Deret harian lengkap (hari kosong bernilai 0) untuk halaman *Tren omzet*
+ * dan *Pembayaran*: omzet, tunai, QRIS, transaksi, dan pengeluaran per hari.
+ */
+export async function getDailyReport(filters: ReportFilters) {
+  const [series, expenses] = await Promise.all([
+    getDailySeries(toDateFilter(filters)),
+    getReportExpenses(filters),
+  ]);
+  const expenseByDay = new Map<string, number>();
+  for (const expense of expenses) {
+    const key = jakartaDateKey(expense.createdAt);
+    expenseByDay.set(key, (expenseByDay.get(key) ?? 0) + expense.amount);
+  }
+  return fillDailySeries(filters.fromKey, filters.toKey, series).map((day) => {
+    const totalExpenses = expenseByDay.get(day.date) ?? 0;
+    return { ...day, totalExpenses, netSales: day.total - totalExpenses };
+  });
 }
 
 export const MAX_EXPORT_ROWS = 10_000;
@@ -142,6 +202,117 @@ function csvCell(value: string | number | null) {
 
 function csvLine(cells: (string | number | null)[]) {
   return cells.map(csvCell).join(",");
+}
+
+export const REPORT_EXPORT_TYPES = [
+  "keuangan",
+  "omzet",
+  "cabang",
+  "shift",
+  "pembayaran",
+  "pengeluaran",
+  "produk",
+  "transaksi",
+] as const;
+export type ReportExportType = (typeof REPORT_EXPORT_TYPES)[number];
+
+function csvFile(
+  type: ReportExportType,
+  filters: ReportFilters,
+  header: string[],
+  rows: (string | number | null)[][],
+) {
+  const lines = [csvLine(header), ...rows.map(csvLine)];
+  return {
+    filename: `cibom-${type}-${filters.fromKey}_${filters.toKey}.csv`,
+    content: `\uFEFF${lines.join("\r\n")}`,
+  };
+}
+
+function tooManyRows(): never {
+  throw new ServiceError(
+    "Maksimal 10.000 baris per ekspor. Persempit rentang tanggal atau filter.",
+    400,
+  );
+}
+
+/** Semua baris (plus satu untuk deteksi overflow), urut terbaru. */
+function allRows<S extends string>(sort: S): TableQuery<S> {
+  return { sort, dir: "desc", q: "", pageSize: MAX_EXPORT_ROWS + 1, offset: 0 };
+}
+
+/**
+ * CSV untuk satu halaman detail laporan. `keuangan` adalah ekspor gabungan
+ * penjualan + pengeluaran yang dipakai di halaman ringkasan.
+ */
+export async function buildReportCsv(
+  type: ReportExportType,
+  filters: ReportFilters,
+  options: { paymentMethod?: PaymentMethod } = {},
+) {
+  switch (type) {
+    case "keuangan":
+      return buildFinanceCsv(filters);
+
+    case "omzet":
+    case "pembayaran": {
+      const days = await getDailyReport(filters);
+      if (type === "omzet") {
+        return csvFile(type, filters,
+          ["Tanggal", "Transaksi", "Omzet", "Pengeluaran", "Hasil setelah pengeluaran"],
+          days.map((d) => [d.date, d.count, d.total, d.totalExpenses, d.netSales]));
+      }
+      return csvFile(type, filters,
+        ["Tanggal", "Transaksi", "Tunai", "QRIS", "Total"],
+        days.map((d) => [d.date, d.count, d.cash, d.qris, d.total]));
+    }
+
+    case "cabang": {
+      const rows = await getBranchReport(filters);
+      return csvFile(type, filters,
+        ["Cabang", "Transaksi", "Omzet", "Jumlah pengeluaran", "Pengeluaran", "Hasil setelah pengeluaran"],
+        rows.map((r) => [r.branchName, r.transactionCount, r.totalSales, r.expenseCount, r.totalExpenses, r.netSales]));
+    }
+
+    case "shift": {
+      const { rows } = await listReportShifts(filters, allRows("openedAt"));
+      if (rows.length > MAX_EXPORT_ROWS) tooManyRows();
+      return csvFile(type, filters,
+        ["Dibuka", "Ditutup", "Status", "Staff", "Cabang", "Transaksi", "Omzet", "Pengeluaran", "Hasil setelah pengeluaran", "Selisih kas", "Shift"],
+        rows.map((r) => [
+          formatDateTime(r.openedAt), r.closedAt ? formatDateTime(r.closedAt) : "",
+          r.status === "OPEN" ? "AKTIF" : "SELESAI", r.staffName, r.branchName,
+          r.totalTransactions, r.totalSales, r.totalExpenses, r.netSales,
+          r.status === "OPEN" ? "" : (r.cashDifference ?? 0), r.id,
+        ]));
+    }
+
+    case "pengeluaran": {
+      const rows = await getReportExpenses(filters);
+      if (rows.length > MAX_EXPORT_ROWS) tooManyRows();
+      return csvFile(type, filters,
+        ["Waktu", "Cabang", "Staff", "Keterangan", "Jumlah", "Shift"],
+        rows.map((r) => [formatDateTime(r.createdAt), r.branchName, r.staffName, r.description, r.amount, r.shiftId]));
+    }
+
+    case "produk": {
+      const rows = await getReportProducts(filters);
+      return csvFile(type, filters,
+        ["Produk", "Kategori", "Terjual", "Transaksi", "Omzet"],
+        rows.map((r) => [r.productName, r.category, r.quantity, r.transactionCount, r.revenue]));
+    }
+
+    case "transaksi": {
+      const { rows } = await listReportTransactions(
+        { ...filters, paymentMethod: options.paymentMethod },
+        allRows("createdAt"),
+      );
+      if (rows.length > MAX_EXPORT_ROWS) tooManyRows();
+      return csvFile(type, filters,
+        ["No. Invoice", "Waktu", "Cabang", "Staff", "Metode", "Item", "Total", "Catatan", "Shift"],
+        rows.map((r) => [r.invoiceNumber, formatDateTime(r.createdAt), r.branchName, r.staffName, r.paymentMethod, r.itemCount, r.total, r.note ?? "", r.shiftId]));
+    }
+  }
 }
 
 /**

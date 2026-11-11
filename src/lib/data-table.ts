@@ -168,3 +168,44 @@ export function tableHref(
   const query = search.toString();
   return query ? `${pathname}?${query}` : pathname;
 }
+
+/**
+ * Sort, cari, dan potong per halaman di memori — untuk data kecil yang sudah
+ * diagregasi (mis. per hari atau per cabang) sehingga tidak perlu query ulang.
+ */
+export function paginateInMemory<T, S extends string>(
+  rows: readonly T[],
+  state: TableState<S>,
+  options: {
+    sortValues: Record<S, (row: T) => string | number | null>;
+    searchText?: (row: T) => string;
+  },
+) {
+  const q = state.q.toLowerCase();
+  const filtered =
+    q && options.searchText
+      ? rows.filter((row) => options.searchText!(row).toLowerCase().includes(q))
+      : [...rows];
+
+  if (state.sort) {
+    const value = options.sortValues[state.sort];
+    const factor = state.dir === "asc" ? 1 : -1;
+    filtered.sort((a, b) => {
+      const left = value(a);
+      const right = value(b);
+      if (left === right) return 0;
+      if (left === null) return 1;
+      if (right === null) return -1;
+      if (typeof left === "string" && typeof right === "string") {
+        return left.localeCompare(right, "id") * factor;
+      }
+      return (left < right ? -1 : 1) * factor;
+    });
+  }
+
+  return {
+    rows: filtered.slice(state.offset, state.offset + state.pageSize),
+    total: filtered.length,
+    all: filtered,
+  };
+}

@@ -1,14 +1,19 @@
 import type { LucideIcon } from "lucide-react";
 import {
+  CalendarRange,
   ChartNoAxesColumnIncreasing,
   Cookie,
   History,
   House,
   LayoutDashboard,
+  ReceiptText,
   ShoppingBasket,
   Store,
+  TrendingUp,
   UserRound,
   UsersRound,
+  Wallet,
+  WalletCards,
 } from "lucide-react";
 
 export type Role = "ADMIN" | "STAFF";
@@ -23,6 +28,16 @@ export type NavItem = {
   /** Tampil langsung di bottom nav mobile. Sisanya masuk ke sheet "Menu". */
   mobile?: boolean;
   match?: (pathname: string) => boolean;
+  /**
+   * Sub-menu yang tampil di bawah item ini di sidebar dan sheet "Menu".
+   * Tidak pernah masuk bottom nav mobile.
+   */
+  children?: NavItem[];
+  /**
+   * Query string filter yang ikut terbawa saat berpindah antar sub-menu,
+   * mis. rentang tanggal dan cabang laporan.
+   */
+  carryParams?: readonly string[];
 };
 
 export type NavGroup = {
@@ -30,6 +45,9 @@ export type NavGroup = {
   label: string;
   items: NavItem[];
 };
+
+/** Filter laporan yang dibawa saat berpindah antar halaman laporan. */
+export const REPORT_FILTER_PARAMS = ["from", "to", "branchId", "staffId"] as const;
 
 /**
  * Satu sumber kebenaran untuk navigasi semua role.
@@ -91,6 +109,59 @@ export const navGroups: NavGroup[] = [
         roles: ["ADMIN"],
         mobile: true,
         match: (p) => p.startsWith("/admin/laporan") || p.startsWith("/shifts"),
+        carryParams: REPORT_FILTER_PARAMS,
+        children: [
+          {
+            href: "/admin/laporan",
+            label: "Ikhtisar",
+            icon: ChartNoAxesColumnIncreasing,
+            roles: ["ADMIN"],
+            match: (p) => p === "/admin/laporan",
+          },
+          {
+            href: "/admin/laporan/omzet",
+            label: "Tren omzet",
+            icon: TrendingUp,
+            roles: ["ADMIN"],
+          },
+          {
+            href: "/admin/laporan/cabang",
+            label: "Performa cabang",
+            icon: Store,
+            roles: ["ADMIN"],
+          },
+          {
+            href: "/admin/laporan/shift",
+            label: "Riwayat shift",
+            icon: CalendarRange,
+            roles: ["ADMIN"],
+            match: (p) => p.startsWith("/admin/laporan/shift") || p.startsWith("/shifts"),
+          },
+          {
+            href: "/admin/laporan/pembayaran",
+            label: "Pembayaran",
+            icon: WalletCards,
+            roles: ["ADMIN"],
+          },
+          {
+            href: "/admin/laporan/pengeluaran",
+            label: "Pengeluaran",
+            icon: Wallet,
+            roles: ["ADMIN"],
+          },
+          {
+            href: "/admin/laporan/produk",
+            label: "Produk terjual",
+            icon: Cookie,
+            roles: ["ADMIN"],
+          },
+          {
+            href: "/admin/laporan/transaksi",
+            label: "Transaksi",
+            icon: ReceiptText,
+            roles: ["ADMIN"],
+          },
+        ],
       },
     ],
   },
@@ -142,7 +213,18 @@ export function navForRole(role: Role): NavGroup[] {
   return navGroups
     .map((group) => ({
       ...group,
-      items: group.items.filter((item) => item.roles.includes(role)),
+      items: group.items
+        .filter((item) => item.roles.includes(role))
+        .map((item) =>
+          item.children
+            ? {
+                ...item,
+                children: item.children.filter((child) =>
+                  child.roles.includes(role),
+                ),
+              }
+            : item,
+        ),
     }))
     .filter((group) => group.items.length > 0);
 }
@@ -150,6 +232,25 @@ export function navForRole(role: Role): NavGroup[] {
 export function isNavActive(item: NavItem, pathname: string) {
   if (item.match) return item.match(pathname);
   return pathname === item.href || pathname.startsWith(`${item.href}/`);
+}
+
+/**
+ * Href dengan filter dari URL sekarang (`carryParams` milik item induk),
+ * supaya rentang tanggal/cabang tidak hilang saat pindah sub-menu.
+ */
+export function hrefWithParams(
+  href: string,
+  carryParams: readonly string[] | undefined,
+  current: URLSearchParams | null,
+) {
+  if (!carryParams || !current) return href;
+  const next = new URLSearchParams();
+  for (const key of carryParams) {
+    const value = current.get(key);
+    if (value) next.set(key, value);
+  }
+  const query = next.toString();
+  return query ? `${href}?${query}` : href;
 }
 
 /** Bottom nav mobile muat maksimal 5 slot (termasuk tombol "Menu"). */

@@ -1,20 +1,15 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { ArrowLeft, CalendarRange, CircleAlert } from "lucide-react";
+import { CalendarRange } from "lucide-react";
 import { DataTable, type DataTableColumn } from "@/components/data-table";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
-import { PageHeader } from "@/components/ui/page-header";
+import { ReportDetailPage } from "@/components/report-page";
 import { requireAdmin } from "@/lib/auth";
 import { parseTableParams, type RawSearchParams } from "@/lib/data-table";
 import { formatDate, formatRupiah, formatTime } from "@/lib/format";
-import {
-  getReportFilterOptions,
-  listReportShifts,
-  REPORT_SHIFT_SORT_KEYS,
-} from "@/queries";
-import { parseReportFilters, reportQuery } from "@/lib/report-filters";
+import { listReportShifts, REPORT_SHIFT_SORT_KEYS } from "@/queries";
 import { cn } from "@/lib/utils";
+import { getReportContext } from "@/services/reports";
 
 export const metadata: Metadata = {
   title: "Riwayat shift · Laporan",
@@ -131,66 +126,22 @@ export default async function ReportShiftsPage({
 }) {
   await requireAdmin();
   const params = await searchParams;
-  const { filters, rangeWarning } = parseReportFilters(params);
+  const context = await getReportContext(params);
   const state = parseTableParams(params, {
     sortKeys: REPORT_SHIFT_SORT_KEYS,
     defaultSort: { key: "openedAt", dir: "desc" },
     pageSizes: [25, 50, 100],
   });
-
-  const [{ rows, total }, options] = await Promise.all([
-    listReportShifts(filters, state),
-    getReportFilterOptions(),
-  ]);
-  const branchName = options.branchOptions.find((b) => b.id === filters.branchId)?.name;
-  const staffName = options.staffOptions.find((s) => s.id === filters.staffId)?.name;
-  const period =
-    filters.fromKey === filters.toKey
-      ? formatDate(`${filters.fromKey}T12:00:00+07:00`, { day: "numeric", month: "long", year: "numeric" })
-      : `${formatDate(`${filters.fromKey}T12:00:00+07:00`, { day: "numeric", month: "short" })} – ${formatDate(`${filters.toKey}T12:00:00+07:00`, { day: "numeric", month: "short", year: "numeric" })}`;
+  const { rows, total } = await listReportShifts(context.filters, state);
 
   return (
-    <div className="space-y-5 animate-fade-up sm:space-y-6">
-      <Link
-        href={`/admin/laporan?${reportQuery(filters)}`}
-        className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1.5 text-xs font-semibold text-muted-foreground transition hover:border-[#d8c5b4] hover:text-ink"
-      >
-        <ArrowLeft className="size-3.5" />
-        Kembali ke laporan
-      </Link>
-
-      <PageHeader
-        eyebrow="Laporan penjualan"
-        title="Riwayat shift"
-        description="Total sepanjang shift, berdasarkan tanggal buka shift. Klik baris untuk melihat detail shift."
-      />
-
-      <div className="flex flex-wrap items-center gap-2 text-[11px]">
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1.5 font-semibold text-ink">
-          <CalendarRange className="size-3.5 text-brand" />
-          {period}
-        </span>
-        <span className="rounded-full border border-line bg-white px-3 py-1.5 text-muted-foreground">
-          {branchName ?? "Semua cabang"}
-        </span>
-        <span className="rounded-full border border-line bg-white px-3 py-1.5 text-muted-foreground">
-          {staffName ?? "Semua staff"}
-        </span>
-        <Link
-          href={`/admin/laporan?${reportQuery(filters)}`}
-          className="px-1 font-semibold text-brand hover:underline"
-        >
-          Ubah filter
-        </Link>
-      </div>
-
-      {rangeWarning ? (
-        <p className="flex items-center gap-2 rounded-2xl border border-[#f1d8a8] bg-[#fff7e8] px-4 py-3 text-xs text-[#8a5a00]">
-          <CircleAlert className="size-4 shrink-0" />
-          {rangeWarning}
-        </p>
-      ) : null}
-
+    <ReportDetailPage
+      pathname={PATHNAME}
+      title="Riwayat shift"
+      description="Total sepanjang shift, berdasarkan tanggal buka shift. Klik baris untuk melihat detail shift."
+      context={context}
+      exportType="shift"
+    >
       <DataTable
         title="Semua shift"
         description={`${total} shift pada periode ini`}
@@ -210,6 +161,6 @@ export default async function ReportShiftsPage({
           description: "Belum ada shift pada periode dan filter ini.",
         }}
       />
-    </div>
+    </ReportDetailPage>
   );
 }

@@ -17,6 +17,15 @@ export type ReportFilters = {
   staffId?: string;
 };
 
+/** Bagian `TableState` yang dibutuhkan query daftar ber-pagination. */
+export type TableQuery<S extends string> = {
+  sort: S | null;
+  dir: "asc" | "desc";
+  q: string;
+  pageSize: number;
+  offset: number;
+};
+
 export type SalesMetrics = {
   totalSales: number;
   totalCashSales: number;

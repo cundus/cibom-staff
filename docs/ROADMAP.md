@@ -6,14 +6,14 @@ Dokumen ini berisi rencana pelengkapan fitur dan struktur navigasi yang dituju. 
 
 ## Struktur navigasi
 
-Semua menu didefinisikan di `src/lib/navigation.ts` (`navGroups`). Setiap item menyimpan `roles` dan flag `mobile`. Sidebar desktop dirender per grup. Bottom nav mobile menampilkan maksimal 5 slot; item yang tidak muat otomatis masuk ke sheet **Menu**. Menambah halaman cukup dengan menambah satu item ke grup yang sesuai.
+Semua menu didefinisikan di `src/lib/navigation.ts` (`navGroups`). Setiap item menyimpan `roles` dan flag `mobile`. Sidebar desktop dirender per grup. Bottom nav mobile menampilkan maksimal 5 slot; item yang tidak muat otomatis masuk ke sheet **Menu**. Menambah halaman cukup dengan menambah satu item ke grup yang sesuai. Item boleh punya `children` (sub-menu) yang tampil di bawah induknya di sidebar saat induk aktif, dan sebagai grup sendiri di sheet **Menu**; `carryParams` membawa filter (mis. periode laporan) saat berpindah antar sub-menu.
 
 ### Sekarang
 
 | Role | Grup | Menu |
 | --- | --- | --- |
 | Staff | Ruang jualan | Beranda, Jualan, Riwayat shift |
-| Admin | Pantau | Ringkasan, Laporan penjualan |
+| Admin | Pantau | Ringkasan, Laporan penjualan (sub-menu: Ikhtisar, Tren omzet, Performa cabang, Riwayat shift, Pembayaran, Pengeluaran, Produk terjual, Transaksi) |
 | Admin | Data master | Produk, Cabang, Staff |
 | Semua | Akun | Profil saya |
 
@@ -52,9 +52,9 @@ Sumber: [`AUDIT-FRAUD.md`](AUDIT-FRAUD.md). Ini prioritas tertinggi karena celah
 - [ ] **Pengajuan master**: produk atau cabang baru dari staff berstatus pending sampai disetujui admin.
 - [ ] **Kategori produk terkelola** (tabel sendiri, bukan teks bebas).
 - [ ] **Harga per cabang** (opsional) dan riwayat perubahan harga.
-- [ ] **Pecah laporan jadi halaman detail.** `/admin/laporan` sekarang menumpuk semua bagian (tren omzet, performa cabang, riwayat shift, ringkasan pembayaran, rincian pengeluaran, produk teratas, transaksi terbaru) di satu halaman. Jadikan `/admin/laporan` ringkasan berisi kartu ringkas per bagian, dan setiap kartu menautkan ke halaman detail sendiri: `/admin/laporan/omzet`, `/cabang`, `/shift`, `/pembayaran`, `/pengeluaran`, `/produk`, `/transaksi`. Filter rentang tanggal dan cabang ikut terbawa lewat query string, dan ekspor CSV tersedia per halaman detail. Tabel di halaman detail memakai `DataTable` (`src/components/data-table.tsx`, sudah tersedia).
+- [x] **Pecah laporan jadi halaman detail.** `/admin/laporan` sekarang menumpuk semua bagian (tren omzet, performa cabang, riwayat shift, ringkasan pembayaran, rincian pengeluaran, produk teratas, transaksi terbaru) di satu halaman. Jadikan `/admin/laporan` ringkasan berisi kartu ringkas per bagian, dan setiap kartu menautkan ke halaman detail sendiri: `/admin/laporan/omzet`, `/cabang`, `/shift`, `/pembayaran`, `/pengeluaran`, `/produk`, `/transaksi`. Filter rentang tanggal dan cabang ikut terbawa lewat query string, dan ekspor CSV tersedia per halaman detail. Tabel di halaman detail memakai `DataTable` (`src/components/data-table.tsx`, sudah tersedia).
   - [x] `/admin/laporan/shift`. Di ringkasan, bagian Riwayat shift sekarang hanya menampilkan 5 shift terbaru plus tautan *Lihat semua*.
-  - [ ] `/omzet`, `/cabang`, `/pembayaran`, `/pengeluaran`, `/produk`, `/transaksi`, dan tab antar-detail. Tetap satu item menu *Laporan penjualan*; navigasi antar-detail lewat tab di dalam halaman.
+  - [x] `/omzet`, `/cabang`, `/pembayaran`, `/pengeluaran`, `/produk`, `/transaksi`. Navigasi antar-detail lewat sub-menu *Laporan penjualan* di sidebar (desktop) dan baris chip di atas halaman (mobile). Kerangka halaman, filter, dan tombol ekspor ada di `src/components/report-page.tsx`; ekspor CSV per halaman lewat `/api/admin/reports/export?type=…`.
 - [ ] **Pagination** detail shift (batas 200 transaksi sekarang) dan laporan (di halaman detail laporan di atas).
 - [ ] **Void / koreksi transaksi** dengan alasan dan persetujuan.
 

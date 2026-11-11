@@ -1,6 +1,13 @@
-import { desc, eq, sql } from "drizzle-orm";
+import { asc, desc, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { branches, transactionItems, transactions, users } from "@/db/schema";
+import {
+  branches,
+  shiftStock,
+  shifts,
+  transactionItems,
+  transactions,
+  users,
+} from "@/db/schema";
 import {
   salesSumColumns,
   transactionConditions,
@@ -36,17 +43,20 @@ export async function getSalesMetrics(filters: DateFilter): Promise<SalesMetrics
   };
 }
 
-/** Omzet dan jumlah transaksi per hari (zona Jakarta). Hari tanpa transaksi tidak muncul. */
+/**
+ * Omzet, rincian tunai/QRIS, dan jumlah transaksi per hari (zona Jakarta).
+ * Hari tanpa transaksi tidak muncul; lengkapi dengan `fillDailySeries`.
+ */
 export async function getDailySeries(filters: DateFilter) {
   const condition = transactionConditions(filters);
   const day = sql<string>`to_char(timezone('Asia/Jakarta', ${transactions.createdAt})::date, 'YYYY-MM-DD')`;
   return db
     .select({
       date: day,
-      total: sql<number>`coalesce(sum(${transactions.total}), 0)`.mapWith(
-        Number,
-      ),
-      count: sql<number>`count(*)`.mapWith(Number),
+      total: salesSumColumns.totalSales,
+      cash: salesSumColumns.totalCashSales,
+      qris: salesSumColumns.totalQrisSales,
+      count: salesSumColumns.totalTransactions,
     })
     .from(transactions)
     .where(condition)
@@ -136,4 +146,71 @@ export async function getTransactionsForExport(filters: DateFilter, limit: numbe
     .where(transactionConditions(filters))
     .orderBy(desc(transactions.createdAt))
     .limit(limit);
+}
+
+/**
+ * Satu transaksi lengkap untuk halaman detail admin: item, pembayaran,
+ * staff, cabang, dan ringkasan shift asalnya. `null` bila tidak ada.
+ */
+export async function getTransactionDetail(id: string) {
+  const [row] = await db
+    .select({
+      id: transactions.id,
+      invoiceNumber: transactions.invoiceNumber,
+      paymentMethod: transactions.paymentMethod,
+      total: transactions.total,
+      cashReceived: transactions.cashReceived,
+      changeAmount: transactions.changeAmount,
+      note: transactions.note,
+      createdAt: transactions.createdAt,
+      staffName: users.name,
+      staffUsername: users.username,
+      branchName: branches.name,
+      shiftId: shifts.id,
+      shiftStatus: shifts.status,
+      shiftOpenedAt: shifts.openedAt,
+      shiftClosedAt: shifts.closedAt,
+    })
+    .from(transactions)
+    .innerJoin(users, eq(users.id, transactions.staffId))
+    .innerJoin(branches, eq(branches.id, transactions.branchId))
+    .innerJoin(shifts, eq(shifts.id, transactions.shiftId))
+    .where(eq(transactions.id, id))
+    .limit(1);
+  if (!row) return null;
+
+  const [items, [position]] = await Promise.all([
+    db
+      .select({
+        id: transactionItems.id,
+        productName: transactionItems.productName,
+        category: shiftStock.category,
+        unitPrice: transactionItems.unitPrice,
+        quantity: transactionItems.quantity,
+        subtotal: transactionItems.subtotal,
+      })
+      .from(transactionItems)
+      .innerJoin(shiftStock, eq(shiftStock.id, transactionItems.shiftStockId))
+      .where(eq(transactionItems.transactionId, id))
+      .orderBy(asc(shiftStock.sortOrder), asc(transactionItems.productName)),
+    // Urutan transaksi ini di dalam shift-nya (ke-N dari M). Bandingkan di SQL:
+    // Date JS hanya presisi milidetik, timestamp Postgres mikrodetik.
+    db
+      .select({
+        index: sql<number>`count(*) filter (where ${transactions.createdAt} <= (select t.created_at from ${transactions} t where t.id = ${id}))`.mapWith(Number),
+        count: sql<number>`count(*)`.mapWith(Number),
+      })
+      .from(transactions)
+      .where(eq(transactions.shiftId, row.shiftId)),
+  ]);
+
+  return {
+    ...row,
+    createdAt: row.createdAt.toISOString(),
+    shiftOpenedAt: row.shiftOpenedAt.toISOString(),
+    shiftClosedAt: row.shiftClosedAt?.toISOString() ?? null,
+    items,
+    itemCount: items.reduce((sum, item) => sum + item.quantity, 0),
+    shiftPosition: position ?? { index: 1, count: 1 },
+  };
 }

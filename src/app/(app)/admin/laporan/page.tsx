@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import {
-  ArrowDownToLine,
   ArrowUpRight,
   Banknote,
   CalendarRange,
@@ -9,16 +8,20 @@ import {
   ChevronRight,
   CircleAlert,
   Cookie,
-  Filter,
   ReceiptText,
   Scale,
   Store,
   TrendingUp,
   Wallet,
 } from "lucide-react";
+import { DailySalesChart } from "@/components/daily-sales-chart";
+import {
+  ReportExportLink,
+  ReportFilterBar,
+  ReportMobileNav,
+} from "@/components/report-page";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
-import { buttonClass } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { StatCard } from "@/components/ui/stat-card";
 import { requireAdmin } from "@/lib/auth";
@@ -31,11 +34,7 @@ import {
   formatTime,
 } from "@/lib/format";
 import { cn } from "@/lib/format";
-import {
-  addDays,
-  parseReportFilters,
-  reportQuery,
-} from "@/lib/report-filters";
+import { parseReportFilters, reportQuery } from "@/lib/report-filters";
 
 /** Jumlah shift yang tampil di ringkasan; sisanya di halaman detail. */
 const RECENT_SHIFT_LIMIT = 5;
@@ -44,16 +43,19 @@ export const metadata: Metadata = {
   title: "Laporan penjualan",
 };
 
-function buildQuery(
-  from: string,
-  to: string,
-  branchId?: string,
-  staffId?: string,
-) {
-  const params = new URLSearchParams({ from, to });
-  if (branchId) params.set("branchId", branchId);
-  if (staffId) params.set("staffId", staffId);
-  return params.toString();
+const PATHNAME = "/admin/laporan";
+
+/** Tautan dari kartu ringkas ke halaman detail laporan, membawa filter aktif. */
+function DetailLink({ href, children }: { href: string; children: React.ReactNode }) {
+  return (
+    <Link
+      href={href}
+      className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-brand hover:underline"
+    >
+      {children}
+      <ChevronRight className="size-3.5" />
+    </Link>
+  );
 }
 
 export default async function ReportsPage({
@@ -72,7 +74,6 @@ export default async function ReportsPage({
   const { fromKey, toKey } = filters;
   const data = await getReportData(filters);
   const chart = fillDailySeries(fromKey, toKey, data.series);
-  const maxChart = Math.max(...chart.map((day) => day.total), 1);
   const maxProduct = Math.max(
     ...data.topProducts.map((product) => product.quantity),
     1,
@@ -100,16 +101,18 @@ export default async function ReportsPage({
   const selectedStaff = data.staffOptions.find(
     (staff) => staff.id === filters.staffId,
   );
-  const isFiltered = Boolean(filters.branchId || filters.staffId);
-  const presets = [
-    { label: "Hari ini", from: today, to: today },
-    { label: "7 hari", from: addDays(today, -6), to: today },
-    { label: "30 hari", from: addDays(today, -29), to: today },
-  ];
-  const chartIsDense = chart.length > 14;
+  const context = {
+    filters,
+    today,
+    rangeWarning,
+    branchOptions: data.branchOptions,
+    staffOptions: data.staffOptions,
+  };
+  const detail = (slug: string) => `${PATHNAME}/${slug}?${filterQuery}`;
 
   return (
     <div className="space-y-5 animate-fade-up sm:space-y-6">
+      <ReportMobileNav pathname={PATHNAME} query={filterQuery} />
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
         <div>
           <div className="mb-1.5 flex items-center gap-2 text-[11px] font-bold tracking-[0.12em] text-brand uppercase">
@@ -120,19 +123,12 @@ export default async function ReportsPage({
             Laporan penjualan
           </h1>
           <p className="mt-1.5 max-w-lg text-sm text-muted-foreground">
-            Pantau omzet, transaksi, dan kesehatan kas semua cabang dalam satu
-            tempat.
+            Ikhtisar omzet, transaksi, dan kesehatan kas semua cabang. Buka
+            tiap bagian untuk rincian lengkapnya.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Link
-            href={`/api/admin/reports/export?${filterQuery}`}
-            className={buttonClass({ variant: "secondary", size: "sm" })}
-            prefetch={false}
-          >
-            <ArrowDownToLine className="size-3.5" />
-            Ekspor CSV
-          </Link>
+          <ReportExportLink type="keuangan" context={context} />
           <span className="hidden items-center gap-1.5 rounded-full border border-line bg-white px-3 py-2 text-[10px] font-semibold text-muted-foreground sm:flex">
             <span className="size-1.5 rounded-full bg-leaf" />
             Data real-time
@@ -140,163 +136,7 @@ export default async function ReportsPage({
         </div>
       </div>
 
-      <section className="card p-3.5 sm:p-4">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="mr-1 flex items-center gap-1.5 text-[10px] font-bold tracking-wide text-muted-foreground uppercase">
-              <CalendarRange className="size-3.5" />
-              Periode
-            </span>
-            {presets.map((preset) => {
-              const active = fromKey === preset.from && toKey === preset.to;
-              return (
-                <Link
-                  key={preset.label}
-                  href={`/admin/laporan?${buildQuery(
-                    preset.from,
-                    preset.to,
-                    filters.branchId,
-                    filters.staffId,
-                  )}`}
-                  className={cn(
-                    "rounded-full border px-2.5 py-1.5 text-[10px] font-semibold transition",
-                    active
-                      ? "border-espresso bg-espresso text-white"
-                      : "border-line bg-white text-muted-foreground hover:border-[#d8c5b4] hover:text-ink",
-                  )}
-                >
-                  {preset.label}
-                </Link>
-              );
-            })}
-          </div>
-          <p className="text-[10px] text-muted-foreground">
-            {formatDate(`${fromKey}T12:00:00+07:00`)} —{" "}
-            {formatDate(`${toKey}T12:00:00+07:00`)}
-          </p>
-        </div>
-
-        <form
-          method="get"
-          action="/admin/laporan"
-          className="mt-3 grid gap-2.5 border-t border-line/70 pt-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_1fr_auto]"
-        >
-          <div>
-            <label
-              htmlFor="from"
-              className="mb-1 block text-[10px] font-semibold text-muted-foreground"
-            >
-              Dari tanggal
-            </label>
-            <input
-              id="from"
-              name="from"
-              type="date"
-              defaultValue={fromKey}
-              className="input-base h-10 rounded-lg text-[12px]"
-            />
-          </div>
-          <div>
-            <label
-              htmlFor="to"
-              className="mb-1 block text-[10px] font-semibold text-muted-foreground"
-            >
-              Sampai tanggal
-            </label>
-            <input
-              id="to"
-              name="to"
-              type="date"
-              defaultValue={toKey}
-              className="input-base h-10 rounded-lg text-[12px]"
-            />
-          </div>
-          <div>
-            <label
-              htmlFor="branchId"
-              className="mb-1 block text-[10px] font-semibold text-muted-foreground"
-            >
-              Cabang
-            </label>
-            <select
-              id="branchId"
-              name="branchId"
-              defaultValue={filters.branchId ?? ""}
-              className="input-base h-10 rounded-lg pr-8 text-[12px]"
-            >
-              <option value="">Semua cabang</option>
-              {data.branchOptions.map((branch) => (
-                <option key={branch.id} value={branch.id}>
-                  {branch.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label
-              htmlFor="staffId"
-              className="mb-1 block text-[10px] font-semibold text-muted-foreground"
-            >
-              Staff
-            </label>
-            <select
-              id="staffId"
-              name="staffId"
-              defaultValue={filters.staffId ?? ""}
-              className="input-base h-10 rounded-lg pr-8 text-[12px]"
-            >
-              <option value="">Semua staff</option>
-              {data.staffOptions.map((staff) => (
-                <option key={staff.id} value={staff.id}>
-                  {staff.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="flex items-end gap-2">
-            <button
-              type="submit"
-              className={buttonClass({
-                size: "md",
-                className: "h-10 flex-1 px-4 text-[12px]",
-              })}
-            >
-              <Filter className="size-3.5" />
-              Terapkan
-            </button>
-            {isFiltered ? (
-              <Link
-                href={`/admin/laporan?from=${fromKey}&to=${toKey}`}
-                className={buttonClass({
-                  variant: "ghost",
-                  size: "md",
-                  className: "h-10 px-2 text-[11px]",
-                })}
-              >
-                Reset
-              </Link>
-            ) : null}
-          </div>
-        </form>
-
-        {isFiltered ? (
-          <div className="mt-3 flex flex-wrap items-center gap-1.5">
-            <span className="text-[10px] text-muted-foreground">Filter aktif:</span>
-            {selectedBranch ? (
-              <Badge tone="brand">{selectedBranch.name}</Badge>
-            ) : null}
-            {selectedStaff ? (
-              <Badge tone="neutral">{selectedStaff.name}</Badge>
-            ) : null}
-          </div>
-        ) : null}
-        {rangeWarning ? (
-          <p className="mt-2 flex items-center gap-1.5 text-[10px] text-[#8a6107]">
-            <CircleAlert className="size-3" />
-            {rangeWarning}
-          </p>
-        ) : null}
-      </section>
+      <ReportFilterBar pathname={PATHNAME} context={context} />
 
       <div className="grid grid-cols-2 gap-2.5 sm:gap-4 xl:grid-cols-3">
         <StatCard
@@ -365,62 +205,14 @@ export default async function ReportsPage({
                 <p className="mt-0.5 text-[10px] text-muted-foreground">
                   {data.metrics.totalTransactions} transaksi
                 </p>
+                <div className="mt-1">
+                  <DetailLink href={detail("omzet")}>Rincian harian</DetailLink>
+                </div>
               </div>
             </div>
 
-            <div className="mt-5 overflow-x-auto pb-1">
-              <div
-                className="flex h-[180px] items-end gap-1.5 sm:gap-2"
-                style={{ minWidth: `${Math.max(280, chart.length * 34)}px` }}
-              >
-                {chart.map((day, index) => {
-                  const height = Math.max(
-                    3,
-                    Math.round((day.total / maxChart) * 100),
-                  );
-                  const isLast = index === chart.length - 1;
-                  const dateLabel = new Intl.DateTimeFormat("id-ID", {
-                    timeZone: "Asia/Jakarta",
-                    day: "numeric",
-                    month: "short",
-                  }).format(new Date(`${day.date}T12:00:00+07:00`));
-                  return (
-                    <div
-                      key={day.date}
-                      className="group flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1.5"
-                      title={`${dateLabel}: ${formatRupiah(day.total)}`}
-                    >
-                      {!chartIsDense ? (
-                        <span className="block text-[8px] font-semibold text-muted-foreground group-hover:block sm:text-[9px]">
-                          {day.total > 0
-                            ? `${Math.round(day.total / 1000)}rb`
-                            : ""}
-                        </span>
-                      ) : null}
-                      <div className="flex w-full flex-1 items-end">
-                        <div
-                          className={cn(
-                            "w-full rounded-t-[5px] transition-all",
-                            isLast
-                              ? "bg-gradient-to-t from-brand to-[#ff9864]"
-                              : "bg-[#f0d1b6] group-hover:bg-[#e6b68e]",
-                          )}
-                          style={{ height: `${height}%` }}
-                        />
-                      </div>
-                      <span
-                        className={cn(
-                          "max-w-full truncate text-[8px] font-medium text-muted-foreground sm:text-[9px]",
-                          isLast && "font-bold text-brand",
-                          chartIsDense && index % 3 !== 0 && "opacity-0",
-                        )}
-                      >
-                        {dateLabel}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
+            <div className="mt-5">
+              <DailySalesChart days={chart} />
             </div>
           </section>
 
@@ -434,7 +226,7 @@ export default async function ReportsPage({
                   Omzet, pengeluaran, dan hasil per gerobak
                 </p>
               </div>
-              <Store className="size-4 text-[#b7a18e]" />
+              <DetailLink href={detail("cabang")}>Lihat semua</DetailLink>
             </div>
             {data.branchRows.length > 0 ? (
               <div className="space-y-4 p-4 sm:p-5">
@@ -490,13 +282,9 @@ export default async function ReportsPage({
                 <h2 className="font-display text-base font-bold text-ink">Riwayat shift</h2>
                 <p className="mt-0.5 text-[10px] text-muted-foreground">Total sepanjang shift, berdasarkan tanggal buka shift.</p>
               </div>
-              <Link
-                href={`/admin/laporan/shift?${filterQuery}`}
-                className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand hover:underline"
-              >
+              <DetailLink href={detail("shift")}>
                 Lihat semua {data.shifts.length}
-                <ChevronRight className="size-3.5" />
-              </Link>
+              </DetailLink>
             </div>
             {data.shifts.length > 0 ? (
               <div>
@@ -621,7 +409,7 @@ export default async function ReportsPage({
               <h2 className="font-display text-base font-bold text-ink">
                 Ringkasan pembayaran
               </h2>
-              <Wallet className="size-4 text-[#b7a18e]" />
+              <DetailLink href={detail("pembayaran")}>Rincian</DetailLink>
             </div>
             <div className="mt-4 flex h-2.5 overflow-hidden rounded-full bg-[#f4e9dd]">
               <div
@@ -697,16 +485,19 @@ export default async function ReportsPage({
           </section>
 
           <section className="card overflow-hidden">
-            <div className="border-b border-line/80 px-4 py-3.5 sm:px-5">
-              <h2 className="font-display text-base font-bold text-ink">Rincian pengeluaran</h2>
-              <p className="mt-0.5 text-[10px] text-muted-foreground">
-                Berdasarkan waktu pencatatan. {data.expenses.length} pengeluaran sesuai filter.
-              </p>
+            <div className="flex items-start justify-between gap-3 border-b border-line/80 px-4 py-3.5 sm:px-5">
+              <div>
+                <h2 className="font-display text-base font-bold text-ink">Rincian pengeluaran</h2>
+                <p className="mt-0.5 text-[10px] text-muted-foreground">
+                  Berdasarkan waktu pencatatan. {data.expenses.length} pengeluaran sesuai filter.
+                </p>
+              </div>
+              <DetailLink href={detail("pengeluaran")}>Lihat semua</DetailLink>
             </div>
             {data.expenses.length > 0 ? (
               <>
                 <div className="divide-y divide-line/70">
-                  {data.expenses.slice(0, 12).map((expense) => (
+                  {data.expenses.slice(0, 5).map((expense) => (
                     <Link key={expense.id} href={`/shifts/${expense.shiftId}`}
                       className="flex items-start justify-between gap-3 px-4 py-3 hover:bg-[#fffaf3] sm:px-5">
                       <div className="min-w-0">
@@ -718,8 +509,8 @@ export default async function ReportsPage({
                     </Link>
                   ))}
                 </div>
-                {data.expenses.length > 12 ? (
-                  <p className="px-4 py-3 text-[10px] text-muted-foreground sm:px-5">Menampilkan 12 terbaru. Unduh CSV untuk seluruh rincian.</p>
+                {data.expenses.length > 5 ? (
+                  <p className="px-4 py-3 text-[10px] text-muted-foreground sm:px-5">Menampilkan 5 terbaru dari {data.expenses.length}.</p>
                 ) : null}
               </>
             ) : <p className="p-4 text-xs text-muted-foreground sm:p-5">Belum ada pengeluaran pada periode dan filter ini.</p>}
@@ -735,7 +526,7 @@ export default async function ReportsPage({
                   Berdasarkan jumlah terjual
                 </p>
               </div>
-              <Cookie className="size-4 text-[#b7a18e]" />
+              <DetailLink href={detail("produk")}>Lihat semua</DetailLink>
             </div>
             {data.topProducts.length > 0 ? (
               <div className="mt-4 space-y-3">
@@ -788,7 +579,7 @@ export default async function ReportsPage({
               <h2 className="font-display text-base font-bold text-ink">
                 Transaksi terbaru
               </h2>
-              <ReceiptText className="size-4 text-[#b7a18e]" />
+              <DetailLink href={detail("transaksi")}>Lihat semua</DetailLink>
             </div>
             {data.recentTransactions.length > 0 ? (
               <div className="divide-y divide-line/70">
@@ -823,21 +614,6 @@ export default async function ReportsPage({
             )}
           </section>
 
-          <Link
-            href={`/admin/laporan?${buildQuery(
-              addDays(today, -6),
-              today,
-              filters.branchId,
-              filters.staffId,
-            )}`}
-            className="flex items-center justify-between rounded-2xl border border-dashed border-[#d7c2ad] bg-[#fffaf3] px-4 py-3 text-[11px] font-semibold text-[#816a55] transition hover:border-brand hover:text-brand-dark"
-          >
-            <span className="flex items-center gap-2">
-              <Filter className="size-3.5" />
-              Lihat performa 7 hari terakhir
-            </span>
-            <ChevronRight className="size-3.5" />
-          </Link>
         </div>
       </div>
 

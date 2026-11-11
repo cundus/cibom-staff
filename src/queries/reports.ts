@@ -12,10 +12,23 @@ import {
 } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { db } from "@/db";
-import { branches, shiftExpenses, shifts, transactions, users } from "@/db/schema";
+import {
+  branches,
+  shiftExpenses,
+  shiftStock,
+  shifts,
+  transactionItems,
+  transactions,
+  users,
+} from "@/db/schema";
 import { jakartaRange } from "@/lib/format";
 import { getAllBranchOptions } from "./branches";
-import { likePattern, type ReportFilters } from "./shared";
+import {
+  likePattern,
+  transactionConditions,
+  type ReportFilters,
+  type TableQuery,
+} from "./shared";
 import { getStaffOptions } from "./users";
 
 function shiftFilterClauses(filters: ReportFilters) {
@@ -24,6 +37,12 @@ function shiftFilterClauses(filters: ReportFilters) {
   if (filters.branchId) clauses.push(eq(shifts.branchId, filters.branchId));
   if (filters.staffId) clauses.push(eq(shifts.staffId, filters.staffId));
   return clauses;
+}
+
+function orderSql(expression: SQL | AnyPgColumn, dir: "asc" | "desc") {
+  return dir === "asc"
+    ? sql`${expression} asc nulls last`
+    : sql`${expression} desc nulls last`;
 }
 
 /** Subquery total pengeluaran per shift (dipakai sebagai kolom). */
@@ -113,13 +132,7 @@ export type ReportShiftSortKey = (typeof REPORT_SHIFT_SORT_KEYS)[number];
  */
 export async function listReportShifts(
   filters: ReportFilters,
-  table: {
-    sort: ReportShiftSortKey | null;
-    dir: "asc" | "desc";
-    q: string;
-    pageSize: number;
-    offset: number;
-  },
+  table: TableQuery<ReportShiftSortKey>,
 ) {
   const clauses = shiftFilterClauses(filters);
   if (table.q) {
@@ -142,11 +155,7 @@ export async function listReportShifts(
     netSales,
     cashDifference: shifts.cashDifference,
   };
-  const sortExpression = sortExpressions[table.sort ?? "openedAt"];
-  const order =
-    table.dir === "asc"
-      ? sql`${sortExpression} asc nulls last`
-      : sql`${sortExpression} desc nulls last`;
+  const order = orderSql(sortExpressions[table.sort ?? "openedAt"], table.dir);
 
   const [rows, [{ count }]] = await Promise.all([
     db
@@ -195,4 +204,204 @@ export async function getReportFilterOptions() {
     getStaffOptions(),
   ]);
   return { branchOptions, staffOptions };
+}
+
+export const REPORT_EXPENSE_SORT_KEYS = ["createdAt", "amount"] as const;
+export type ReportExpenseSortKey = (typeof REPORT_EXPENSE_SORT_KEYS)[number];
+
+/**
+ * Pengeluaran dalam rentang filter (berdasarkan waktu pencatatan) dengan
+ * pencarian keterangan/staff/cabang, sorting, dan pagination di database.
+ */
+export async function listReportExpenses(
+  filters: ReportFilters,
+  table: TableQuery<ReportExpenseSortKey>,
+) {
+  const { from, to } = jakartaRange(filters.fromKey, filters.toKey);
+  const clauses: SQL[] = [
+    gte(shiftExpenses.createdAt, from),
+    lte(shiftExpenses.createdAt, to),
+  ];
+  if (filters.branchId) clauses.push(eq(shifts.branchId, filters.branchId));
+  if (filters.staffId) clauses.push(eq(shifts.staffId, filters.staffId));
+  if (table.q) {
+    const pattern = likePattern(table.q);
+    clauses.push(
+      or(
+        ilike(shiftExpenses.description, pattern),
+        ilike(users.name, pattern),
+        ilike(branches.name, pattern),
+      ) as SQL,
+    );
+  }
+  const where = and(...clauses);
+  const sortExpressions: Record<ReportExpenseSortKey, AnyPgColumn> = {
+    createdAt: shiftExpenses.createdAt,
+    amount: shiftExpenses.amount,
+  };
+
+  const [rows, [summary]] = await Promise.all([
+    db
+      .select({
+        id: shiftExpenses.id,
+        shiftId: shiftExpenses.shiftId,
+        description: shiftExpenses.description,
+        amount: shiftExpenses.amount,
+        createdAt: shiftExpenses.createdAt,
+        branchName: branches.name,
+        staffName: users.name,
+      })
+      .from(shiftExpenses)
+      .innerJoin(shifts, eq(shifts.id, shiftExpenses.shiftId))
+      .innerJoin(branches, eq(branches.id, shifts.branchId))
+      .innerJoin(users, eq(users.id, shifts.staffId))
+      .where(where)
+      .orderBy(
+        orderSql(sortExpressions[table.sort ?? "createdAt"], table.dir),
+        desc(shiftExpenses.id),
+      )
+      .limit(table.pageSize)
+      .offset(table.offset),
+    db
+      .select({
+        count: sql<number>`count(*)`.mapWith(Number),
+        amount:
+          sql<number>`coalesce(sum(${shiftExpenses.amount}), 0)`.mapWith(Number),
+      })
+      .from(shiftExpenses)
+      .innerJoin(shifts, eq(shifts.id, shiftExpenses.shiftId))
+      .innerJoin(branches, eq(branches.id, shifts.branchId))
+      .innerJoin(users, eq(users.id, shifts.staffId))
+      .where(where),
+  ]);
+
+  return {
+    rows: rows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString() })),
+    total: summary?.count ?? 0,
+    totalAmount: summary?.amount ?? 0,
+  };
+}
+
+export const PAYMENT_METHODS = ["CASH", "QRIS"] as const;
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+
+export const REPORT_TRANSACTION_SORT_KEYS = [
+  "createdAt",
+  "invoiceNumber",
+  "total",
+] as const;
+export type ReportTransactionSortKey =
+  (typeof REPORT_TRANSACTION_SORT_KEYS)[number];
+
+/**
+ * Transaksi dalam rentang filter dengan pencarian invoice/staff/cabang,
+ * filter metode bayar, sorting, dan pagination di database.
+ */
+export async function listReportTransactions(
+  filters: ReportFilters & { paymentMethod?: PaymentMethod },
+  table: TableQuery<ReportTransactionSortKey>,
+) {
+  const { from, to } = jakartaRange(filters.fromKey, filters.toKey);
+  const clauses: SQL[] = [];
+  const base = transactionConditions({
+    from,
+    to,
+    branchId: filters.branchId,
+    staffId: filters.staffId,
+  });
+  if (base) clauses.push(base);
+  if (filters.paymentMethod) {
+    clauses.push(eq(transactions.paymentMethod, filters.paymentMethod));
+  }
+  if (table.q) {
+    const pattern = likePattern(table.q);
+    clauses.push(
+      or(
+        ilike(transactions.invoiceNumber, pattern),
+        ilike(users.name, pattern),
+        ilike(branches.name, pattern),
+      ) as SQL,
+    );
+  }
+  const where = and(...clauses);
+  const itemCount = sql<number>`(select coalesce(sum(${transactionItems.quantity}), 0) from ${transactionItems} where ${transactionItems.transactionId} = ${transactions.id})`;
+  const sortExpressions: Record<ReportTransactionSortKey, AnyPgColumn> = {
+    createdAt: transactions.createdAt,
+    invoiceNumber: transactions.invoiceNumber,
+    total: transactions.total,
+  };
+
+  const [rows, [summary]] = await Promise.all([
+    db
+      .select({
+        id: transactions.id,
+        shiftId: transactions.shiftId,
+        invoiceNumber: transactions.invoiceNumber,
+        paymentMethod: transactions.paymentMethod,
+        total: transactions.total,
+        note: transactions.note,
+        createdAt: transactions.createdAt,
+        itemCount: itemCount.mapWith(Number),
+        staffName: users.name,
+        branchName: branches.name,
+      })
+      .from(transactions)
+      .innerJoin(users, eq(users.id, transactions.staffId))
+      .innerJoin(branches, eq(branches.id, transactions.branchId))
+      .where(where)
+      .orderBy(
+        orderSql(sortExpressions[table.sort ?? "createdAt"], table.dir),
+        desc(transactions.id),
+      )
+      .limit(table.pageSize)
+      .offset(table.offset),
+    db
+      .select({
+        count: sql<number>`count(*)`.mapWith(Number),
+        amount:
+          sql<number>`coalesce(sum(${transactions.total}), 0)`.mapWith(Number),
+      })
+      .from(transactions)
+      .innerJoin(users, eq(users.id, transactions.staffId))
+      .innerJoin(branches, eq(branches.id, transactions.branchId))
+      .where(where),
+  ]);
+
+  return {
+    rows: rows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString() })),
+    total: summary?.count ?? 0,
+    totalAmount: summary?.amount ?? 0,
+  };
+}
+
+/**
+ * Penjualan per produk (nama snapshot saat transaksi) dalam rentang filter.
+ * Jumlah produk kecil, jadi semua baris diambil; sorting & pagination di memori.
+ */
+export async function getReportProducts(filters: ReportFilters) {
+  const { from, to } = jakartaRange(filters.fromKey, filters.toKey);
+  return db
+    .select({
+      productName: transactionItems.productName,
+      category: sql<string>`max(${shiftStock.category})`,
+      quantity:
+        sql<number>`coalesce(sum(${transactionItems.quantity}), 0)`.mapWith(Number),
+      revenue:
+        sql<number>`coalesce(sum(${transactionItems.subtotal}), 0)`.mapWith(Number),
+      transactionCount:
+        sql<number>`count(distinct ${transactions.id})`.mapWith(Number),
+    })
+    .from(transactionItems)
+    .innerJoin(transactions, eq(transactions.id, transactionItems.transactionId))
+    .innerJoin(shiftStock, eq(shiftStock.id, transactionItems.shiftStockId))
+    .where(
+      transactionConditions({
+        from,
+        to,
+        branchId: filters.branchId,
+        staffId: filters.staffId,
+      }),
+    )
+    .groupBy(transactionItems.productName)
+    .orderBy(desc(sql`sum(${transactionItems.quantity})`));
 }

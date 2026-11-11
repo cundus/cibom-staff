@@ -1,0 +1,293 @@
+import type { ReactNode } from "react";
+import Link from "next/link";
+import {
+  ArrowDownToLine,
+  CalendarRange,
+  CircleAlert,
+  Filter,
+} from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { buttonClass } from "@/components/ui/button";
+import { ReportMobileNav } from "@/components/report-mobile-nav";
+import { PageHeader } from "@/components/ui/page-header";
+import { formatDate } from "@/lib/format";
+import { addDays, reportQuery } from "@/lib/report-filters";
+import { cn } from "@/lib/utils";
+import type { ReportContext, ReportExportType } from "@/services/reports";
+
+export function reportPeriodLabel(fromKey: string, toKey: string) {
+  const at = (key: string) => `${key}T12:00:00+07:00`;
+  if (fromKey === toKey) {
+    return formatDate(at(fromKey), { day: "numeric", month: "long", year: "numeric" });
+  }
+  return `${formatDate(at(fromKey), { day: "numeric", month: "short" })} – ${formatDate(
+    at(toKey),
+    { day: "numeric", month: "short", year: "numeric" },
+  )}`;
+}
+
+/**
+ * Filter laporan (preset periode, tanggal, cabang, staff) yang dikirim lewat
+ * GET ke `pathname`, jadi bisa dipakai di ringkasan maupun halaman detail.
+ * Parameter tabel (`page`, `q`, `sort`) sengaja tidak dibawa saat filter berubah.
+ */
+export function ReportFilterBar({
+  pathname,
+  context,
+  extraParams,
+}: {
+  pathname: string;
+  context: ReportContext;
+  /** Parameter khusus halaman yang ikut dipertahankan, mis. `{ method: "QRIS" }`. */
+  extraParams?: Record<string, string | undefined>;
+}) {
+  const { filters, today, rangeWarning, branchOptions, staffOptions } = context;
+  const { fromKey, toKey } = filters;
+  const extras = Object.entries(extraParams ?? {}).filter(
+    (entry): entry is [string, string] => Boolean(entry[1]),
+  );
+  const href = (patch: { from: string; to: string; keepEntity?: boolean }) => {
+    const params = new URLSearchParams(
+      reportQuery({
+        fromKey: patch.from,
+        toKey: patch.to,
+        branchId: patch.keepEntity === false ? undefined : filters.branchId,
+        staffId: patch.keepEntity === false ? undefined : filters.staffId,
+      }),
+    );
+    for (const [key, value] of extras) params.set(key, value);
+    return `${pathname}?${params}`;
+  };
+  const presets = [
+    { label: "Hari ini", from: today, to: today },
+    { label: "7 hari", from: addDays(today, -6), to: today },
+    { label: "30 hari", from: addDays(today, -29), to: today },
+  ];
+  const selectedBranch = branchOptions.find((b) => b.id === filters.branchId);
+  const selectedStaff = staffOptions.find((s) => s.id === filters.staffId);
+  const isFiltered = Boolean(filters.branchId || filters.staffId);
+
+  return (
+    <section className="card p-3.5 sm:p-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="mr-1 flex items-center gap-1.5 text-[10px] font-bold tracking-wide text-muted-foreground uppercase">
+            <CalendarRange className="size-3.5" />
+            Periode
+          </span>
+          {presets.map((preset) => {
+            const active = fromKey === preset.from && toKey === preset.to;
+            return (
+              <Link
+                key={preset.label}
+                href={href({ from: preset.from, to: preset.to })}
+                className={cn(
+                  "rounded-full border px-2.5 py-1.5 text-[10px] font-semibold transition",
+                  active
+                    ? "border-espresso bg-espresso text-white"
+                    : "border-line bg-white text-muted-foreground hover:border-[#d8c5b4] hover:text-ink",
+                )}
+              >
+                {preset.label}
+              </Link>
+            );
+          })}
+        </div>
+        <p className="text-[10px] text-muted-foreground">
+          {reportPeriodLabel(fromKey, toKey)}
+        </p>
+      </div>
+
+      <form
+        method="get"
+        action={pathname}
+        className="mt-3 grid gap-2.5 border-t border-line/70 pt-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_1fr_auto]"
+      >
+        {extras.map(([key, value]) => (
+          <input key={key} type="hidden" name={key} value={value} />
+        ))}
+        <div>
+          <label
+            htmlFor="from"
+            className="mb-1 block text-[10px] font-semibold text-muted-foreground"
+          >
+            Dari tanggal
+          </label>
+          <input
+            id="from"
+            name="from"
+            type="date"
+            defaultValue={fromKey}
+            className="input-base h-10 rounded-lg text-[12px]"
+          />
+        </div>
+        <div>
+          <label
+            htmlFor="to"
+            className="mb-1 block text-[10px] font-semibold text-muted-foreground"
+          >
+            Sampai tanggal
+          </label>
+          <input
+            id="to"
+            name="to"
+            type="date"
+            defaultValue={toKey}
+            className="input-base h-10 rounded-lg text-[12px]"
+          />
+        </div>
+        <div>
+          <label
+            htmlFor="branchId"
+            className="mb-1 block text-[10px] font-semibold text-muted-foreground"
+          >
+            Cabang
+          </label>
+          <select
+            id="branchId"
+            name="branchId"
+            defaultValue={filters.branchId ?? ""}
+            className="input-base h-10 rounded-lg pr-8 text-[12px]"
+          >
+            <option value="">Semua cabang</option>
+            {branchOptions.map((branch) => (
+              <option key={branch.id} value={branch.id}>
+                {branch.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label
+            htmlFor="staffId"
+            className="mb-1 block text-[10px] font-semibold text-muted-foreground"
+          >
+            Staff
+          </label>
+          <select
+            id="staffId"
+            name="staffId"
+            defaultValue={filters.staffId ?? ""}
+            className="input-base h-10 rounded-lg pr-8 text-[12px]"
+          >
+            <option value="">Semua staff</option>
+            {staffOptions.map((staff) => (
+              <option key={staff.id} value={staff.id}>
+                {staff.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="flex items-end gap-2">
+          <button
+            type="submit"
+            className={buttonClass({
+              size: "md",
+              className: "h-10 flex-1 px-4 text-[12px]",
+            })}
+          >
+            <Filter className="size-3.5" />
+            Terapkan
+          </button>
+          {isFiltered ? (
+            <Link
+              href={href({ from: fromKey, to: toKey, keepEntity: false })}
+              className={buttonClass({
+                variant: "ghost",
+                size: "md",
+                className: "h-10 px-2 text-[11px]",
+              })}
+            >
+              Reset
+            </Link>
+          ) : null}
+        </div>
+      </form>
+
+      {isFiltered ? (
+        <div className="mt-3 flex flex-wrap items-center gap-1.5">
+          <span className="text-[10px] text-muted-foreground">Filter aktif:</span>
+          {selectedBranch ? <Badge tone="brand">{selectedBranch.name}</Badge> : null}
+          {selectedStaff ? <Badge tone="neutral">{selectedStaff.name}</Badge> : null}
+        </div>
+      ) : null}
+      {rangeWarning ? (
+        <p className="mt-2 flex items-center gap-1.5 text-[10px] text-[#8a6107]">
+          <CircleAlert className="size-3" />
+          {rangeWarning}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+export function ReportExportLink({
+  type,
+  context,
+  extraParams,
+}: {
+  type: ReportExportType;
+  context: ReportContext;
+  extraParams?: Record<string, string | undefined>;
+}) {
+  const params = new URLSearchParams(reportQuery(context.filters));
+  params.set("type", type);
+  for (const [key, value] of Object.entries(extraParams ?? {})) {
+    if (value) params.set(key, value);
+  }
+  return (
+    <Link
+      href={`/api/admin/reports/export?${params}`}
+      className={buttonClass({ variant: "secondary", size: "sm" })}
+      prefetch={false}
+    >
+      <ArrowDownToLine className="size-3.5" />
+      Ekspor CSV
+    </Link>
+  );
+}
+
+/** Kerangka halaman detail laporan: navigasi mobile, judul, ekspor, dan filter. */
+export function ReportDetailPage({
+  pathname,
+  title,
+  description,
+  context,
+  exportType,
+  extraParams,
+  children,
+}: {
+  pathname: string;
+  title: string;
+  description: string;
+  context: ReportContext;
+  exportType: ReportExportType;
+  extraParams?: Record<string, string | undefined>;
+  children: ReactNode;
+}) {
+  return (
+    <div className="space-y-5 animate-fade-up sm:space-y-6">
+      <ReportMobileNav pathname={pathname} query={reportQuery(context.filters)} />
+      <PageHeader
+        eyebrow="Laporan penjualan"
+        title={title}
+        description={description}
+        actions={
+          <ReportExportLink
+            type={exportType}
+            context={context}
+            extraParams={extraParams}
+          />
+        }
+      />
+      <ReportFilterBar
+        pathname={pathname}
+        context={context}
+        extraParams={extraParams}
+      />
+      {children}
+    </div>
+  );
+}
+
+export { ReportMobileNav } from "@/components/report-mobile-nav";

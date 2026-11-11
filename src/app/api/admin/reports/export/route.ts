@@ -2,7 +2,12 @@ import { apiError, handleRouteError } from "@/lib/api";
 import { getApiUser } from "@/lib/auth";
 import { jakartaDateKey } from "@/lib/format";
 import { isUuid } from "@/lib/validation";
-import { buildFinanceCsv } from "@/services/reports";
+import { PAYMENT_METHODS, type PaymentMethod } from "@/queries/reports";
+import {
+  buildReportCsv,
+  REPORT_EXPORT_TYPES,
+  type ReportExportType,
+} from "@/services/reports";
 
 const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -17,18 +22,31 @@ export async function GET(request: Request) {
   const toKey = url.searchParams.get("to") ?? today;
   const branchId = url.searchParams.get("branchId");
   const staffId = url.searchParams.get("staffId");
+  const type = (url.searchParams.get("type") ?? "keuangan") as ReportExportType;
+  const method = url.searchParams.get("method") as PaymentMethod | null;
+
+  if (!REPORT_EXPORT_TYPES.includes(type)) {
+    return apiError("Jenis ekspor tidak dikenal.", 400);
+  }
 
   if (!DATE_KEY.test(fromKey) || !DATE_KEY.test(toKey)) {
     return apiError("Format tanggal tidak valid.", 400);
   }
 
   try {
-    const csv = await buildFinanceCsv({
-      fromKey,
-      toKey,
-      branchId: isUuid(branchId) ? branchId : undefined,
-      staffId: isUuid(staffId) ? staffId : undefined,
-    });
+    const csv = await buildReportCsv(
+      type,
+      {
+        fromKey,
+        toKey,
+        branchId: isUuid(branchId) ? branchId : undefined,
+        staffId: isUuid(staffId) ? staffId : undefined,
+      },
+      {
+        paymentMethod:
+          method && PAYMENT_METHODS.includes(method) ? method : undefined,
+      },
+    );
     return new Response(csv.content, {
       headers: {
         "Content-Type": "text/csv; charset=utf-8",

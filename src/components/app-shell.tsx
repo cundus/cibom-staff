@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { Menu } from "lucide-react";
 import { Logo } from "@/components/logo";
 import { LogoutButton } from "@/components/logout-button";
@@ -10,9 +10,11 @@ import { Avatar } from "@/components/ui/avatar";
 import { Modal } from "@/components/ui/modal";
 import { cn, formatDate } from "@/lib/format";
 import {
+  hrefWithParams,
   isNavActive,
   mobileNav,
   navForRole,
+  type NavItem,
   type Role,
 } from "@/lib/navigation";
 
@@ -22,6 +24,43 @@ export type ShellUser = {
   username: string;
   role: Role;
 };
+
+/**
+ * Href item navigasi beserta filter yang dibawa (`carryParams` milik induk).
+ * `useSearchParams` dibungkus Suspense agar aman bila route diprerender;
+ * fallback-nya link tanpa filter.
+ */
+function NavHref({
+  item,
+  parent,
+  children,
+}: {
+  item: NavItem;
+  parent?: NavItem;
+  children: (href: string) => React.ReactNode;
+}) {
+  return (
+    <Suspense fallback={children(item.href)}>
+      <NavHrefWithParams item={item} parent={parent}>
+        {children}
+      </NavHrefWithParams>
+    </Suspense>
+  );
+}
+
+function NavHrefWithParams({
+  item,
+  parent,
+  children,
+}: {
+  item: NavItem;
+  parent?: NavItem;
+  children: (href: string) => React.ReactNode;
+}) {
+  const searchParams = useSearchParams();
+  const carry = parent?.carryParams ?? item.carryParams;
+  return children(hrefWithParams(item.href, carry, searchParams));
+}
 
 const mobileTabClass =
   "relative flex flex-col items-center gap-1 py-1.5 text-[10px] font-semibold transition";
@@ -46,6 +85,18 @@ export function AppShell({
         (item) => !mobileItems.includes(item) && isNavActive(item, pathname),
       ),
     );
+  // Sheet "Menu" menampilkan sub-menu sebagai grup tersendiri di bawah grup induknya.
+  const sheetGroups = groups.flatMap((group) => [
+    { id: group.id, label: group.label, items: group.items, parent: undefined as NavItem | undefined },
+    ...group.items
+      .filter((item) => item.children?.length)
+      .map((item) => ({
+        id: `${group.id}:${item.href}`,
+        label: item.label,
+        items: item.children!,
+        parent: item as NavItem | undefined,
+      })),
+  ]);
   const focusedFlow =
     pathname === "/shift" || pathname.startsWith("/shift/");
 
@@ -70,11 +121,14 @@ export function AppShell({
               <div className="space-y-1.5">
                 {group.items.map((item) => {
                   const active = isNavActive(item, pathname);
+                  const childActive = item.children?.some((child) =>
+                    isNavActive(child, pathname),
+                  );
                   return (
+                    <div key={item.href}>
                     <Link
-                      key={item.href}
                       href={item.href}
-                      aria-current={active ? "page" : undefined}
+                      aria-current={active && !childActive ? "page" : undefined}
                       className={cn(
                         "group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition",
                         active
@@ -96,6 +150,42 @@ export function AppShell({
                         <span className="ml-auto size-1.5 rounded-full bg-espresso/70" />
                       ) : null}
                     </Link>
+                    {item.children && active ? (
+                      <div className="mt-1.5 ml-[21px] space-y-0.5 border-l border-white/10 pl-3">
+                        {item.children.map((child) => {
+                          const current = isNavActive(child, pathname);
+                          return (
+                            <NavHref key={child.href} item={child} parent={item}>
+                              {(href) => (
+                                <Link
+                                  href={href}
+                                  aria-current={current ? "page" : undefined}
+                                  className={cn(
+                                    "relative flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium transition",
+                                    current
+                                      ? "bg-white/10 text-white"
+                                      : "text-white/50 hover:bg-white/6 hover:text-white/85",
+                                  )}
+                                >
+                                  {current ? (
+                                    <span className="absolute top-1/2 -left-[13.5px] h-4 w-0.5 -translate-y-1/2 rounded-full bg-sun" />
+                                  ) : null}
+                                  <child.icon
+                                    className={cn(
+                                      "size-[15px] shrink-0",
+                                      current ? "text-sun" : "text-white/35",
+                                    )}
+                                    strokeWidth={2}
+                                  />
+                                  <span className="truncate">{child.label}</span>
+                                </Link>
+                              )}
+                            </NavHref>
+                          );
+                        })}
+                      </div>
+                    ) : null}
+                    </div>
                   );
                 })}
               </div>
@@ -229,30 +319,38 @@ export function AppShell({
           size="sm"
         >
           <div className="space-y-5">
-            {groups.map((group) => (
+            {sheetGroups.map((group) => (
               <div key={group.id}>
                 <p className="mb-2 text-[10px] font-bold tracking-[0.16em] text-muted-foreground uppercase">
                   {group.label}
                 </p>
                 <div className="grid grid-cols-3 gap-2">
                   {group.items.map((item) => {
-                    const active = isNavActive(item, pathname);
+                    const active =
+                      isNavActive(item, pathname) &&
+                      (group.parent !== undefined ||
+                        !item.children?.some((child) =>
+                          isNavActive(child, pathname),
+                        ));
                     return (
-                      <Link
-                        key={item.href}
-                        href={item.href}
-                        onClick={() => setMenuOpen(false)}
-                        aria-current={active ? "page" : undefined}
-                        className={cn(
-                          "flex flex-col items-center gap-1.5 rounded-2xl border px-2 py-3 text-center text-[11px] font-semibold transition",
-                          active
-                            ? "border-brand/30 bg-brand-soft text-brand"
-                            : "border-line text-ink hover:bg-[#f3e9de]",
+                      <NavHref key={item.href} item={item} parent={group.parent}>
+                        {(href) => (
+                          <Link
+                            href={href}
+                            onClick={() => setMenuOpen(false)}
+                            aria-current={active ? "page" : undefined}
+                            className={cn(
+                              "flex flex-col items-center gap-1.5 rounded-2xl border px-2 py-3 text-center text-[11px] font-semibold transition",
+                              active
+                                ? "border-brand/30 bg-brand-soft text-brand"
+                                : "border-line text-ink hover:bg-[#f3e9de]",
+                            )}
+                          >
+                            <item.icon className="size-5" strokeWidth={2} />
+                            {item.label}
+                          </Link>
                         )}
-                      >
-                        <item.icon className="size-5" strokeWidth={2} />
-                        {item.label}
-                      </Link>
+                      </NavHref>
                     );
                   })}
                 </div>
