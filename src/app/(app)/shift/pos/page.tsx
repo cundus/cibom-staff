@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { requireStaff } from "@/lib/auth";
-import { getActiveShift } from "@/queries";
+import { getActiveExpenseCategoryOptions, getActiveShift } from "@/queries";
 import { PosScreen } from "./pos-screen";
 
 export const metadata: Metadata = {
@@ -10,13 +10,17 @@ export const metadata: Metadata = {
 
 export default async function PosPage() {
   const user = await requireStaff();
-  const activeShift = await getActiveShift(user.id);
+  const [activeShift, expenseCategories] = await Promise.all([
+    getActiveShift(user.id),
+    getActiveExpenseCategoryOptions(),
+  ]);
   if (!activeShift) redirect("/shift/open");
 
   return (
     <PosScreen
       initialShift={activeShift}
       staffName={user.name}
+      expenseCategories={expenseCategories}
     />
   );
 }

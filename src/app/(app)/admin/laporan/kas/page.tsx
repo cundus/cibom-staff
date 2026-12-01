@@ -42,6 +42,36 @@ function Difference({ value }: { value: number | null }) {
   );
 }
 
+function FinalCell({
+  closed,
+  pendingExpenses,
+  finalObligation,
+  finalDifference,
+}: {
+  closed: boolean;
+  pendingExpenses: number;
+  finalObligation: number;
+  finalDifference: number | null;
+}) {
+  if (!closed) return <span className="text-muted-foreground">—</span>;
+  if (pendingExpenses > 0) {
+    return (
+      <span className="text-[10px] text-[#8a6107]">
+        {formatRupiah(pendingExpenses)}
+        <span className="block text-[9px]">menunggu persetujuan</span>
+      </span>
+    );
+  }
+  return (
+    <>
+      <Difference value={finalDifference} />
+      <span className="block text-[9px] text-muted-foreground">
+        wajib {formatRupiah(finalObligation)}
+      </span>
+    </>
+  );
+}
+
 const shiftColumns: DataTableColumn<ShiftRow>[] = [
   {
     id: "openedAt",
@@ -104,7 +134,7 @@ const shiftColumns: DataTableColumn<ShiftRow>[] = [
         {shift.expectedMismatch ? (
           <span
             className="mt-0.5 flex items-center justify-end gap-0.5 text-[9px] text-berry"
-            title="Kas seharusnya saat tutup shift berbeda dengan hitungan dari transaksi dan pengeluaran saat ini."
+            title="Kas seharusnya saat tutup shift berbeda dengan hitungan saat ini, mis. karena ada pengeluaran yang ditolak setelah shift ditutup."
           >
             <TriangleAlert className="size-3" />
             tersimpan {formatRupiah(shift.storedExpectedCash ?? 0)}
@@ -136,6 +166,20 @@ const shiftColumns: DataTableColumn<ShiftRow>[] = [
     align: "right",
     cell: (shift) => (
       <Difference value={shift.status === "OPEN" ? null : (shift.cashDifference ?? 0)} />
+    ),
+  },
+  {
+    id: "finalDifference",
+    header: "Selisih final",
+    align: "right",
+    hideBelow: "md",
+    cell: (shift) => (
+      <FinalCell
+        closed={shift.status === "CLOSED"}
+        pendingExpenses={shift.pendingExpenses}
+        finalObligation={shift.finalObligation}
+        finalDifference={shift.finalDifference}
+      />
     ),
   },
 ];
@@ -231,6 +275,20 @@ function summaryColumns(view: "hari" | "cabang"): DataTableColumn<SummaryRow>[] 
       sortKey: "cashDifference",
       align: "right",
       cell: (row) => <Difference value={row.closedCount > 0 ? row.cashDifference : null} />,
+    },
+    {
+      id: "finalDifference",
+      header: "Selisih final",
+      align: "right",
+      hideBelow: "md",
+      cell: (row) => (
+        <FinalCell
+          closed={row.closedCount > 0}
+          pendingExpenses={row.pendingExpenses}
+          finalObligation={row.finalObligation}
+          finalDifference={row.finalDifference}
+        />
+      ),
     },
   ];
 }
@@ -372,7 +430,7 @@ export default async function ReportCashPage({
     <ReportDetailPage
       pathname={PATHNAME}
       title="Kas & setoran"
-      description="Rekonsiliasi kas per shift berdasarkan tanggal buka shift. Kas seharusnya dihitung dengan rumus yang sama seperti saat tutup shift."
+      description="Rekonsiliasi kas per shift berdasarkan tanggal buka shift. Kas seharusnya memakai rumus yang sama seperti saat tutup shift (pengeluaran yang tidak ditolak). Selisih final dihitung terhadap kewajiban setor: modal + tunai − pengeluaran yang disetujui."
       context={context}
       exportType="kas"
       extraParams={{ lihat: view === "shift" ? undefined : view }}

@@ -28,7 +28,7 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
-import { ShiftExpenses } from "@/components/shift-expenses";
+import { countedExpenseTotal, ShiftExpenses } from "@/components/shift-expenses";
 import { calculateExpectedCash } from "@/lib/shift-cash";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -37,7 +37,7 @@ import { Input } from "@/components/ui/field";
 import { MoneyInput } from "@/components/ui/money-input";
 import { Modal } from "@/components/ui/modal";
 import { apiRequest } from "@/lib/client-api";
-import type { OpenShiftData } from "@/queries";
+import type { ExpenseCategoryOption, OpenShiftData } from "@/queries";
 import {
   categoryMeta,
   cn,
@@ -78,9 +78,11 @@ type SaleResponse = {
 export function PosScreen({
   initialShift,
   staffName,
+  expenseCategories,
 }: {
   initialShift: OpenShiftData;
   staffName: string;
+  expenseCategories: ExpenseCategoryOption[];
 }) {
   const router = useRouter();
   const searchRef = useRef<HTMLInputElement>(null);
@@ -135,7 +137,7 @@ export function PosScreen({
     (sum, item) => sum + item.quantity * item.unitPrice,
     0,
   );
-  const totalExpenses = expenses.reduce((sum, expense) => sum + expense.amount, 0);
+  const totalExpenses = countedExpenseTotal(expenses);
   const expectedCash = calculateExpectedCash(initialShift.openingCash, totals.totalCashSales, totalExpenses);
 
   function addToCart(item: StockItem) {
@@ -297,6 +299,7 @@ export function PosScreen({
     <div className="min-h-dvh bg-canvas">
       <Modal open={expensesOpen} onClose={() => setExpensesOpen(false)} title="Catat pengeluaran">
         <ShiftExpenses expenses={expenses} shiftId={initialShift.id}
+          categories={expenseCategories}
           onAdded={(expense) => setExpenses((previous) => [expense, ...previous])} />
       </Modal>
       <header className="sticky top-0 z-30 border-b border-line/80 bg-canvas/95 backdrop-blur-xl">

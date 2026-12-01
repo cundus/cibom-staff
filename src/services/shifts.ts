@@ -3,6 +3,7 @@ import type { z } from "zod";
 import { db } from "@/db";
 import {
   branches,
+  expenseCategories,
   products,
   shiftExpenses,
   shiftStock,
@@ -14,6 +15,7 @@ import type {
   openShiftSchema,
   shiftExpenseSchema,
 } from "@/lib/validation";
+import { isActiveExpenseCategory } from "@/queries/expenses";
 import { getShiftTotals, lockOpenShift } from "@/queries/shifts";
 import { isUniqueViolation, ServiceError } from "./errors";
 
@@ -166,7 +168,11 @@ export async function closeShift(
   });
 }
 
-/** Catat pengeluaran kas pada shift yang masih OPEN milik staff. */
+/**
+ * Catat pengeluaran kas pada shift yang masih OPEN milik staff. Pengeluaran
+ * baru berstatus PENDING sampai disetujui admin (AUDIT F01): tetap mengurangi
+ * kas di laci, tapi belum mengurangi kewajiban setor final.
+ */
 export async function addShiftExpense(
   shiftId: string,
   staffId: string,
@@ -178,10 +184,36 @@ export async function addShiftExpense(
     if (!shift) {
       throw new ServiceError("Shift tidak ditemukan atau sudah ditutup.", 409);
     }
+    if (!(await isActiveExpenseCategory(input.categoryId))) {
+      throw new ServiceError("Kategori tidak tersedia. Muat ulang halaman.", 400, {
+        categoryId: "Pilih kategori lain",
+      });
+    }
     const [created] = await tx
       .insert(shiftExpenses)
-      .values({ shiftId, ...input })
+      .values({
+        shiftId,
+        categoryId: input.categoryId,
+        description: input.description,
+        amount: input.amount,
+      })
       .returning();
-    return { ...created, createdAt: created.createdAt.toISOString() };
+    const [category] = await tx
+      .select({ name: expenseCategories.name })
+      .from(expenseCategories)
+      .where(eq(expenseCategories.id, input.categoryId))
+      .limit(1);
+    return {
+      id: created.id,
+      shiftId: created.shiftId,
+      categoryId: created.categoryId,
+      categoryName: category?.name ?? null,
+      description: created.description,
+      amount: created.amount,
+      status: created.status,
+      reviewNote: created.reviewNote,
+      reviewedAt: null,
+      createdAt: created.createdAt.toISOString(),
+    };
   });
 }

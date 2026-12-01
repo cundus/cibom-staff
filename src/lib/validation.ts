@@ -105,6 +105,7 @@ export const openShiftSchema = z.object({
 });
 
 export const shiftExpenseSchema = z.object({
+  categoryId: z.uuid("Pilih kategori pengeluaran"),
   description: z.string().trim().min(1, "Keterangan wajib diisi").max(200),
   amount: z
     .number()
@@ -112,6 +113,26 @@ export const shiftExpenseSchema = z.object({
     .min(1, "Pengeluaran harus lebih dari Rp 0")
     .max(500_000_000),
 });
+
+export const expenseCategorySchema = z.object({
+  name: z.string().trim().min(2, "Nama kategori minimal 2 karakter").max(40),
+  sortOrder: z.number().int().min(0).max(999).optional(),
+});
+
+export const expenseCategoryUpdateSchema = expenseCategorySchema.extend({
+  isActive: z.boolean(),
+});
+
+/** Keputusan admin atas pengeluaran PENDING. Alasan wajib saat menolak. */
+export const expenseReviewSchema = z
+  .object({
+    decision: z.enum(["APPROVED", "REJECTED"]),
+    note: z.string().trim().max(200, "Catatan maksimal 200 karakter").optional(),
+  })
+  .refine((value) => value.decision === "APPROVED" || Boolean(value.note), {
+    message: "Tulis alasan penolakan",
+    path: ["note"],
+  });
 
 export const closeShiftSchema = z.object({
   closingCash: z

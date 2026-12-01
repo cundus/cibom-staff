@@ -1,0 +1,166 @@
+import { and, asc, desc, eq, ilike, ne, or, sql, type SQL } from "drizzle-orm";
+import { db } from "@/db";
+import {
+  branches,
+  expenseCategories,
+  shiftExpenses,
+  shifts,
+  users,
+} from "@/db/schema";
+import { likePattern, type TableQuery } from "./shared";
+
+/** Kategori aktif untuk pilihan staff saat mencatat pengeluaran. */
+export async function getActiveExpenseCategoryOptions() {
+  return db
+    .select({ id: expenseCategories.id, name: expenseCategories.name })
+    .from(expenseCategories)
+    .where(eq(expenseCategories.isActive, true))
+    .orderBy(asc(expenseCategories.sortOrder), asc(expenseCategories.name));
+}
+
+export type ExpenseCategoryOption = Awaited<
+  ReturnType<typeof getActiveExpenseCategoryOptions>
+>[number];
+
+/** Semua kategori untuk halaman master, dengan jumlah & total pemakaian. */
+export async function getExpenseCategoryList() {
+  const rows = await db
+    .select({
+      id: expenseCategories.id,
+      name: expenseCategories.name,
+      isActive: expenseCategories.isActive,
+      sortOrder: expenseCategories.sortOrder,
+      createdAt: expenseCategories.createdAt,
+      expenseCount: sql<number>`(select count(*) from ${shiftExpenses} where ${shiftExpenses.categoryId} = ${expenseCategories.id})`.mapWith(Number),
+    })
+    .from(expenseCategories)
+    .orderBy(asc(expenseCategories.sortOrder), asc(expenseCategories.name));
+  return rows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString() }));
+}
+
+export type ExpenseCategoryRow = Awaited<
+  ReturnType<typeof getExpenseCategoryList>
+>[number];
+
+/** Kategori aktif dengan id ini ada? */
+export async function isActiveExpenseCategory(id: string) {
+  const [row] = await db
+    .select({ id: expenseCategories.id })
+    .from(expenseCategories)
+    .where(and(eq(expenseCategories.id, id), eq(expenseCategories.isActive, true)))
+    .limit(1);
+  return Boolean(row);
+}
+
+export async function expenseCategoryExists(id: string) {
+  const [row] = await db
+    .select({ id: expenseCategories.id })
+    .from(expenseCategories)
+    .where(eq(expenseCategories.id, id))
+    .limit(1);
+  return Boolean(row);
+}
+
+/** Nama kategori (case-insensitive) sudah dipakai kategori lain? */
+export async function isExpenseCategoryNameTaken(name: string, excludeId?: string) {
+  const sameName = eq(sql`lower(${expenseCategories.name})`, name.toLowerCase());
+  const [row] = await db
+    .select({ id: expenseCategories.id })
+    .from(expenseCategories)
+    .where(excludeId ? and(sameName, ne(expenseCategories.id, excludeId)) : sameName)
+    .limit(1);
+  return Boolean(row);
+}
+
+/** Jumlah pengeluaran yang menunggu persetujuan. */
+export async function countPendingExpenses() {
+  const [row] = await db
+    .select({
+      count: sql<number>`count(*)`.mapWith(Number),
+      amount: sql<number>`coalesce(sum(${shiftExpenses.amount}), 0)`.mapWith(Number),
+    })
+    .from(shiftExpenses)
+    .where(eq(shiftExpenses.status, "PENDING"));
+  return { count: row?.count ?? 0, amount: row?.amount ?? 0 };
+}
+
+export const EXPENSE_APPROVAL_SORT_KEYS = ["createdAt", "amount"] as const;
+export type ExpenseApprovalSortKey = (typeof EXPENSE_APPROVAL_SORT_KEYS)[number];
+
+/**
+ * Antrian persetujuan pengeluaran (semua periode). Default urut terlama dulu
+ * agar yang paling lama menunggu diproses lebih dulu.
+ */
+export async function listExpenseApprovals(
+  status: "PENDING" | "APPROVED" | "REJECTED",
+  table: TableQuery<ExpenseApprovalSortKey>,
+) {
+  const reviewer = sql<string | null>`(select ${users.name} from ${users} where ${users.id} = ${shiftExpenses.reviewedById})`;
+  const clauses: SQL[] = [eq(shiftExpenses.status, status)];
+  if (table.q) {
+    const pattern = likePattern(table.q);
+    clauses.push(
+      or(
+        ilike(shiftExpenses.description, pattern),
+        ilike(expenseCategories.name, pattern),
+        ilike(users.name, pattern),
+        ilike(branches.name, pattern),
+      ) as SQL,
+    );
+  }
+  const where = and(...clauses);
+  const sortColumn =
+    table.sort === "amount" ? shiftExpenses.amount : shiftExpenses.createdAt;
+
+  const [rows, [summary]] = await Promise.all([
+    db
+      .select({
+        id: shiftExpenses.id,
+        shiftId: shiftExpenses.shiftId,
+        description: shiftExpenses.description,
+        amount: shiftExpenses.amount,
+        status: shiftExpenses.status,
+        categoryName: expenseCategories.name,
+        reviewNote: shiftExpenses.reviewNote,
+        reviewedAt: shiftExpenses.reviewedAt,
+        reviewerName: reviewer,
+        createdAt: shiftExpenses.createdAt,
+        shiftStatus: shifts.status,
+        staffName: users.name,
+        branchName: branches.name,
+      })
+      .from(shiftExpenses)
+      .innerJoin(shifts, eq(shifts.id, shiftExpenses.shiftId))
+      .innerJoin(users, eq(users.id, shifts.staffId))
+      .innerJoin(branches, eq(branches.id, shifts.branchId))
+      .leftJoin(expenseCategories, eq(expenseCategories.id, shiftExpenses.categoryId))
+      .where(where)
+      .orderBy(
+        table.dir === "asc" ? asc(sortColumn) : desc(sortColumn),
+        desc(shiftExpenses.id),
+      )
+      .limit(table.pageSize)
+      .offset(table.offset),
+    db
+      .select({
+        count: sql<number>`count(*)`.mapWith(Number),
+        amount: sql<number>`coalesce(sum(${shiftExpenses.amount}), 0)`.mapWith(Number),
+      })
+      .from(shiftExpenses)
+      .innerJoin(shifts, eq(shifts.id, shiftExpenses.shiftId))
+      .innerJoin(users, eq(users.id, shifts.staffId))
+      .innerJoin(branches, eq(branches.id, shifts.branchId))
+      .leftJoin(expenseCategories, eq(expenseCategories.id, shiftExpenses.categoryId))
+      .where(where),
+  ]);
+
+  return {
+    rows: rows.map((row) => ({
+      ...row,
+      createdAt: row.createdAt.toISOString(),
+      reviewedAt: row.reviewedAt?.toISOString() ?? null,
+    })),
+    total: summary?.count ?? 0,
+    totalAmount: summary?.amount ?? 0,
+  };
+}

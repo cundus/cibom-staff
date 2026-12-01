@@ -15,6 +15,15 @@ import {
 export const userRoleEnum = pgEnum("user_role", ["ADMIN", "STAFF"]);
 export const shiftStatusEnum = pgEnum("shift_status", ["OPEN", "CLOSED"]);
 export const paymentMethodEnum = pgEnum("payment_method", ["CASH", "QRIS"]);
+/**
+ * Status pengeluaran shift (AUDIT F01). PENDING dan APPROVED mengurangi kas
+ * di laci; hanya APPROVED yang mengurangi kewajiban setor final.
+ */
+export const expenseStatusEnum = pgEnum("expense_status", [
+  "PENDING",
+  "APPROVED",
+  "REJECTED",
+]);
 
 export const users = pgTable(
   "users",
@@ -135,6 +144,29 @@ export const shifts = pgTable(
   ],
 );
 
+/** Kategori pengeluaran yang dikelola admin (L11). */
+export const expenseCategories = pgTable(
+  "expense_categories",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    isActive: boolean("is_active").notNull().default(true),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdById: uuid("created_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("expense_categories_name_unique").on(sql`lower(${table.name})`),
+  ],
+);
+
 export const shiftExpenses = pgTable(
   "shift_expenses",
   {
@@ -142,8 +174,18 @@ export const shiftExpenses = pgTable(
     shiftId: uuid("shift_id")
       .notNull()
       .references(() => shifts.id, { onDelete: "restrict" }),
+    /** Kosong hanya untuk pengeluaran lama sebelum kategori ada. */
+    categoryId: uuid("category_id").references(() => expenseCategories.id, {
+      onDelete: "restrict",
+    }),
     description: text("description").notNull(),
     amount: integer("amount").notNull(),
+    status: expenseStatusEnum("status").notNull().default("PENDING"),
+    reviewedById: uuid("reviewed_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+    reviewNote: text("review_note"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -151,7 +193,15 @@ export const shiftExpenses = pgTable(
   (table) => [
     index("shift_expenses_shift_idx").on(table.shiftId),
     index("shift_expenses_created_at_idx").on(table.createdAt),
+    index("shift_expenses_category_idx").on(table.categoryId),
+    index("shift_expenses_pending_idx")
+      .on(table.createdAt)
+      .where(sql`${table.status} = 'PENDING'`),
     check("shift_expenses_positive_amount", sql`${table.amount} > 0`),
+    check(
+      "shift_expenses_review_consistent",
+      sql`(${table.status} = 'PENDING') = (${table.reviewedAt} is null)`,
+    ),
   ],
 );
 

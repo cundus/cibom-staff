@@ -3,6 +3,7 @@ import {
   CalendarDays,
   CalendarRange,
   ChartNoAxesColumnIncreasing,
+  ClipboardCheck,
   Boxes,
   Coins,
   Cookie,
@@ -12,6 +13,7 @@ import {
   ReceiptText,
   ShoppingBasket,
   Store,
+  Tags,
   TrendingUp,
   UserRound,
   UsersRound,
@@ -193,6 +195,18 @@ export const navGroups: NavGroup[] = [
     ],
   },
   {
+    id: "persetujuan",
+    label: "Persetujuan",
+    items: [
+      {
+        href: "/admin/persetujuan/pengeluaran",
+        label: "Pengeluaran",
+        icon: ClipboardCheck,
+        roles: ["ADMIN"],
+      },
+    ],
+  },
+  {
     id: "master",
     label: "Data master",
     items: [
@@ -213,6 +227,12 @@ export const navGroups: NavGroup[] = [
         href: "/admin/staff",
         label: "Staff",
         icon: UsersRound,
+        roles: ["ADMIN"],
+      },
+      {
+        href: "/admin/kategori-pengeluaran",
+        label: "Kategori pengeluaran",
+        icon: Tags,
         roles: ["ADMIN"],
       },
     ],

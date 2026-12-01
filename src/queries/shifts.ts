@@ -2,6 +2,7 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db, type DbExecutor } from "@/db";
 import {
   branches,
+  expenseCategories,
   shiftExpenses,
   shiftStock,
   shifts,
@@ -10,10 +11,20 @@ import {
   users,
 } from "@/db/schema";
 import { calculateExpectedCash } from "@/lib/shift-cash";
-import { salesSumColumns, type SalesMetrics } from "./shared";
+import {
+  approvedExpense,
+  countedExpense,
+  salesSumColumns,
+  type SalesMetrics,
+} from "./shared";
 
 export type ShiftTotals = SalesMetrics & {
+  /** Pengeluaran yang tidak ditolak (PENDING + APPROVED). */
   totalExpenses: number;
+  /** Bagian `totalExpenses` yang masih menunggu persetujuan admin. */
+  pendingExpenses: number;
+  /** Pengeluaran yang disetujui; dasar kewajiban setor final. */
+  approvedExpenses: number;
   expectedCash: number;
 };
 
@@ -64,7 +75,9 @@ export async function getShiftTotals(
     executor
       .select({
         totalExpenses:
-          sql<number>`coalesce(sum(${shiftExpenses.amount}), 0)`.mapWith(Number),
+          sql<number>`coalesce(sum(${shiftExpenses.amount}) filter (where ${countedExpense}), 0)`.mapWith(Number),
+        approvedExpenses:
+          sql<number>`coalesce(sum(${shiftExpenses.amount}) filter (where ${approvedExpense}), 0)`.mapWith(Number),
       })
       .from(shiftExpenses)
       .where(eq(shiftExpenses.shiftId, shiftId)),
@@ -77,6 +90,9 @@ export async function getShiftTotals(
     totalTransactions: sales?.totalTransactions ?? 0,
     totalItemsSold: items?.totalItemsSold ?? 0,
     totalExpenses: expenses?.totalExpenses ?? 0,
+    pendingExpenses:
+      (expenses?.totalExpenses ?? 0) - (expenses?.approvedExpenses ?? 0),
+    approvedExpenses: expenses?.approvedExpenses ?? 0,
     expectedCash: 0,
   };
 }
@@ -140,11 +156,27 @@ async function getTransactionSummaries(
 
 async function getShiftExpenses(shiftId: string) {
   const rows = await db
-    .select()
+    .select({
+      id: shiftExpenses.id,
+      shiftId: shiftExpenses.shiftId,
+      categoryId: shiftExpenses.categoryId,
+      categoryName: expenseCategories.name,
+      description: shiftExpenses.description,
+      amount: shiftExpenses.amount,
+      status: shiftExpenses.status,
+      reviewNote: shiftExpenses.reviewNote,
+      reviewedAt: shiftExpenses.reviewedAt,
+      createdAt: shiftExpenses.createdAt,
+    })
     .from(shiftExpenses)
+    .leftJoin(expenseCategories, eq(expenseCategories.id, shiftExpenses.categoryId))
     .where(eq(shiftExpenses.shiftId, shiftId))
     .orderBy(desc(shiftExpenses.createdAt));
-  return rows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString() }));
+  return rows.map((row) => ({
+    ...row,
+    createdAt: row.createdAt.toISOString(),
+    reviewedAt: row.reviewedAt?.toISOString() ?? null,
+  }));
 }
 
 export type ShiftExpense = Awaited<ReturnType<typeof getShiftExpenses>>[number];

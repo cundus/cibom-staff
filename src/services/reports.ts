@@ -1,6 +1,7 @@
 import { fillDailySeries } from "@/lib/daily-series";
 import { calculateExpectedCash } from "@/lib/shift-cash";
 import { formatDateTime, jakartaRange } from "@/lib/format";
+import { isUuid } from "@/lib/validation";
 import {
   addDays,
   parseReportFilters,
@@ -13,6 +14,7 @@ import {
   getActiveReportBranches,
   getActiveReportStaff,
   getExpenseTotalsByBranch,
+  getExpenseTotalsByCategory,
   getExpenseTotalsByStaff,
   getSalesByStaff,
   getShiftTotalsByStaff,
@@ -26,10 +28,12 @@ import {
   getShiftSalesAggregates,
   getShiftTotalsByBranch,
   listReportCash,
+  listReportExpenses,
   listReportShifts,
   listReportTransactions,
   type PaymentMethod,
   type ReportCashSortKey,
+  type ReportExpenseListFilter,
   type ReportShiftListFilter,
 } from "@/queries/reports";
 import {
@@ -60,6 +64,59 @@ export async function getReportContext(query: ReportSearchParams) {
 }
 
 export type ReportContext = Awaited<ReturnType<typeof getReportContext>>;
+
+/** Nilai `status` di query string laporan pengeluaran. */
+export const EXPENSE_STATUS_PARAMS = {
+  menunggu: "PENDING",
+  disetujui: "APPROVED",
+  ditolak: "REJECTED",
+} as const;
+export type ExpenseStatusParam = keyof typeof EXPENSE_STATUS_PARAMS;
+
+/**
+ * Baca filter laporan pengeluaran dari query string: `status` (lihat
+ * {@link EXPENSE_STATUS_PARAMS}) dan `kategori` (id kategori, atau `tanpa`).
+ */
+export function parseExpenseListFilter(raw: {
+  status?: string | null;
+  kategori?: string | null;
+}): ReportExpenseListFilter & {
+  statusParam?: ExpenseStatusParam;
+  categoryParam?: string;
+} {
+  const statusParam =
+    raw.status && raw.status in EXPENSE_STATUS_PARAMS
+      ? (raw.status as ExpenseStatusParam)
+      : undefined;
+  const categoryParam =
+    raw.kategori === "tanpa" || isUuid(raw.kategori) ? raw.kategori : undefined;
+  return {
+    statusParam,
+    status: statusParam ? EXPENSE_STATUS_PARAMS[statusParam] : undefined,
+    categoryParam: categoryParam ?? undefined,
+    categoryId:
+      categoryParam === undefined || categoryParam === null
+        ? undefined
+        : categoryParam === "tanpa"
+          ? null
+          : categoryParam,
+  };
+}
+
+/**
+ * Rekap pengeluaran per kategori untuk laporan *Pengeluaran* (L11), urut
+ * total terbesar. Pengeluaran lama tanpa kategori dikelompokkan sendiri.
+ */
+export async function getExpenseCategoryReport(filters: ReportFilters) {
+  const rows = await getExpenseTotalsByCategory(filters);
+  return rows
+    .map((row) => ({
+      ...row,
+      categoryName: row.categoryName ?? "Tanpa kategori",
+      key: row.categoryId ?? "tanpa",
+    }))
+    .sort((a, b) => b.totalExpenses - a.totalExpenses || b.rejectedExpenses - a.rejectedExpenses);
+}
 
 /** Nilai `status` di query string riwayat shift. */
 export const SHIFT_STATUS_PARAMS = { aktif: "OPEN", selesai: "CLOSED" } as const;
@@ -417,6 +474,10 @@ export type CashView = (typeof CASH_VIEWS)[number];
  * Kas per shift untuk laporan *Kas & setoran*. Kas seharusnya dihitung dengan
  * `calculateExpectedCash` (sama dengan halaman tutup shift); untuk shift yang
  * sudah ditutup dibandingkan dengan `shifts.expected_cash`.
+ *
+ * Kewajiban setor final (AUDIT F01) hanya dikurangi pengeluaran yang
+ * disetujui. Selisih final baru ada bila shift sudah ditutup dan tidak ada
+ * pengeluaran yang masih menunggu persetujuan.
  */
 export async function getCashReport(
   filters: ReportFilters,
@@ -438,8 +499,45 @@ export async function getCashReport(
           row.status === "CLOSED" &&
           row.storedExpectedCash !== null &&
           row.storedExpectedCash !== expectedCash,
+        ...finalSettlement({
+          closed: row.status === "CLOSED",
+          openingCash: row.openingCash,
+          cashSales: row.cashSales,
+          totalExpenses: row.totalExpenses,
+          approvedExpenses: row.approvedExpenses,
+          closingCash: row.closingCash,
+        }),
       };
     }),
+  };
+}
+
+/**
+ * Kewajiban setor final = modal + tunai − pengeluaran disetujui, dan selisih
+ * kas dihitung terhadapnya. `finalDifference` null selama shift belum ditutup
+ * atau masih ada pengeluaran pending.
+ */
+function finalSettlement(input: {
+  closed: boolean;
+  openingCash: number;
+  cashSales: number;
+  totalExpenses: number;
+  approvedExpenses: number;
+  closingCash: number | null;
+}) {
+  const pendingExpenses = input.totalExpenses - input.approvedExpenses;
+  const finalObligation = calculateExpectedCash(
+    input.openingCash,
+    input.cashSales,
+    input.approvedExpenses,
+  );
+  return {
+    pendingExpenses,
+    finalObligation,
+    finalDifference:
+      input.closed && pendingExpenses === 0 && input.closingCash !== null
+        ? input.closingCash - finalObligation
+        : null,
   };
 }
 
@@ -456,6 +554,14 @@ export async function getCashSummaryReport(
       row.cashSales,
       row.totalExpenses,
     ),
+    ...finalSettlement({
+      closed: row.closedCount > 0,
+      openingCash: row.openingCash,
+      cashSales: row.cashSales,
+      totalExpenses: row.totalExpenses,
+      approvedExpenses: row.approvedExpenses,
+      closingCash: row.closingCash,
+    }),
   }));
 }
 
@@ -594,6 +700,12 @@ export function sellThroughPercent(sold: number, opening: number) {
   return opening > 0 ? (sold / opening) * 100 : 0;
 }
 
+export const EXPENSE_STATUS_LABELS = {
+  PENDING: "Menunggu",
+  APPROVED: "Disetujui",
+  REJECTED: "Ditolak",
+} as const;
+
 export const MAX_EXPORT_ROWS = 10_000;
 
 const CSV_HEADER = [
@@ -684,6 +796,7 @@ export async function buildReportCsv(
     stockPerBranch?: boolean;
     cashView?: CashView;
     year?: number;
+    expense?: ReportExpenseListFilter;
   } = {},
 ) {
   switch (type) {
@@ -727,11 +840,14 @@ export async function buildReportCsv(
     }
 
     case "pengeluaran": {
-      const rows = await getReportExpenses(filters, MAX_EXPORT_ROWS + 1);
+      const { rows } = await listReportExpenses(
+        { ...filters, ...options.expense },
+        allRows("createdAt"),
+      );
       if (rows.length > MAX_EXPORT_ROWS) tooManyRows();
       return csvFile(type, filters,
-        ["Waktu", "Cabang", "Staff", "Keterangan", "Jumlah", "Shift"],
-        rows.map((r) => [formatDateTime(r.createdAt), r.branchName, r.staffName, r.description, r.amount, r.shiftId]));
+        ["Waktu", "Cabang", "Staff", "Kategori", "Keterangan", "Jumlah", "Status", "Catatan admin", "Shift"],
+        rows.map((r) => [formatDateTime(r.createdAt), r.branchName, r.staffName, r.categoryName ?? "", r.description, r.amount, EXPENSE_STATUS_LABELS[r.status], r.reviewNote ?? "", r.shiftId]));
     }
 
     case "produk": {
@@ -770,21 +886,23 @@ export async function buildReportCsv(
         const { rows } = await getCashReport(filters, allRows("openedAt"));
         if (rows.length > MAX_EXPORT_ROWS) tooManyRows();
         return csvFile(type, filters,
-          ["Dibuka", "Ditutup", "Status", "Staff", "Cabang", "Modal", "Penjualan tunai", "Pengeluaran", "Kas seharusnya", "Kas seharusnya (tersimpan)", "Kas dihitung", "Selisih", "Shift"],
+          ["Dibuka", "Ditutup", "Status", "Staff", "Cabang", "Modal", "Penjualan tunai", "Pengeluaran", "Pengeluaran pending", "Kas seharusnya", "Kas seharusnya (tersimpan)", "Kas dihitung", "Selisih", "Kewajiban setor final", "Selisih final", "Shift"],
           rows.map((r) => [
             formatDateTime(r.openedAt), r.closedAt ? formatDateTime(r.closedAt) : "",
             r.status === "OPEN" ? "AKTIF" : "SELESAI", r.staffName, r.branchName,
-            r.openingCash, r.cashSales, r.totalExpenses, r.expectedCash,
+            r.openingCash, r.cashSales, r.totalExpenses, r.pendingExpenses, r.expectedCash,
             r.storedExpectedCash, r.closingCash,
-            r.status === "OPEN" ? "" : (r.cashDifference ?? 0), r.id,
+            r.status === "OPEN" ? "" : (r.cashDifference ?? 0),
+            r.finalObligation, r.finalDifference, r.id,
           ]));
       }
       const rows = await getCashSummaryReport(filters, view);
       return csvFile(type, filters,
-        [view === "hari" ? "Tanggal buka" : "Cabang", "Shift selesai", "Shift aktif", "Modal", "Penjualan tunai", "Pengeluaran", "Kas seharusnya", "Kas dihitung", "Selisih"],
+        [view === "hari" ? "Tanggal buka" : "Cabang", "Shift selesai", "Shift aktif", "Modal", "Penjualan tunai", "Pengeluaran", "Pengeluaran pending", "Kas seharusnya", "Kas dihitung", "Selisih", "Kewajiban setor final", "Selisih final"],
         rows.map((r) => [
           r.label, r.closedCount, r.shiftCount - r.closedCount, r.openingCash,
-          r.cashSales, r.totalExpenses, r.expectedCash, r.closingCash, r.cashDifference,
+          r.cashSales, r.totalExpenses, r.pendingExpenses, r.expectedCash, r.closingCash,
+          r.cashDifference, r.finalObligation, r.finalDifference,
         ]));
     }
 
@@ -845,6 +963,8 @@ export async function buildFinanceCsv(filters: ReportFilters) {
     );
   }
 
+  // Pengeluaran yang ditolak bukan uang keluar yang sah, jadi tidak masuk buku kas.
+  const countedExpenses = expenses.filter((expense) => expense.status !== "REJECTED");
   const entries = [
     ...rows.map((row) => ({
       createdAt: row.createdAt,
@@ -854,7 +974,7 @@ export async function buildFinanceCsv(filters: ReportFilters) {
         row.changeAmount, row.note ?? "", "PENJUALAN", 0, row.total, row.shiftId,
       ],
     })),
-    ...expenses.map((expense) => ({
+    ...countedExpenses.map((expense) => ({
       createdAt: expense.createdAt,
       cells: [
         "", formatDateTime(expense.createdAt), expense.branchName,
@@ -865,7 +985,7 @@ export async function buildFinanceCsv(filters: ReportFilters) {
   ].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
 
   const totalSales = rows.reduce((sum, row) => sum + row.total, 0);
-  const totalExpenses = expenses.reduce((sum, row) => sum + row.amount, 0);
+  const totalExpenses = countedExpenses.reduce((sum, row) => sum + row.amount, 0);
   const lines = [
     csvLine(CSV_HEADER),
     ...entries.map((entry) => csvLine(entry.cells)),

@@ -18,8 +18,9 @@ Semua menu didefinisikan di `src/lib/navigation.ts` (`navGroups`). Setiap item m
 | Role | Grup | Menu |
 | --- | --- | --- |
 | Staff | Ruang jualan | Beranda, Jualan, Riwayat shift |
-| Admin | Pantau | Ringkasan, Laporan penjualan (sub-menu: Ikhtisar, Tren omzet, Performa cabang, Riwayat shift, Pembayaran, Pengeluaran, Produk terjual, Transaksi) |
-| Admin | Data master | Produk, Cabang, Staff |
+| Admin | Pantau | Ringkasan, Laporan penjualan (sub-menu: Ikhtisar, Tren omzet, Rekap bulanan, Performa cabang, Riwayat shift, Pembayaran, Kas & setoran, Pengeluaran, Produk terjual, Stok & sisa, Kinerja staff, Transaksi) |
+| Admin | Persetujuan | Pengeluaran |
+| Admin | Data master | Produk, Cabang, Staff, Kategori pengeluaran |
 | Semua | Akun | Profil saya |
 
 ### Target (`*` = belum ada)
@@ -43,6 +44,9 @@ Sumber: [`AUDIT-FRAUD.md`](AUDIT-FRAUD.md). Ini prioritas tertinggi karena celah
 
 - [x] **Harga dikunci dari master** (F02). Server mengambil `sellPrice` dari tabel `products` saat buka shift (TECH-FIXES T01). Sisa celah: staff masih bisa membuat produk baru dengan harga bebas; ditutup lewat *Pengajuan master* di Fase 2.
 - [ ] **Persetujuan pengeluaran** (F01). Status `PENDING/APPROVED/REJECTED`, foto bukti, dan batas nominal. Hanya pengeluaran yang disetujui mengurangi kewajiban setor. → menu *Persetujuan › Pengeluaran*.
+  - [x] Status `PENDING/APPROVED/REJECTED`, kategori terkelola, halaman *Persetujuan › Pengeluaran*, dan selisih final terhadap kewajiban setor (LAPORAN-TRACKER L11).
+  - [ ] Foto bukti (L15, ditunda: butuh penyimpanan file).
+  - [ ] Batas nominal dan notifikasi pengeluaran berulang (L16).
 - [ ] **Bukti QRIS** (F03). Wajib nomor referensi atau foto bukti per transaksi QRIS, ditambah rekonsiliasi dengan mutasi rekening.
 - [ ] **Serah-terima stok dan setoran** (F04). Hitung stok fisik saat tutup shift, input setoran, lalu verifikasi oleh admin. → menu *Persetujuan › Setoran*.
 - [ ] **Nonaktif paksa dan cabut sesi** (F05, F06). Kolom `sessionVersion` di `users` yang dicek di setiap request. Admin bisa menutup paksa shift aktif.
@@ -69,10 +73,10 @@ Sumber: [`AUDIT-FRAUD.md`](AUDIT-FRAUD.md). Ini prioritas tertinggi karena celah
 
 Hasil review fitur laporan (1 Desember 2026). Laporan yang ada sudah cukup untuk memantau omzet, tapi data stok, kinerja staff, dan rekonsiliasi kas sudah tersimpan di database tanpa laporan. Rincian, kriteria selesai, dan status per tugas ada di [`LAPORAN-TRACKER.md`](LAPORAN-TRACKER.md).
 
-- [ ] **Tahap 1, perbaikan laporan yang ada** (L01–L05): pengelompokan produk per ID, cabang tanpa penjualan tetap tampil, keterangan dasar tanggal, filter riwayat shift, dan perbandingan dengan periode sebelumnya.
-- [ ] **Tahap 2, laporan baru dari data yang sudah ada** (L06–L10): *Stok & sisa*, *Kinerja staff*, *Kas & setoran*, *Rekap bulanan*, dan pola jam ramai. Tidak perlu perubahan skema.
+- [x] **Tahap 1, perbaikan laporan yang ada** (L01–L05): pengelompokan produk per ID, cabang tanpa penjualan tetap tampil, keterangan dasar tanggal, filter riwayat shift, dan perbandingan dengan periode sebelumnya.
+- [x] **Tahap 2, laporan baru dari data yang sudah ada** (L06–L10): *Stok & sisa*, *Kinerja staff*, *Kas & setoran*, *Rekap bulanan*, dan pola jam ramai. Tidak perlu perubahan skema.
 - [ ] **Tahap 3, butuh perubahan skema** (L11–L13): kategori pengeluaran (bersama F01), referensi QRIS (F03), dan setoran aktual (F04). Dikerjakan bersama Fase 1.
-- [ ] **Optimasi** (L14): index tambahan untuk filter staff dan pengeluaran.
+- [x] **Optimasi** (L14): index tambahan untuk filter staff dan pengeluaran.
 
 ## Fase 3 — Inventori
 

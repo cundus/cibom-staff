@@ -530,11 +530,21 @@ export default async function ReportsPage({
                     <Link key={expense.id} href={`/shifts/${expense.shiftId}`}
                       className="flex items-start justify-between gap-3 px-4 py-3 hover:bg-[#fffaf3] sm:px-5">
                       <div className="min-w-0">
-                        <p className="break-words text-xs font-semibold text-ink">{expense.description}</p>
+                        <p className="break-words text-xs font-semibold text-ink">
+                          {expense.description}
+                          {expense.status !== "APPROVED" ? (
+                            <Badge
+                              tone={expense.status === "PENDING" ? "warning" : "danger"}
+                              className="ml-1.5 px-1.5 py-0.5 align-middle text-[8px]"
+                            >
+                              {expense.status === "PENDING" ? "Menunggu" : "Ditolak"}
+                            </Badge>
+                          ) : null}
+                        </p>
                         <p className="mt-1 break-words text-[10px] text-muted-foreground">{expense.branchName} · {expense.staffName}</p>
                         <p className="mt-0.5 text-[10px] text-muted-foreground">{formatDateTime(expense.createdAt)}</p>
                       </div>
-                      <span className="shrink-0 text-xs font-bold text-berry">{formatRupiah(expense.amount)}</span>
+                      <span className={`shrink-0 text-xs font-bold ${expense.status === "REJECTED" ? "text-muted-foreground line-through" : "text-berry"}`}>{formatRupiah(expense.amount)}</span>
                     </Link>
                   ))}
                 </div>

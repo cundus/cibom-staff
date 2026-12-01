@@ -6,6 +6,7 @@ import { PAYMENT_METHODS, type PaymentMethod } from "@/queries/reports";
 import {
   buildReportCsv,
   CASH_VIEWS,
+  parseExpenseListFilter,
   parseShiftListFilter,
   REPORT_EXPORT_TYPES,
   type ReportExportType,
@@ -59,6 +60,10 @@ export const GET = withRouteErrors(async function GET(request: Request) {
         stockPerBranch: url.searchParams.get("per") === "cabang",
         cashView: CASH_VIEWS.find((v) => v === url.searchParams.get("lihat")),
         year: parseYear(url.searchParams.get("tahun")),
+        expense: parseExpenseListFilter({
+          status: url.searchParams.get("status"),
+          kategori: url.searchParams.get("kategori"),
+        }),
       },
     );
     return new Response(csv.content, {

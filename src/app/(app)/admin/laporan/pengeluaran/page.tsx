@@ -1,12 +1,25 @@
 import type { Metadata } from "next";
-import { Wallet } from "lucide-react";
+import Link from "next/link";
+import { Tags, Wallet } from "lucide-react";
 import { DataTable, type DataTableColumn } from "@/components/data-table";
 import { ReportDetailPage } from "@/components/report-page";
+import { Badge } from "@/components/ui/badge";
 import { requireAdmin } from "@/lib/auth";
-import { parseTableParams, type RawSearchParams } from "@/lib/data-table";
+import {
+  parseTableParams,
+  tableHref,
+  type RawSearchParams,
+} from "@/lib/data-table";
 import { formatDateTime, formatRupiah } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import { listReportExpenses, REPORT_EXPENSE_SORT_KEYS } from "@/queries";
-import { getReportContext } from "@/services/reports";
+import {
+  EXPENSE_STATUS_LABELS,
+  getExpenseCategoryReport,
+  getReportContext,
+  parseExpenseListFilter,
+  type ExpenseStatusParam,
+} from "@/services/reports";
 
 export const metadata: Metadata = {
   title: "Pengeluaran · Laporan",
@@ -16,6 +29,12 @@ const PATHNAME = "/admin/laporan/pengeluaran";
 
 type ExpenseRow = Awaited<ReturnType<typeof listReportExpenses>>["rows"][number];
 
+const STATUS_TONE = {
+  PENDING: "warning",
+  APPROVED: "success",
+  REJECTED: "danger",
+} as const;
+
 const columns: DataTableColumn<ExpenseRow>[] = [
   {
     id: "description",
@@ -23,9 +42,17 @@ const columns: DataTableColumn<ExpenseRow>[] = [
     cell: (expense) => (
       <div className="min-w-0">
         <p className="font-semibold break-words">{expense.description}</p>
-        <p className="mt-0.5 text-[9px] text-muted-foreground md:hidden">
-          {expense.branchName} · {expense.staffName}
+        <p className="mt-0.5 flex flex-wrap items-center gap-1 text-[9px] text-muted-foreground">
+          <Badge tone="neutral" className="px-1.5 py-0.5 text-[8px]">
+            {expense.categoryName ?? "Tanpa kategori"}
+          </Badge>
+          <span className="md:hidden">
+            {expense.branchName} · {expense.staffName}
+          </span>
         </p>
+        {expense.status === "REJECTED" && expense.reviewNote ? (
+          <p className="mt-0.5 text-[9px] text-berry">Ditolak: {expense.reviewNote}</p>
+        ) : null}
       </div>
     ),
   },
@@ -40,7 +67,7 @@ const columns: DataTableColumn<ExpenseRow>[] = [
   {
     id: "branchName",
     header: "Cabang",
-    hideBelow: "md",
+    hideBelow: "lg",
     cell: (expense) => expense.branchName,
   },
   {
@@ -50,16 +77,45 @@ const columns: DataTableColumn<ExpenseRow>[] = [
     cell: (expense) => expense.staffName,
   },
   {
+    id: "status",
+    header: "Status",
+    align: "center",
+    hideBelow: "sm",
+    cell: (expense) => (
+      <Badge tone={STATUS_TONE[expense.status]} className="px-1.5 py-0.5 text-[9px]">
+        {EXPENSE_STATUS_LABELS[expense.status]}
+      </Badge>
+    ),
+  },
+  {
     id: "amount",
     header: "Jumlah",
     sortKey: "amount",
     sortFirst: "desc",
     align: "right",
     cell: (expense) => (
-      <span className="font-bold text-berry">{formatRupiah(expense.amount)}</span>
+      <span
+        className={cn(
+          "font-bold",
+          expense.status === "REJECTED" ? "text-muted-foreground line-through" : "text-berry",
+        )}
+      >
+        {formatRupiah(expense.amount)}
+      </span>
     ),
   },
 ];
+
+const STATUS_TABS: { label: string; value: ExpenseStatusParam | null }[] = [
+  { label: "Semua", value: null },
+  { label: "Menunggu", value: "menunggu" },
+  { label: "Disetujui", value: "disetujui" },
+  { label: "Ditolak", value: "ditolak" },
+];
+
+function firstValue(value: string | string[] | undefined) {
+  return Array.isArray(value) ? value[0] : value;
+}
 
 export default async function ReportExpensesPage({
   searchParams,
@@ -73,22 +129,146 @@ export default async function ReportExpensesPage({
     sortKeys: REPORT_EXPENSE_SORT_KEYS,
     defaultSort: { key: "createdAt", dir: "desc" },
   });
-  const { rows, total, totalAmount } = await listReportExpenses(
-    context.filters,
-    state,
-  );
+  const expenseFilter = parseExpenseListFilter({
+    status: firstValue(params.status),
+    kategori: firstValue(params.kategori),
+  });
+  const [{ rows, total, totalAmount }, categories] = await Promise.all([
+    listReportExpenses({ ...context.filters, ...expenseFilter }, state),
+    getExpenseCategoryReport(context.filters),
+  ]);
+  const categoryTotal = categories.reduce((sum, c) => sum + c.totalExpenses, 0);
+  const maxCategory = Math.max(...categories.map((c) => c.totalExpenses), 1);
+  const pendingTotal = categories.reduce((sum, c) => sum + c.pendingExpenses, 0);
+  const rejectedTotal = categories.reduce((sum, c) => sum + c.rejectedExpenses, 0);
+  const selectedCategory = categories.find((c) => c.key === expenseFilter.categoryParam);
+
+  const filterHref = (patch: Record<string, string | null>) =>
+    tableHref(PATHNAME, params, { ...patch, [state.keys.page]: null });
 
   return (
     <ReportDetailPage
       pathname={PATHNAME}
       title="Pengeluaran"
-      description="Pengeluaran shift berdasarkan waktu pencatatan. Klik baris untuk membuka shift-nya."
+      description="Pengeluaran shift berdasarkan waktu pencatatan. Total tidak menghitung pengeluaran yang ditolak. Klik baris untuk membuka shift-nya."
       context={context}
       exportType="pengeluaran"
+      extraParams={{
+        status: expenseFilter.statusParam,
+        kategori: expenseFilter.categoryParam,
+      }}
     >
+      <section className="card p-4 sm:p-5">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h2 className="font-display text-base font-bold text-ink">Per kategori</h2>
+            <p className="mt-0.5 text-[10px] text-muted-foreground">
+              Total {formatRupiah(categoryTotal)}
+              {pendingTotal > 0 ? ` · ${formatRupiah(pendingTotal)} menunggu persetujuan` : ""}
+              {rejectedTotal > 0 ? ` · ${formatRupiah(rejectedTotal)} ditolak` : ""}
+            </p>
+          </div>
+          {pendingTotal > 0 ? (
+            <Link
+              href="/admin/persetujuan/pengeluaran"
+              className="text-[10px] font-semibold text-brand hover:underline"
+            >
+              Proses persetujuan
+            </Link>
+          ) : null}
+        </div>
+        {categories.length > 0 ? (
+          <div className="mt-4 space-y-3">
+            {categories.map((category) => {
+              const active = category.key === expenseFilter.categoryParam;
+              return (
+                <Link
+                  key={category.key}
+                  href={filterHref({ kategori: active ? null : category.key })}
+                  scroll={false}
+                  aria-current={active ? "true" : undefined}
+                  className={cn(
+                    "block rounded-xl px-2 py-1.5 transition hover:bg-[#fbf5ee]",
+                    active && "bg-[#f8efe5] ring-1 ring-[#e8d6c4]",
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="flex min-w-0 items-center gap-1.5 font-semibold text-ink">
+                      <Tags className="size-3 shrink-0 text-muted-foreground" />
+                      <span className="truncate">{category.categoryName}</span>
+                      <span className="shrink-0 font-normal text-muted-foreground">
+                        {category.expenseCount}×
+                      </span>
+                    </span>
+                    <span className="shrink-0 font-bold text-berry">
+                      {formatRupiah(category.totalExpenses)}
+                    </span>
+                  </div>
+                  <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-[#f4e9dd]">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-[#d98a54] to-sun"
+                      style={{
+                        width: `${Math.max(category.totalExpenses > 0 ? 3 : 0, (category.totalExpenses / maxCategory) * 100)}%`,
+                      }}
+                    />
+                  </div>
+                  {category.pendingExpenses > 0 || category.rejectedExpenses > 0 ? (
+                    <p className="mt-1 text-[9px] text-muted-foreground">
+                      {category.pendingExpenses > 0
+                        ? `${formatRupiah(category.pendingExpenses)} menunggu`
+                        : ""}
+                      {category.pendingExpenses > 0 && category.rejectedExpenses > 0 ? " · " : ""}
+                      {category.rejectedExpenses > 0
+                        ? `${formatRupiah(category.rejectedExpenses)} ditolak`
+                        : ""}
+                    </p>
+                  ) : null}
+                </Link>
+              );
+            })}
+          </div>
+        ) : (
+          <p className="mt-3 text-[11px] text-muted-foreground">
+            Belum ada pengeluaran pada periode ini.
+          </p>
+        )}
+      </section>
+
       <DataTable
-        title="Semua pengeluaran"
+        title={selectedCategory ? `Pengeluaran · ${selectedCategory.categoryName}` : "Semua pengeluaran"}
         description={`${total} pengeluaran · total ${formatRupiah(totalAmount)}${state.q ? " (sesuai pencarian)" : ""}`}
+        actions={
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex rounded-full border border-line bg-white p-0.5">
+              {STATUS_TABS.map((tab) => {
+                const active = (expenseFilter.statusParam ?? null) === tab.value;
+                return (
+                  <Link
+                    key={tab.label}
+                    href={filterHref({ status: tab.value })}
+                    scroll={false}
+                    aria-current={active ? "true" : undefined}
+                    className={cn(
+                      "rounded-full px-2.5 py-1 text-[10px] font-semibold transition",
+                      active ? "bg-espresso text-white" : "text-muted-foreground hover:text-ink",
+                    )}
+                  >
+                    {tab.label}
+                  </Link>
+                );
+              })}
+            </div>
+            {selectedCategory ? (
+              <Link
+                href={filterHref({ kategori: null })}
+                scroll={false}
+                className="rounded-full border border-line bg-white px-2.5 py-1 text-[10px] font-semibold text-muted-foreground hover:text-ink"
+              >
+                Semua kategori ✕
+              </Link>
+            ) : null}
+          </div>
+        }
         columns={columns}
         rows={rows}
         total={total}
@@ -97,7 +277,7 @@ export default async function ReportExpensesPage({
         searchParams={params}
         getRowKey={(expense) => expense.id}
         getRowHref={(expense) => `/shifts/${expense.shiftId}`}
-        search={{ placeholder: "Cari keterangan, staff, atau cabang" }}
+        search={{ placeholder: "Cari keterangan, kategori, staff, atau cabang" }}
         showPageSize
         empty={{
           icon: <Wallet className="size-5" />,

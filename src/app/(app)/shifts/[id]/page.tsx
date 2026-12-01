@@ -16,6 +16,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { ShiftExpenses } from "@/components/shift-expenses";
+import { calculateExpectedCash } from "@/lib/shift-cash";
 import { PrintButton } from "@/components/print-button";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -57,6 +58,16 @@ export default async function ShiftDetailPage({
   const justClosed = query.closed === "1";
   const isClosed = shift.status === "CLOSED";
   const difference = shift.cashDifference ?? 0;
+  // Kewajiban setor final hanya dikurangi pengeluaran yang disetujui (AUDIT F01).
+  const finalDifference =
+    isClosed && shift.closingCash !== null && shift.totals.pendingExpenses === 0
+      ? shift.closingCash -
+        calculateExpectedCash(
+          shift.openingCash,
+          shift.totals.totalCashSales,
+          shift.totals.approvedExpenses,
+        )
+      : null;
   const backHref = isAdmin ? "/admin/laporan" : "/riwayat";
   const backLabel = isAdmin ? "Kembali ke laporan" : "Riwayat shift";
   const remainingStock = shift.stock.reduce(
@@ -351,7 +362,12 @@ export default async function ShiftDetailPage({
                 value={`+ ${formatRupiah(shift.totals.totalCashSales)}`}
                 icon={<Banknote className="size-3.5" />}
               />
-              <Row label="Pengeluaran tunai" value={`? ${formatRupiah(shift.totals.totalExpenses)}`} icon={<Wallet className="size-3.5" />} />
+              <Row label="Pengeluaran tunai" value={`− ${formatRupiah(shift.totals.totalExpenses)}`} icon={<Wallet className="size-3.5" />} />
+              {shift.totals.pendingExpenses > 0 ? (
+                <p className="rounded-xl bg-sun-soft px-3 py-2 text-[11px] text-[#8a6107]">
+                  {formatRupiah(shift.totals.pendingExpenses)} pengeluaran menunggu persetujuan.
+                </p>
+              ) : null}
               <div className="flex items-center justify-between border-t border-dashed border-line pt-3">
                 <span className="text-[12px] font-semibold text-ink">
                   Kas seharusnya
@@ -403,6 +419,13 @@ export default async function ShiftDetailPage({
                       {formatRupiah(difference)}
                     </span>
                   </div>
+                  {finalDifference !== null && finalDifference !== difference ? (
+                    <p className="rounded-xl bg-berry-soft px-3 py-2 text-[11px] leading-relaxed text-berry">
+                      Ada pengeluaran yang ditolak setelah shift ditutup. Selisih
+                      terhadap kewajiban setor final:{" "}
+                      <span className="font-bold">{formatRupiah(finalDifference)}</span>.
+                    </p>
+                  ) : null}
                 </>
               ) : (
                 <div className="rounded-xl bg-sun-soft px-3 py-2.5 text-[10px] leading-relaxed text-[#81631b]">

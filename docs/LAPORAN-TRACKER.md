@@ -20,10 +20,12 @@ Status: `Belum` · `Dikerjakan` · `Review` · `Selesai` · `Ditunda`
 | L08 | Laporan *Kas & setoran* | 2 | Tinggi | Review | Lanjut di L13 |
 | L09 | Laporan *Rekap bulanan* | 2 | Sedang | Review | Di luar batas 92 hari |
 | L10 | Pola jam ramai dan hari dalam seminggu | 2 | Rendah | Review | |
-| L11 | Kategori pengeluaran | 3 | Sedang | Belum | Bersama F01 |
+| L11 | Kategori pengeluaran | 3 | Sedang | Review | Bersama F01 |
 | L12 | Referensi QRIS dan rekonsiliasi | 3 | Sedang | Belum | Bersama F03 |
 | L13 | Setoran aktual vs kas wajib setor | 3 | Sedang | Belum | Bersama F04 |
 | L14 | Index tambahan untuk filter laporan | Optimasi | Rendah | Review | |
+| L15 | Foto bukti pengeluaran dan QRIS | 3 | Sedang | Ditunda | Butuh penyimpanan file |
+| L16 | Batas nominal dan notifikasi pengeluaran berulang | 3 | Rendah | Belum | Sisa F01 |
 
 ## Kondisi awal (hasil review)
 
@@ -114,15 +116,27 @@ Setiap laporan baru memakai kerangka `ReportDetailPage` (`src/components/report-
 
 Dikerjakan bersama Fase 1 di [`ROADMAP.md`](ROADMAP.md) karena alur inputnya ikut berubah.
 
+Keputusan (1 Des 2026): dikerjakan bertahap mulai L11 + F01; kategori pengeluaran disimpan di tabel yang dikelola admin; nomor referensi QRIS opsional (laporan menandai yang kosong); foto bukti ditunda (L15).
+
 ### L11. Kategori pengeluaran
 
 - **Rencana:** kolom kategori di `shift_expenses` (daftar tetap atau tabel kategori), dipilih staff saat mencatat pengeluaran. Laporan *Pengeluaran* mendapat rekap per kategori.
 - **Terkait:** F01 (persetujuan pengeluaran). Laporan sebaiknya bisa memisahkan pengeluaran yang disetujui dan yang masih pending.
+- **Dikerjakan:** tabel `expense_categories` (menu *Data master › Kategori pengeluaran*), `shift_expenses.category_id` wajib untuk pengeluaran baru, dan status `PENDING/APPROVED/REJECTED` (menu *Persetujuan › Pengeluaran*). Migrasi `0005_expense_approval.sql` menandai pengeluaran lama sebagai APPROVED dan mengisi 6 kategori awal.
+- **Aturan kas:** kas di laci (kas seharusnya saat tutup shift) = modal + tunai − pengeluaran yang tidak ditolak. Kewajiban setor final = modal + tunai − pengeluaran yang disetujui; pengeluaran yang ditolak (juga setelah tutup shift) menjadi kekurangan setor. *Kas & setoran* menampilkan kolom *Selisih final*. Total di semua laporan tidak menghitung pengeluaran yang ditolak.
 
 ### L12. Referensi QRIS dan rekonsiliasi
 
 - **Rencana:** nomor referensi wajib untuk transaksi QRIS. Laporan *Pembayaran* menampilkan transaksi QRIS tanpa referensi dan menyediakan ekspor untuk dicocokkan dengan mutasi rekening.
 - **Terkait:** F03.
+
+### L15. Foto bukti pengeluaran dan QRIS
+
+- **Ditunda:** butuh penyimpanan file (mis. Supabase Storage/S3) yang belum ada di proyek.
+
+### L16. Batas nominal dan notifikasi pengeluaran berulang
+
+- **Rencana:** sisa perbaikan F01 dari audit, mis. pengeluaran di atas batas tertentu ditandai khusus atau butuh alasan tambahan, dan peringatan untuk pola pengeluaran berulang menjelang tutup shift.
 
 ### L13. Setoran aktual vs kas wajib setor
 
@@ -154,3 +168,5 @@ Dikerjakan bersama Fase 1 di [`ROADMAP.md`](ROADMAP.md) karena alur inputnya iku
 | 1 Des 2026 | L10 | Bagian *Jam ramai* (24 jam) dan *Hari dalam seminggu* (rata-rata per hari) di halaman *Tren omzet*. |
 | 1 Des 2026 | L14 | Index `transactions (staff_id, created_at)` dan `shift_expenses (created_at)`, migrasi `drizzle/0004_report_indexes.sql` (belum dijalankan). |
 | 1 Des 2026 | L06–L10, L14 | Status *Review*: typecheck & lint lolos, SQL diperiksa dari hasil generate; belum dicoba di browser/DB. |
+| 1 Des 2026 | L11 | Kategori pengeluaran (tabel + halaman master) dan persetujuan pengeluaran F01 (halaman *Persetujuan › Pengeluaran*, PATCH `/api/admin/expenses/[id]`, keputusan final, tolak wajib alasan). Laporan *Pengeluaran*: rekap per kategori, filter status/kategori, kolom status, CSV ikut filter. *Kas & setoran*: kolom selisih final. Staff: pilih kategori, lihat status, peringatan pending saat tutup shift. Banner antrian di dashboard admin. Migrasi `0005_expense_approval.sql` (belum dijalankan). |
+| 1 Des 2026 | L11 | `tests/shift-expenses.test.ts` diperbarui (kategori wajib, alur setujui/tolak, tolak setelah tutup). Bagian unit lolos; bagian integrasi butuh DB + `pnpm dev`, belum dijalankan. |

@@ -144,6 +144,12 @@ export default async function CloseShiftPage() {
                   <span className="text-muted-foreground">Pengeluaran tunai</span>
                   <span className="font-semibold text-berry">- {formatRupiah(shift.totals.totalExpenses)}</span>
                 </div>
+                {shift.totals.pendingExpenses > 0 ? (
+                  <p className="rounded-xl bg-sun-soft px-3 py-2 text-[11px] leading-relaxed text-[#8a6107]">
+                    {formatRupiah(shift.totals.pendingExpenses)} pengeluaran masih menunggu
+                    persetujuan admin. Kalau nanti ditolak, nominalnya tetap harus disetor.
+                  </p>
+                ) : null}
                 <div className="flex items-center justify-between border-t border-dashed border-line pt-3 text-[12px]">
                   <span className="flex items-center gap-2 font-semibold text-ink">
                     <ReceiptText className="size-4 text-brand" />

@@ -22,6 +22,7 @@ import { StatCard } from "@/components/ui/stat-card";
 import { requireAdmin } from "@/lib/auth";
 import { fillDailySeries } from "@/lib/daily-series";
 import { getAdminDashboardData } from "@/queries/dashboard";
+import { countPendingExpenses } from "@/queries/expenses";
 import {
   formatDate,
   formatDayLabel,
@@ -37,7 +38,10 @@ export const metadata: Metadata = {
 
 export default async function AdminDashboardPage() {
   const user = await requireAdmin();
-  const data = await getAdminDashboardData();
+  const [data, pendingExpenses] = await Promise.all([
+    getAdminDashboardData(),
+    countPendingExpenses(),
+  ]);
   const firstWord = user.name.split(" ")[0];
   const todayKey = data.todayKey;
   const weekStartKey = data.weekStartKey;
@@ -78,6 +82,19 @@ export default async function AdminDashboardPage() {
           </span>
         </div>
       </div>
+
+      {pendingExpenses.count > 0 ? (
+        <Link
+          href="/admin/persetujuan/pengeluaran"
+          className="flex items-center justify-between gap-3 rounded-2xl border border-sun/30 bg-sun-soft px-4 py-3 text-[12px] text-[#8a6107] transition hover:border-sun/60"
+        >
+          <span>
+            <span className="font-bold">{pendingExpenses.count} pengeluaran</span> senilai{" "}
+            {formatRupiah(pendingExpenses.amount)} menunggu persetujuan.
+          </span>
+          <span className="shrink-0 font-semibold">Proses →</span>
+        </Link>
+      ) : null}
 
       <div className="grid grid-cols-2 gap-2.5 xl:grid-cols-4 sm:gap-4">
         <StatCard
