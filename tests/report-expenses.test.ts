@@ -21,7 +21,7 @@ test("report and CSV include filtered expenses, negative results and overnight s
   const filters = { fromKey: "2026-11-09", toKey: "2026-11-09", staffId: staff };
   const base = process.env.TEST_BASE_URL ?? "http://localhost:3000";
   async function auth(id: string) {
-    const token = await new SignJWT({ sub: id }).setProtectedHeader({ alg: "HS256" })
+    const token = await new SignJWT({ sub: id, ver: 0 }).setProtectedHeader({ alg: "HS256" })
       .setExpirationTime("10m").sign(new TextEncoder().encode(process.env.SESSION_SECRET!));
     return { Cookie: `cibom_session=${token}` };
   }

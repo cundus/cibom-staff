@@ -5,7 +5,9 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import {
   branches,
+  expenseCategories,
   products,
+  shiftExpenses,
   shiftStock,
   shifts,
   transactionItems,
@@ -295,6 +297,8 @@ async function main() {
 
   await db.execute(sql`
     TRUNCATE TABLE
+      shift_expenses,
+      expense_categories,
       transaction_items,
       transactions,
       shift_stock,
@@ -455,7 +459,29 @@ async function main() {
     seed: 63,
   });
 
-  await seedShift({
+  // Kategori awal sama dengan migrasi 0005 (TRUNCATE users CASCADE ikut
+  // mengosongkan tabel ini karena created_by_id).
+  const categories = await db
+    .insert(expenseCategories)
+    .values(
+      [
+        ["Bahan baku", 1],
+        ["Kemasan", 2],
+        ["Es & air", 3],
+        ["Transport", 4],
+        ["Kebersihan", 5],
+        ["Lainnya", 99],
+      ].map(([name, sortOrder]) => ({
+        name: name as string,
+        sortOrder: sortOrder as number,
+        createdById: admin.id,
+      })),
+    )
+    .returning();
+  const categoryId = (name: string) =>
+    categories.find((category) => category.name === name)!.id;
+
+  const activeShift = await seedShift({
     staffId: dimas.id,
     branchId: branchIds[1],
     openedAt: new Date(Date.now() - 2 * 60 * 60 * 1000),
@@ -466,6 +492,25 @@ async function main() {
     seed: 77,
     active: true,
   });
+
+  // Contoh antrian persetujuan: hanya di shift aktif agar snapshot kas shift
+  // yang sudah ditutup tetap cocok.
+  await db.insert(shiftExpenses).values([
+    {
+      shiftId: activeShift.id,
+      categoryId: categoryId("Es & air"),
+      description: "Beli es batu 2 bal",
+      amount: 12_000,
+      createdAt: new Date(Date.now() - 90 * 60 * 1000),
+    },
+    {
+      shiftId: activeShift.id,
+      categoryId: categoryId("Kemasan"),
+      description: "Plastik kresek dan sedotan",
+      amount: 18_500,
+      createdAt: new Date(Date.now() - 45 * 60 * 1000),
+    },
+  ]);
 
   await pool.end();
   console.log("Seed selesai.");

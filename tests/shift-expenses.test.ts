@@ -37,7 +37,7 @@ test("expenses persist, enforce ownership and update the final shift cash", asyn
   const inactiveCategoryId = randomUUID();
   const base = process.env.TEST_BASE_URL ?? "http://localhost:3000";
   async function cookie(id: string) {
-    const jwt = await new SignJWT({ sub: id }).setProtectedHeader({ alg: "HS256" })
+    const jwt = await new SignJWT({ sub: id, ver: 0 }).setProtectedHeader({ alg: "HS256" })
       .setExpirationTime("10m").sign(new TextEncoder().encode(process.env.SESSION_SECRET!));
     return `cibom_session=${jwt}`;
   }

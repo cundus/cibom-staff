@@ -10,20 +10,20 @@ Status: `Belum` · `Dikerjakan` · `Review` · `Selesai` · `Ditunda`
 
 | ID | Tugas | Tahap | Prioritas | Status | Catatan |
 | --- | --- | --- | --- | --- | --- |
-| L01 | Produk terjual dikelompokkan per ID produk | 1 | Tinggi | Review | Bug |
-| L02 | Cabang tanpa penjualan tetap tampil, plus metrik per shift | 1 | Tinggi | Review | |
-| L03 | Keterangan dasar tanggal di ikhtisar | 1 | Rendah | Review | |
-| L04 | Filter dan urutan tambahan di riwayat shift | 1 | Sedang | Review | |
-| L05 | Perbandingan dengan periode sebelumnya | 1 | Sedang | Review | |
-| L06 | Laporan *Stok & sisa* | 2 | Tinggi | Review | Data dari `shift_stock` |
-| L07 | Laporan *Kinerja staff* | 2 | Tinggi | Review | |
-| L08 | Laporan *Kas & setoran* | 2 | Tinggi | Review | Lanjut di L13 |
-| L09 | Laporan *Rekap bulanan* | 2 | Sedang | Review | Di luar batas 92 hari |
-| L10 | Pola jam ramai dan hari dalam seminggu | 2 | Rendah | Review | |
-| L11 | Kategori pengeluaran | 3 | Sedang | Review | Bersama F01 |
+| L01 | Produk terjual dikelompokkan per ID produk | 1 | Tinggi | Selesai | Bug |
+| L02 | Cabang tanpa penjualan tetap tampil, plus metrik per shift | 1 | Tinggi | Selesai | |
+| L03 | Keterangan dasar tanggal di ikhtisar | 1 | Rendah | Selesai | |
+| L04 | Filter dan urutan tambahan di riwayat shift | 1 | Sedang | Selesai | |
+| L05 | Perbandingan dengan periode sebelumnya | 1 | Sedang | Selesai | |
+| L06 | Laporan *Stok & sisa* | 2 | Tinggi | Selesai | Data dari `shift_stock` |
+| L07 | Laporan *Kinerja staff* | 2 | Tinggi | Selesai | |
+| L08 | Laporan *Kas & setoran* | 2 | Tinggi | Selesai | Lanjut di L13 |
+| L09 | Laporan *Rekap bulanan* | 2 | Sedang | Selesai | Di luar batas 92 hari |
+| L10 | Pola jam ramai dan hari dalam seminggu | 2 | Rendah | Selesai | |
+| L11 | Kategori pengeluaran | 3 | Sedang | Selesai | Bersama F01 |
 | L12 | Referensi QRIS dan rekonsiliasi | 3 | Sedang | Belum | Bersama F03 |
 | L13 | Setoran aktual vs kas wajib setor | 3 | Sedang | Belum | Bersama F04 |
-| L14 | Index tambahan untuk filter laporan | Optimasi | Rendah | Review | |
+| L14 | Index tambahan untuk filter laporan | Optimasi | Rendah | Selesai | |
 | L15 | Foto bukti pengeluaran dan QRIS | 3 | Sedang | Ditunda | Butuh penyimpanan file |
 | L16 | Batas nominal dan notifikasi pengeluaran berulang | 3 | Rendah | Belum | Sisa F01 |
 
@@ -170,3 +170,5 @@ Keputusan (1 Des 2026): dikerjakan bertahap mulai L11 + F01; kategori pengeluara
 | 1 Des 2026 | L06–L10, L14 | Status *Review*: typecheck & lint lolos, SQL diperiksa dari hasil generate; belum dicoba di browser/DB. |
 | 1 Des 2026 | L11 | Kategori pengeluaran (tabel + halaman master) dan persetujuan pengeluaran F01 (halaman *Persetujuan › Pengeluaran*, PATCH `/api/admin/expenses/[id]`, keputusan final, tolak wajib alasan). Laporan *Pengeluaran*: rekap per kategori, filter status/kategori, kolom status, CSV ikut filter. *Kas & setoran*: kolom selisih final. Staff: pilih kategori, lihat status, peringatan pending saat tutup shift. Banner antrian di dashboard admin. Migrasi `0005_expense_approval.sql` (belum dijalankan). |
 | 1 Des 2026 | L11 | `tests/shift-expenses.test.ts` diperbarui (kategori wajib, alur setujui/tolak, tolak setelah tutup). Bagian unit lolos; bagian integrasi butuh DB + `pnpm dev`, belum dijalankan. |
+| 1 Des 2026 | L01–L11, L14 | Diverifikasi di DB lokal (migrasi 0004–0005 + seed): produk diganti nama tetap satu baris dengan total sama (L01); omzet per cabang dan per staff = ikhtisar (L02, L07); terjual di *Stok & sisa* = *Produk terjual* (L06); kas seharusnya = `shifts.expected_cash` untuk semua shift tutup (L08); total per jam dan per hari = omzet (L10); semua halaman laporan, persetujuan, kategori, POS, dan tutup shift ter-render 200; semua ekspor CSV jalan. `tests/*.test.ts` lolos 3/3. Status → *Selesai*. |
+| 1 Des 2026 | — | Perbaikan ikutan: test membuat JWT tanpa klaim `ver` sejak T06 sehingga selalu 401 (sekarang `ver: 0`); seed ikut mengosongkan `expense_categories` lewat `TRUNCATE users CASCADE`, sekarang kategori awal diisi ulang plus 2 contoh pengeluaran pending di shift aktif. |
