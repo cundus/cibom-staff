@@ -1,0 +1,2 @@
+CREATE INDEX "shift_expenses_created_at_idx" ON "shift_expenses" USING btree ("created_at");--> statement-breakpoint
+CREATE INDEX "transactions_staff_created_at_idx" ON "transactions" USING btree ("staff_id","created_at");

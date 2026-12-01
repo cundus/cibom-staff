@@ -1,7 +1,10 @@
 import type { LucideIcon } from "lucide-react";
 import {
+  CalendarDays,
   CalendarRange,
   ChartNoAxesColumnIncreasing,
+  Boxes,
+  Coins,
   Cookie,
   History,
   House,
@@ -125,6 +128,12 @@ export const navGroups: NavGroup[] = [
             roles: ["ADMIN"],
           },
           {
+            href: "/admin/laporan/bulanan",
+            label: "Rekap bulanan",
+            icon: CalendarDays,
+            roles: ["ADMIN"],
+          },
+          {
             href: "/admin/laporan/cabang",
             label: "Performa cabang",
             icon: Store,
@@ -144,6 +153,12 @@ export const navGroups: NavGroup[] = [
             roles: ["ADMIN"],
           },
           {
+            href: "/admin/laporan/kas",
+            label: "Kas & setoran",
+            icon: Coins,
+            roles: ["ADMIN"],
+          },
+          {
             href: "/admin/laporan/pengeluaran",
             label: "Pengeluaran",
             icon: Wallet,
@@ -153,6 +168,18 @@ export const navGroups: NavGroup[] = [
             href: "/admin/laporan/produk",
             label: "Produk terjual",
             icon: Cookie,
+            roles: ["ADMIN"],
+          },
+          {
+            href: "/admin/laporan/stok",
+            label: "Stok & sisa",
+            icon: Boxes,
+            roles: ["ADMIN"],
+          },
+          {
+            href: "/admin/laporan/staff",
+            label: "Kinerja staff",
+            icon: UserRound,
             roles: ["ADMIN"],
           },
           {

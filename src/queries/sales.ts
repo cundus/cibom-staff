@@ -227,3 +227,36 @@ export async function getTransactionDetail(id: string) {
     shiftPosition: position ?? { index: 1, count: 1 },
   };
 }
+
+/**
+ * Omzet dan jumlah transaksi per jam (0–23) dan per hari dalam seminggu
+ * (ISO: 1 = Senin … 7 = Minggu), zona Asia/Jakarta. Jam/hari tanpa transaksi
+ * tidak muncul.
+ */
+export async function getSalesPatterns(filters: DateFilter) {
+  const condition = transactionConditions(filters);
+  const local = sql`(${transactions.createdAt} at time zone 'Asia/Jakarta')`;
+  const hour = sql<number>`extract(hour from ${local})::int`;
+  const weekday = sql<number>`extract(isodow from ${local})::int`;
+  const [byHour, byWeekday] = await Promise.all([
+    db
+      .select({
+        hour: hour.mapWith(Number),
+        total: salesSumColumns.totalSales,
+        count: salesSumColumns.totalTransactions,
+      })
+      .from(transactions)
+      .where(condition)
+      .groupBy(hour),
+    db
+      .select({
+        weekday: weekday.mapWith(Number),
+        total: salesSumColumns.totalSales,
+        count: salesSumColumns.totalTransactions,
+      })
+      .from(transactions)
+      .where(condition)
+      .groupBy(weekday),
+  ]);
+  return { byHour, byWeekday };
+}

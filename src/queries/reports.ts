@@ -27,6 +27,7 @@ import { getAllBranchOptions } from "./branches";
 import { soldProductKey, soldProductName } from "./sales";
 import {
   likePattern,
+  salesSumColumns,
   transactionConditions,
   type ReportFilters,
   type TableQuery,
@@ -521,4 +522,327 @@ export async function getReportProducts(filters: ReportFilters) {
     )
     .groupBy(soldProductKey)
     .orderBy(desc(sql`sum(${transactionItems.quantity})`));
+}
+
+/**
+ * Stok per produk (opsional dipecah per cabang) untuk shift yang dibuka dalam
+ * rentang filter. Sisa adalah sisa tercatat (stok awal − terjual), bukan hasil
+ * hitung fisik. Shift aktif ikut dihitung dengan angka terjual saat ini.
+ */
+export async function getReportStock(
+  filters: ReportFilters,
+  options: { perBranch?: boolean } = {},
+) {
+  const productKey = sql<string>`coalesce(${shiftStock.productId}::text, 'nama:' || lower(${shiftStock.productName}))`;
+  const remaining = sql`(${shiftStock.openingStock} - ${shiftStock.soldQty})`;
+  const columns = {
+    productKey,
+    productName: sql<string>`coalesce(max(${products.name}), max(${shiftStock.productName}))`,
+    category: sql<string>`coalesce(max(${products.category}), max(${shiftStock.category}))`,
+    openingStock: sql<number>`coalesce(sum(${shiftStock.openingStock}), 0)`.mapWith(Number),
+    soldQty: sql<number>`coalesce(sum(${shiftStock.soldQty}), 0)`.mapWith(Number),
+    remaining: sql<number>`coalesce(sum(${remaining}), 0)`.mapWith(Number),
+    remainingValue:
+      sql<number>`coalesce(sum(${remaining} * ${shiftStock.unitPrice}), 0)`.mapWith(Number),
+    shiftCount: sql<number>`count(distinct ${shiftStock.shiftId})`.mapWith(Number),
+    soldOutShifts:
+      sql<number>`count(distinct ${shiftStock.shiftId}) filter (where ${shiftStock.soldQty} = ${shiftStock.openingStock})`.mapWith(Number),
+    activeShifts:
+      sql<number>`count(distinct ${shiftStock.shiftId}) filter (where ${shifts.status} = 'OPEN')`.mapWith(Number),
+  };
+  const base = db
+    .select({
+      ...columns,
+      branchId: options.perBranch ? shifts.branchId : sql<string | null>`null`,
+      branchName: options.perBranch
+        ? sql<string | null>`max(${branches.name})`
+        : sql<string | null>`null`,
+    })
+    .from(shiftStock)
+    .innerJoin(shifts, eq(shifts.id, shiftStock.shiftId))
+    .innerJoin(branches, eq(branches.id, shifts.branchId))
+    .leftJoin(products, eq(products.id, shiftStock.productId))
+    .where(and(...shiftFilterClauses(filters)));
+  return options.perBranch
+    ? base.groupBy(productKey, shifts.branchId)
+    : base.groupBy(productKey);
+}
+
+/** Staff aktif (atau satu staff sesuai filter) sebagai dasar laporan kinerja. */
+export async function getActiveReportStaff(filters: ReportFilters) {
+  return db
+    .select({ staffId: users.id, staffName: users.name })
+    .from(users)
+    .where(
+      filters.staffId
+        ? eq(users.id, filters.staffId)
+        : and(eq(users.role, "STAFF"), eq(users.isActive, true)),
+    )
+    .orderBy(users.name);
+}
+
+/** Omzet dan jumlah transaksi per staff, berdasarkan waktu transaksi. */
+export async function getSalesByStaff(filters: ReportFilters) {
+  const { from, to } = jakartaRange(filters.fromKey, filters.toKey);
+  return db
+    .select({
+      staffId: transactions.staffId,
+      staffName: users.name,
+      totalSales:
+        sql<number>`coalesce(sum(${transactions.total}), 0)`.mapWith(Number),
+      transactionCount: sql<number>`count(*)`.mapWith(Number),
+    })
+    .from(transactions)
+    .innerJoin(users, eq(users.id, transactions.staffId))
+    .where(
+      transactionConditions({
+        from,
+        to,
+        branchId: filters.branchId,
+        staffId: filters.staffId,
+      }),
+    )
+    .groupBy(transactions.staffId, users.name);
+}
+
+/** Total dan jumlah pengeluaran per staff shift, berdasarkan waktu catat. */
+export async function getExpenseTotalsByStaff(filters: ReportFilters) {
+  return db
+    .select({
+      staffId: shifts.staffId,
+      staffName: users.name,
+      totalExpenses:
+        sql<number>`coalesce(sum(${shiftExpenses.amount}), 0)`.mapWith(Number),
+      expenseCount: sql<number>`count(*)`.mapWith(Number),
+    })
+    .from(shiftExpenses)
+    .innerJoin(shifts, eq(shifts.id, shiftExpenses.shiftId))
+    .innerJoin(users, eq(users.id, shifts.staffId))
+    .where(and(...expenseFilterClauses(filters)))
+    .groupBy(shifts.staffId, users.name);
+}
+
+/**
+ * Per staff, untuk shift yang dibuka dalam rentang: jumlah shift, omzet live
+ * shift tersebut, serta selisih kas shift selesai (kurang dan lebih dipisah).
+ */
+export async function getShiftTotalsByStaff(filters: ReportFilters) {
+  const shiftSales = sql<number>`(select coalesce(sum(${transactions.total}), 0) from ${transactions} where ${transactions.shiftId} = ${shifts.id})`;
+  const closed = sql`${shifts.status} = 'CLOSED'`;
+  return db
+    .select({
+      staffId: shifts.staffId,
+      staffName: users.name,
+      shiftCount: sql<number>`count(*)`.mapWith(Number),
+      shiftSales: sql<number>`coalesce(sum(${shiftSales}), 0)`.mapWith(Number),
+      cashShortage:
+        sql<number>`coalesce(sum(${shifts.cashDifference}) filter (where ${closed} and ${shifts.cashDifference} < 0), 0)`.mapWith(Number),
+      cashOverage:
+        sql<number>`coalesce(sum(${shifts.cashDifference}) filter (where ${closed} and ${shifts.cashDifference} > 0), 0)`.mapWith(Number),
+      varianceShifts:
+        sql<number>`count(*) filter (where ${closed} and coalesce(${shifts.cashDifference}, 0) <> 0)`.mapWith(Number),
+    })
+    .from(shifts)
+    .innerJoin(users, eq(users.id, shifts.staffId))
+    .where(and(...shiftFilterClauses(filters)))
+    .groupBy(shifts.staffId, users.name);
+}
+
+/** Penjualan tunai live per shift (subquery kolom). */
+const shiftCashSales = sql<number>`(select coalesce(sum(${transactions.total}), 0) from ${transactions} where ${transactions.shiftId} = ${shifts.id} and ${transactions.paymentMethod} = 'CASH')`;
+
+export const REPORT_CASH_SORT_KEYS = [
+  "openedAt",
+  "staffName",
+  "branchName",
+  "cashSales",
+  "expectedCash",
+  "closingCash",
+  "cashDifference",
+] as const;
+export type ReportCashSortKey = (typeof REPORT_CASH_SORT_KEYS)[number];
+
+/**
+ * Rekonsiliasi kas per shift (dibuka dalam rentang): modal, penjualan tunai,
+ * pengeluaran, kas dihitung, dan selisih tersimpan. Kas seharusnya dihitung
+ * pemanggil dengan `calculateExpectedCash`; `storedExpectedCash` adalah nilai
+ * yang disimpan saat tutup shift, untuk pengecekan.
+ */
+export async function listReportCash(
+  filters: ReportFilters,
+  table: TableQuery<ReportCashSortKey>,
+) {
+  const clauses = shiftFilterClauses(filters);
+  if (table.q) {
+    const pattern = likePattern(table.q);
+    clauses.push(
+      or(ilike(users.name, pattern), ilike(branches.name, pattern)) as SQL,
+    );
+  }
+  const where = and(...clauses);
+  const expected = sql`(${shifts.openingCash} + ${shiftCashSales} - ${shiftExpenseTotal})`;
+  const sortExpressions: Record<ReportCashSortKey, SQL | AnyPgColumn> = {
+    openedAt: shifts.openedAt,
+    staffName: sql`lower(${users.name})`,
+    branchName: sql`lower(${branches.name})`,
+    cashSales: shiftCashSales,
+    expectedCash: expected,
+    closingCash: shifts.closingCash,
+    cashDifference: shifts.cashDifference,
+  };
+
+  const [rows, [{ count }]] = await Promise.all([
+    db
+      .select({
+        id: shifts.id,
+        status: shifts.status,
+        openedAt: shifts.openedAt,
+        closedAt: shifts.closedAt,
+        openingCash: shifts.openingCash,
+        cashSales: shiftCashSales.mapWith(Number),
+        totalExpenses: shiftExpenseTotal.mapWith(Number),
+        closingCash: shifts.closingCash,
+        storedExpectedCash: shifts.expectedCash,
+        cashDifference: shifts.cashDifference,
+        staffName: users.name,
+        branchName: branches.name,
+      })
+      .from(shifts)
+      .innerJoin(users, eq(users.id, shifts.staffId))
+      .innerJoin(branches, eq(branches.id, shifts.branchId))
+      .where(where)
+      .orderBy(orderSql(sortExpressions[table.sort ?? "openedAt"], table.dir), desc(shifts.id))
+      .limit(table.pageSize)
+      .offset(table.offset),
+    db
+      .select({ count: sql<number>`count(*)`.mapWith(Number) })
+      .from(shifts)
+      .innerJoin(users, eq(users.id, shifts.staffId))
+      .innerJoin(branches, eq(branches.id, shifts.branchId))
+      .where(where),
+  ]);
+
+  return {
+    rows: rows.map((row) => ({
+      ...row,
+      openedAt: row.openedAt.toISOString(),
+      closedAt: row.closedAt?.toISOString() ?? null,
+    })),
+    total: count,
+  };
+}
+
+/**
+ * Ringkasan kas per tanggal buka shift (Asia/Jakarta) atau per cabang. Angka
+ * kas hanya dari shift yang sudah ditutup agar modal + tunai − pengeluaran =
+ * kas seharusnya; shift aktif hanya dihitung jumlahnya.
+ */
+export async function getCashSummary(
+  filters: ReportFilters,
+  groupBy: "day" | "branch",
+) {
+  const day = sql<string>`to_char(${shifts.openedAt} at time zone 'Asia/Jakarta', 'YYYY-MM-DD')`;
+  const base = db
+    .select({
+      day: day.as("day"),
+      branchId: shifts.branchId,
+      branchName: sql<string>`${branches.name}`.as("branch_name"),
+      closed: sql<boolean>`${shifts.status} = 'CLOSED'`.as("closed"),
+      openingCash: shifts.openingCash,
+      cashSales: shiftCashSales.as("cash_sales"),
+      totalExpenses: shiftExpenseTotal.as("total_expenses"),
+      closingCash: shifts.closingCash,
+      cashDifference: shifts.cashDifference,
+    })
+    .from(shifts)
+    .innerJoin(branches, eq(branches.id, shifts.branchId))
+    .where(and(...shiftFilterClauses(filters)))
+    .as("c");
+
+  const sumClosed = (column: SQL.Aliased | AnyPgColumn) =>
+    sql<number>`coalesce(sum(${column}) filter (where ${base.closed}), 0)`.mapWith(Number);
+  const key = groupBy === "day" ? base.day : base.branchId;
+
+  return db
+    .select({
+      key: sql<string>`${key}`,
+      label: sql<string>`max(${groupBy === "day" ? base.day : base.branchName})`,
+      shiftCount: sql<number>`count(*)`.mapWith(Number),
+      closedCount: sql<number>`count(*) filter (where ${base.closed})`.mapWith(Number),
+      openingCash: sumClosed(base.openingCash),
+      cashSales: sumClosed(base.cashSales),
+      totalExpenses: sumClosed(base.totalExpenses),
+      closingCash: sumClosed(base.closingCash),
+      cashDifference: sumClosed(base.cashDifference),
+    })
+    .from(base)
+    .groupBy(key)
+    .orderBy(key);
+}
+
+/** Kunci bulan (Asia/Jakarta, `YYYY-MM`) dari kolom timestamp. */
+function monthKey(column: AnyPgColumn) {
+  return sql<string>`to_char(${column} at time zone 'Asia/Jakarta', 'YYYY-MM')`;
+}
+
+/**
+ * Agregat per bulan untuk rentang filter (biasanya dua tahun penuh): omzet,
+ * tunai, QRIS, transaksi (waktu transaksi), pengeluaran (waktu catat), dan
+ * jumlah shift (tanggal buka). Semua dihitung dengan `GROUP BY` di database.
+ */
+export async function getMonthlyTotals(filters: ReportFilters) {
+  const { from, to } = jakartaRange(filters.fromKey, filters.toKey);
+  const salesMonth = monthKey(transactions.createdAt);
+  const expenseMonth = monthKey(shiftExpenses.createdAt);
+  const shiftMonth = monthKey(shifts.openedAt);
+
+  const [sales, expenses, shiftCounts] = await Promise.all([
+    db
+      .select({
+        month: salesMonth,
+        totalSales: salesSumColumns.totalSales,
+        cashSales: salesSumColumns.totalCashSales,
+        qrisSales: salesSumColumns.totalQrisSales,
+        transactionCount: salesSumColumns.totalTransactions,
+      })
+      .from(transactions)
+      .where(
+        transactionConditions({
+          from,
+          to,
+          branchId: filters.branchId,
+          staffId: filters.staffId,
+        }),
+      )
+      .groupBy(salesMonth),
+    db
+      .select({
+        month: expenseMonth,
+        totalExpenses:
+          sql<number>`coalesce(sum(${shiftExpenses.amount}), 0)`.mapWith(Number),
+      })
+      .from(shiftExpenses)
+      .innerJoin(shifts, eq(shifts.id, shiftExpenses.shiftId))
+      .where(and(...expenseFilterClauses(filters)))
+      .groupBy(expenseMonth),
+    db
+      .select({
+        month: shiftMonth,
+        shiftCount: sql<number>`count(*)`.mapWith(Number),
+      })
+      .from(shifts)
+      .where(and(...shiftFilterClauses(filters)))
+      .groupBy(shiftMonth),
+  ]);
+  return { sales, expenses, shiftCounts };
+}
+
+/** Tahun transaksi paling awal (Asia/Jakarta), atau `null` bila belum ada. */
+export async function getFirstTransactionYear() {
+  const [row] = await db
+    .select({
+      year: sql<number | null>`extract(year from min(${transactions.createdAt}) at time zone 'Asia/Jakarta')::int`,
+    })
+    .from(transactions);
+  return row?.year ?? null;
 }

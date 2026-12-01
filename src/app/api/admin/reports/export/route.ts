@@ -5,12 +5,18 @@ import { isUuid } from "@/lib/validation";
 import { PAYMENT_METHODS, type PaymentMethod } from "@/queries/reports";
 import {
   buildReportCsv,
+  CASH_VIEWS,
   parseShiftListFilter,
   REPORT_EXPORT_TYPES,
   type ReportExportType,
 } from "@/services/reports";
 
 const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;
+
+function parseYear(value: string | null) {
+  const year = Number(value);
+  return Number.isInteger(year) && year >= 2000 && year <= 2100 ? year : undefined;
+}
 
 export const GET = withRouteErrors(async function GET(request: Request) {
   const admin = await getApiUser();
@@ -50,6 +56,9 @@ export const GET = withRouteErrors(async function GET(request: Request) {
           status: url.searchParams.get("status"),
           selisih: url.searchParams.get("selisih"),
         }),
+        stockPerBranch: url.searchParams.get("per") === "cabang",
+        cashView: CASH_VIEWS.find((v) => v === url.searchParams.get("lihat")),
+        year: parseYear(url.searchParams.get("tahun")),
       },
     );
     return new Response(csv.content, {

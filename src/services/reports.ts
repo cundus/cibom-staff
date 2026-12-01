@@ -1,4 +1,5 @@
 import { fillDailySeries } from "@/lib/daily-series";
+import { calculateExpectedCash } from "@/lib/shift-cash";
 import { formatDateTime, jakartaRange } from "@/lib/format";
 import {
   addDays,
@@ -6,19 +7,29 @@ import {
   type ReportSearchParams,
 } from "@/lib/report-filters";
 import {
+  getCashSummary,
+  getFirstTransactionYear,
+  getMonthlyTotals,
   getActiveReportBranches,
+  getActiveReportStaff,
   getExpenseTotalsByBranch,
+  getExpenseTotalsByStaff,
+  getSalesByStaff,
+  getShiftTotalsByStaff,
   getExpenseTotalsByDay,
   getReportExpenses,
   getReportFilterOptions,
   getReportProducts,
   getReportShifts,
+  getReportStock,
   getReportShiftStats,
   getShiftSalesAggregates,
   getShiftTotalsByBranch,
+  listReportCash,
   listReportShifts,
   listReportTransactions,
   type PaymentMethod,
+  type ReportCashSortKey,
   type ReportShiftListFilter,
 } from "@/queries/reports";
 import {
@@ -26,6 +37,7 @@ import {
   getDailySeries,
   getRecentTransactionList,
   getSalesMetrics,
+  getSalesPatterns,
   getTopProducts,
   getTransactionsForExport,
 } from "@/queries/sales";
@@ -309,6 +321,257 @@ export async function getBranchReport(filters: ReportFilters) {
 }
 
 /**
+ * Data halaman *Kinerja staff*: satu baris per staff. Staff aktif selalu tampil
+ * kecuali filter cabang aktif (hanya staff yang punya data di cabang itu).
+ *
+ * Omzet, transaksi, dan pengeluaran memakai waktu pencatatan (jumlahnya sama
+ * dengan ikhtisar); jumlah shift, rata-rata per shift, dan selisih kas memakai
+ * tanggal buka shift.
+ */
+export async function getStaffReport(filters: ReportFilters) {
+  const [staff, sales, expenses, shiftTotals] = await Promise.all([
+    getActiveReportStaff(filters),
+    getSalesByStaff(filters),
+    getExpenseTotalsByStaff(filters),
+    getShiftTotalsByStaff(filters),
+  ]);
+
+  const byStaff = new Map<
+    string,
+    {
+      staffId: string;
+      staffName: string;
+      totalSales: number;
+      transactionCount: number;
+      totalExpenses: number;
+      expenseCount: number;
+      shiftCount: number;
+      shiftSales: number;
+      cashShortage: number;
+      cashOverage: number;
+      varianceShifts: number;
+    }
+  >();
+  const ensure = (staffId: string, staffName: string) => {
+    let row = byStaff.get(staffId);
+    if (!row) {
+      row = {
+        staffId,
+        staffName,
+        totalSales: 0,
+        transactionCount: 0,
+        totalExpenses: 0,
+        expenseCount: 0,
+        shiftCount: 0,
+        shiftSales: 0,
+        cashShortage: 0,
+        cashOverage: 0,
+        varianceShifts: 0,
+      };
+      byStaff.set(staffId, row);
+    }
+    return row;
+  };
+
+  if (!filters.branchId) {
+    for (const person of staff) ensure(person.staffId, person.staffName);
+  }
+  for (const sale of sales) {
+    const row = ensure(sale.staffId, sale.staffName);
+    row.totalSales += sale.totalSales;
+    row.transactionCount += sale.transactionCount;
+  }
+  for (const expense of expenses) {
+    const row = ensure(expense.staffId, expense.staffName);
+    row.totalExpenses += expense.totalExpenses;
+    row.expenseCount += expense.expenseCount;
+  }
+  for (const shift of shiftTotals) {
+    const row = ensure(shift.staffId, shift.staffName);
+    row.shiftCount += shift.shiftCount;
+    row.shiftSales += shift.shiftSales;
+    row.cashShortage += shift.cashShortage;
+    row.cashOverage += shift.cashOverage;
+    row.varianceShifts += shift.varianceShifts;
+  }
+
+  return [...byStaff.values()]
+    .map(({ shiftSales, ...row }) => ({
+      ...row,
+      netSales: row.totalSales - row.totalExpenses,
+      cashDifference: row.cashShortage + row.cashOverage,
+      averagePerShift:
+        row.shiftCount > 0 ? Math.round(shiftSales / row.shiftCount) : 0,
+    }))
+    .sort(
+      (a, b) =>
+        b.totalSales - a.totalSales || a.staffName.localeCompare(b.staffName),
+    );
+}
+
+/** Tampilan laporan *Kas & setoran* (`lihat=`). */
+export const CASH_VIEWS = ["shift", "hari", "cabang"] as const;
+export type CashView = (typeof CASH_VIEWS)[number];
+
+/**
+ * Kas per shift untuk laporan *Kas & setoran*. Kas seharusnya dihitung dengan
+ * `calculateExpectedCash` (sama dengan halaman tutup shift); untuk shift yang
+ * sudah ditutup dibandingkan dengan `shifts.expected_cash`.
+ */
+export async function getCashReport(
+  filters: ReportFilters,
+  table: TableQuery<ReportCashSortKey>,
+) {
+  const { rows, total } = await listReportCash(filters, table);
+  return {
+    total,
+    rows: rows.map((row) => {
+      const expectedCash = calculateExpectedCash(
+        row.openingCash,
+        row.cashSales,
+        row.totalExpenses,
+      );
+      return {
+        ...row,
+        expectedCash,
+        expectedMismatch:
+          row.status === "CLOSED" &&
+          row.storedExpectedCash !== null &&
+          row.storedExpectedCash !== expectedCash,
+      };
+    }),
+  };
+}
+
+/** Ringkasan kas (shift selesai) per tanggal buka atau per cabang. */
+export async function getCashSummaryReport(
+  filters: ReportFilters,
+  view: "hari" | "cabang",
+) {
+  const rows = await getCashSummary(filters, view === "hari" ? "day" : "branch");
+  return rows.map((row) => ({
+    ...row,
+    expectedCash: calculateExpectedCash(
+      row.openingCash,
+      row.cashSales,
+      row.totalExpenses,
+    ),
+  }));
+}
+
+export const MONTH_LABELS = [
+  "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+  "Juli", "Agustus", "September", "Oktober", "November", "Desember",
+] as const;
+
+/**
+ * Tahun laporan bulanan dari query string (`tahun`), dibatasi antara tahun
+ * transaksi pertama dan tahun berjalan. Juga daftar tahun untuk pilihan.
+ */
+export async function getMonthlyYearOptions(
+  rawYear: string | null | undefined,
+  todayKey: string,
+) {
+  const currentYear = Number(todayKey.slice(0, 4));
+  const firstYear = Math.min((await getFirstTransactionYear()) ?? currentYear, currentYear);
+  const parsed = Number(rawYear);
+  const year =
+    Number.isInteger(parsed) && parsed >= firstYear && parsed <= currentYear
+      ? parsed
+      : currentYear;
+  const years: number[] = [];
+  for (let y = currentYear; y >= firstYear; y -= 1) years.push(y);
+  return { year, years, currentYear };
+}
+
+/**
+ * Rekap 12 bulan untuk `year` beserta bulan yang sama tahun sebelumnya.
+ * Filter cabang/staff mengikuti filter laporan; tanggal diabaikan.
+ */
+export async function getMonthlyReport(
+  year: number,
+  entity: { branchId?: string; staffId?: string },
+) {
+  const { sales, expenses, shiftCounts } = await getMonthlyTotals({
+    fromKey: `${year - 1}-01-01`,
+    toKey: `${year}-12-31`,
+    ...entity,
+  });
+  const salesBy = new Map(sales.map((row) => [row.month, row]));
+  const expenseBy = new Map(expenses.map((row) => [row.month, row.totalExpenses]));
+  const shiftBy = new Map(shiftCounts.map((row) => [row.month, row.shiftCount]));
+
+  const monthTotals = (key: string) => {
+    const sale = salesBy.get(key);
+    const totalSales = sale?.totalSales ?? 0;
+    const totalExpenses = expenseBy.get(key) ?? 0;
+    return {
+      totalSales,
+      cashSales: sale?.cashSales ?? 0,
+      qrisSales: sale?.qrisSales ?? 0,
+      transactionCount: sale?.transactionCount ?? 0,
+      totalExpenses,
+      netSales: totalSales - totalExpenses,
+      shiftCount: shiftBy.get(key) ?? 0,
+    };
+  };
+
+  return MONTH_LABELS.map((label, index) => {
+    const mm = String(index + 1).padStart(2, "0");
+    return {
+      month: `${year}-${mm}`,
+      label,
+      ...monthTotals(`${year}-${mm}`),
+      previous: monthTotals(`${year - 1}-${mm}`),
+    };
+  });
+}
+
+const WEEKDAY_LABELS = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"];
+
+/**
+ * Pola penjualan untuk halaman *Tren omzet*: 24 jam dan 7 hari (Senin dulu),
+ * lengkap dengan nilai nol, plus berapa kali tiap hari muncul dalam periode
+ * agar rata-rata per hari bisa dihitung.
+ */
+export async function getSalesPatternReport(filters: ReportFilters) {
+  const { byHour, byWeekday } = await getSalesPatterns(toDateFilter(filters));
+  const hourMap = new Map(byHour.map((row) => [row.hour, row]));
+  const weekdayMap = new Map(byWeekday.map((row) => [row.weekday, row]));
+
+  const occurrences = Array<number>(7).fill(0);
+  for (
+    let key = filters.fromKey;
+    key <= filters.toKey;
+    key = addDays(key, 1)
+  ) {
+    const isoDay = ((new Date(`${key}T12:00:00+07:00`).getUTCDay() + 6) % 7) + 1;
+    occurrences[isoDay - 1] += 1;
+  }
+
+  return {
+    hours: Array.from({ length: 24 }, (_, hour) => ({
+      hour,
+      total: hourMap.get(hour)?.total ?? 0,
+      count: hourMap.get(hour)?.count ?? 0,
+    })),
+    weekdays: WEEKDAY_LABELS.map((label, index) => {
+      const row = weekdayMap.get(index + 1);
+      const days = occurrences[index];
+      const total = row?.total ?? 0;
+      return {
+        weekday: index + 1,
+        label,
+        total,
+        count: row?.count ?? 0,
+        days,
+        averagePerDay: days > 0 ? Math.round(total / days) : 0,
+      };
+    }),
+  };
+}
+
+/**
  * Deret harian lengkap (hari kosong bernilai 0) untuk halaman *Tren omzet*
  * dan *Pembayaran*: omzet, tunai, QRIS, transaksi, dan pengeluaran per hari.
  */
@@ -324,6 +587,11 @@ export async function getDailyReport(filters: ReportFilters) {
     const totalExpenses = expenseByDay.get(day.date) ?? 0;
     return { ...day, totalExpenses, netSales: day.total - totalExpenses };
   });
+}
+
+/** Persentase laku (terjual ÷ stok awal), 0 bila tidak ada stok. */
+export function sellThroughPercent(sold: number, opening: number) {
+  return opening > 0 ? (sold / opening) * 100 : 0;
 }
 
 export const MAX_EXPORT_ROWS = 10_000;
@@ -370,6 +638,10 @@ export const REPORT_EXPORT_TYPES = [
   "pembayaran",
   "pengeluaran",
   "produk",
+  "stok",
+  "staff",
+  "kas",
+  "bulanan",
   "transaksi",
 ] as const;
 export type ReportExportType = (typeof REPORT_EXPORT_TYPES)[number];
@@ -406,7 +678,13 @@ function allRows<S extends string>(sort: S): TableQuery<S> {
 export async function buildReportCsv(
   type: ReportExportType,
   filters: ReportFilters,
-  options: { paymentMethod?: PaymentMethod; shift?: ReportShiftListFilter } = {},
+  options: {
+    paymentMethod?: PaymentMethod;
+    shift?: ReportShiftListFilter;
+    stockPerBranch?: boolean;
+    cashView?: CashView;
+    year?: number;
+  } = {},
 ) {
   switch (type) {
     case "keuangan":
@@ -461,6 +739,72 @@ export async function buildReportCsv(
       return csvFile(type, filters,
         ["Produk", "Kategori", "Terjual", "Transaksi", "Omzet"],
         rows.map((r) => [r.productName, r.category, r.quantity, r.transactionCount, r.revenue]));
+    }
+
+    case "stok": {
+      const perBranch = options.stockPerBranch ?? false;
+      const rows = await getReportStock(filters, { perBranch });
+      return csvFile(type, filters,
+        ["Produk", "Kategori", ...(perBranch ? ["Cabang"] : []), "Stok awal", "Terjual", "Sisa", "Laku (%)", "Nilai sisa", "Shift habis", "Jumlah shift"],
+        rows.map((r) => [
+          r.productName, r.category, ...(perBranch ? [r.branchName] : []),
+          r.openingStock, r.soldQty, r.remaining,
+          Math.round(sellThroughPercent(r.soldQty, r.openingStock) * 10) / 10,
+          r.remainingValue, r.soldOutShifts, r.shiftCount,
+        ]));
+    }
+
+    case "staff": {
+      const rows = await getStaffReport(filters);
+      return csvFile(type, filters,
+        ["Staff", "Jumlah shift", "Omzet", "Rata-rata omzet per shift", "Transaksi", "Pengeluaran", "Hasil setelah pengeluaran", "Kas kurang", "Kas lebih", "Total selisih kas", "Shift dengan selisih"],
+        rows.map((r) => [
+          r.staffName, r.shiftCount, r.totalSales, r.averagePerShift, r.transactionCount,
+          r.totalExpenses, r.netSales, r.cashShortage, r.cashOverage, r.cashDifference, r.varianceShifts,
+        ]));
+    }
+
+    case "kas": {
+      const view = options.cashView ?? "shift";
+      if (view === "shift") {
+        const { rows } = await getCashReport(filters, allRows("openedAt"));
+        if (rows.length > MAX_EXPORT_ROWS) tooManyRows();
+        return csvFile(type, filters,
+          ["Dibuka", "Ditutup", "Status", "Staff", "Cabang", "Modal", "Penjualan tunai", "Pengeluaran", "Kas seharusnya", "Kas seharusnya (tersimpan)", "Kas dihitung", "Selisih", "Shift"],
+          rows.map((r) => [
+            formatDateTime(r.openedAt), r.closedAt ? formatDateTime(r.closedAt) : "",
+            r.status === "OPEN" ? "AKTIF" : "SELESAI", r.staffName, r.branchName,
+            r.openingCash, r.cashSales, r.totalExpenses, r.expectedCash,
+            r.storedExpectedCash, r.closingCash,
+            r.status === "OPEN" ? "" : (r.cashDifference ?? 0), r.id,
+          ]));
+      }
+      const rows = await getCashSummaryReport(filters, view);
+      return csvFile(type, filters,
+        [view === "hari" ? "Tanggal buka" : "Cabang", "Shift selesai", "Shift aktif", "Modal", "Penjualan tunai", "Pengeluaran", "Kas seharusnya", "Kas dihitung", "Selisih"],
+        rows.map((r) => [
+          r.label, r.closedCount, r.shiftCount - r.closedCount, r.openingCash,
+          r.cashSales, r.totalExpenses, r.expectedCash, r.closingCash, r.cashDifference,
+        ]));
+    }
+
+    case "bulanan": {
+      const year = options.year ?? Number(filters.toKey.slice(0, 4));
+      const rows = await getMonthlyReport(year, {
+        branchId: filters.branchId,
+        staffId: filters.staffId,
+      });
+      const lines = [
+        csvLine(["Bulan", "Omzet", "Tunai", "QRIS", "Transaksi", "Pengeluaran", "Hasil setelah pengeluaran", "Jumlah shift", `Omzet ${year - 1}`, `Hasil ${year - 1}`]),
+        ...rows.map((r) => csvLine([
+          r.month, r.totalSales, r.cashSales, r.qrisSales, r.transactionCount,
+          r.totalExpenses, r.netSales, r.shiftCount, r.previous.totalSales, r.previous.netSales,
+        ])),
+      ];
+      return {
+        filename: `cibom-bulanan-${year}.csv`,
+        content: `\uFEFF${lines.join("\r\n")}`,
+      };
     }
 
     case "transaksi": {

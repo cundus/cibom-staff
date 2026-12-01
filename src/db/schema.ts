@@ -150,6 +150,7 @@ export const shiftExpenses = pgTable(
   },
   (table) => [
     index("shift_expenses_shift_idx").on(table.shiftId),
+    index("shift_expenses_created_at_idx").on(table.createdAt),
     check("shift_expenses_positive_amount", sql`${table.amount} > 0`),
   ],
 );
@@ -212,6 +213,7 @@ export const transactions = pgTable(
     index("transactions_shift_idx").on(table.shiftId),
     index("transactions_created_at_idx").on(table.createdAt),
     index("transactions_branch_idx").on(table.branchId),
+    index("transactions_staff_created_at_idx").on(table.staffId, table.createdAt),
     check("transactions_total_positive", sql`${table.total} > 0`),
     check(
       "transactions_cash_covers_total",

@@ -1,0 +1,413 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { Banknote, Calculator, Coins, Scale, TriangleAlert } from "lucide-react";
+import { DataTable, type DataTableColumn } from "@/components/data-table";
+import { ReportDetailPage } from "@/components/report-page";
+import { Badge } from "@/components/ui/badge";
+import { StatCard } from "@/components/ui/stat-card";
+import { requireAdmin } from "@/lib/auth";
+import {
+  paginateInMemory,
+  parseTableParams,
+  tableHref,
+  type RawSearchParams,
+  type TableParamKeys,
+} from "@/lib/data-table";
+import { formatDate, formatRupiah, formatTime } from "@/lib/format";
+import { cn } from "@/lib/utils";
+import { REPORT_CASH_SORT_KEYS } from "@/queries";
+import {
+  CASH_VIEWS,
+  getCashReport,
+  getCashSummaryReport,
+  getReportContext,
+  type CashView,
+} from "@/services/reports";
+
+export const metadata: Metadata = {
+  title: "Kas & setoran · Laporan",
+};
+
+const PATHNAME = "/admin/laporan/kas";
+
+type ShiftRow = Awaited<ReturnType<typeof getCashReport>>["rows"][number];
+type SummaryRow = Awaited<ReturnType<typeof getCashSummaryReport>>[number];
+
+function Difference({ value }: { value: number | null }) {
+  if (value === null) return <span className="text-muted-foreground">—</span>;
+  return (
+    <span className={cn("font-semibold", value === 0 ? "text-leaf" : "text-[#a0710a]")}>
+      {formatRupiah(value)}
+    </span>
+  );
+}
+
+const shiftColumns: DataTableColumn<ShiftRow>[] = [
+  {
+    id: "openedAt",
+    header: "Shift",
+    sortKey: "openedAt",
+    sortFirst: "desc",
+    cell: (shift) => (
+      <div className="min-w-0">
+        <p className="flex items-center gap-1.5 font-semibold">
+          {formatDate(shift.openedAt, { day: "numeric", month: "short" })}
+          <Badge
+            tone={shift.status === "OPEN" ? "warning" : "success"}
+            className="px-1.5 py-0.5 text-[8px]"
+          >
+            {shift.status === "OPEN" ? "Aktif" : "Selesai"}
+          </Badge>
+        </p>
+        <p className="mt-0.5 truncate text-[9px] text-muted-foreground">
+          {formatTime(shift.openedAt)} · {shift.staffName} · {shift.branchName}
+        </p>
+      </div>
+    ),
+  },
+  {
+    id: "openingCash",
+    header: "Modal",
+    align: "right",
+    hideBelow: "lg",
+    cell: (shift) => formatRupiah(shift.openingCash),
+  },
+  {
+    id: "cashSales",
+    header: "Tunai",
+    sortKey: "cashSales",
+    sortFirst: "desc",
+    align: "right",
+    hideBelow: "md",
+    cell: (shift) => formatRupiah(shift.cashSales),
+  },
+  {
+    id: "totalExpenses",
+    header: "Pengeluaran",
+    align: "right",
+    hideBelow: "lg",
+    cell: (shift) => (
+      <span className={cn(shift.totalExpenses === 0 ? "text-muted-foreground" : "text-berry")}>
+        {formatRupiah(shift.totalExpenses)}
+      </span>
+    ),
+  },
+  {
+    id: "expectedCash",
+    header: "Seharusnya",
+    sortKey: "expectedCash",
+    sortFirst: "desc",
+    align: "right",
+    cell: (shift) => (
+      <>
+        <span className="font-bold">{formatRupiah(shift.expectedCash)}</span>
+        {shift.expectedMismatch ? (
+          <span
+            className="mt-0.5 flex items-center justify-end gap-0.5 text-[9px] text-berry"
+            title="Kas seharusnya saat tutup shift berbeda dengan hitungan dari transaksi dan pengeluaran saat ini."
+          >
+            <TriangleAlert className="size-3" />
+            tersimpan {formatRupiah(shift.storedExpectedCash ?? 0)}
+          </span>
+        ) : shift.status === "OPEN" ? (
+          <span className="block text-[9px] text-muted-foreground">berjalan</span>
+        ) : null}
+      </>
+    ),
+  },
+  {
+    id: "closingCash",
+    header: "Dihitung",
+    sortKey: "closingCash",
+    sortFirst: "desc",
+    align: "right",
+    hideBelow: "sm",
+    cell: (shift) =>
+      shift.closingCash === null ? (
+        <span className="text-muted-foreground">—</span>
+      ) : (
+        formatRupiah(shift.closingCash)
+      ),
+  },
+  {
+    id: "cashDifference",
+    header: "Selisih",
+    sortKey: "cashDifference",
+    align: "right",
+    cell: (shift) => (
+      <Difference value={shift.status === "OPEN" ? null : (shift.cashDifference ?? 0)} />
+    ),
+  },
+];
+
+const SUMMARY_SORT_KEYS = [
+  "label",
+  "closedCount",
+  "cashSales",
+  "expectedCash",
+  "closingCash",
+  "cashDifference",
+] as const;
+
+function summaryColumns(view: "hari" | "cabang"): DataTableColumn<SummaryRow>[] {
+  return [
+    {
+      id: "label",
+      header: view === "hari" ? "Tanggal buka" : "Cabang",
+      sortKey: "label",
+      sortFirst: view === "hari" ? "desc" : "asc",
+      cell: (row) => (
+        <div className="min-w-0">
+          <p className="truncate font-semibold">
+            {view === "hari"
+              ? formatDate(`${row.label}T12:00:00+07:00`, {
+                  weekday: "short",
+                  day: "numeric",
+                  month: "short",
+                  year: "numeric",
+                })
+              : row.label}
+          </p>
+          {row.shiftCount > row.closedCount ? (
+            <p className="mt-0.5 text-[9px] text-muted-foreground">
+              {row.shiftCount - row.closedCount} shift masih aktif (tidak dihitung)
+            </p>
+          ) : null}
+        </div>
+      ),
+    },
+    {
+      id: "closedCount",
+      header: "Shift",
+      sortKey: "closedCount",
+      sortFirst: "desc",
+      align: "right",
+      hideBelow: "lg",
+      cell: (row) => row.closedCount,
+    },
+    {
+      id: "openingCash",
+      header: "Modal",
+      align: "right",
+      hideBelow: "lg",
+      cell: (row) => formatRupiah(row.openingCash),
+    },
+    {
+      id: "cashSales",
+      header: "Tunai",
+      sortKey: "cashSales",
+      sortFirst: "desc",
+      align: "right",
+      hideBelow: "md",
+      cell: (row) => formatRupiah(row.cashSales),
+    },
+    {
+      id: "totalExpenses",
+      header: "Pengeluaran",
+      align: "right",
+      hideBelow: "lg",
+      cell: (row) => formatRupiah(row.totalExpenses),
+    },
+    {
+      id: "expectedCash",
+      header: "Seharusnya",
+      sortKey: "expectedCash",
+      sortFirst: "desc",
+      align: "right",
+      cell: (row) => <span className="font-bold">{formatRupiah(row.expectedCash)}</span>,
+    },
+    {
+      id: "closingCash",
+      header: "Dihitung",
+      sortKey: "closingCash",
+      sortFirst: "desc",
+      align: "right",
+      hideBelow: "sm",
+      cell: (row) => formatRupiah(row.closingCash),
+    },
+    {
+      id: "cashDifference",
+      header: "Selisih",
+      sortKey: "cashDifference",
+      align: "right",
+      cell: (row) => <Difference value={row.closedCount > 0 ? row.cashDifference : null} />,
+    },
+  ];
+}
+
+function firstValue(value: string | string[] | undefined) {
+  return Array.isArray(value) ? value[0] : value;
+}
+
+const VIEW_TABS: { label: string; value: CashView }[] = [
+  { label: "Per shift", value: "shift" },
+  { label: "Per hari", value: "hari" },
+  { label: "Per cabang", value: "cabang" },
+];
+
+export default async function ReportCashPage({
+  searchParams,
+}: {
+  searchParams: Promise<RawSearchParams>;
+}) {
+  await requireAdmin();
+  const params = await searchParams;
+  const context = await getReportContext(params);
+  const rawView = firstValue(params.lihat);
+  const view: CashView = CASH_VIEWS.find((v) => v === rawView) ?? "shift";
+
+  const branchSummary = await getCashSummaryReport(context.filters, "cabang");
+  const totals = branchSummary.reduce(
+    (sum, row) => ({
+      closedCount: sum.closedCount + row.closedCount,
+      activeCount: sum.activeCount + (row.shiftCount - row.closedCount),
+      expectedCash: sum.expectedCash + row.expectedCash,
+      closingCash: sum.closingCash + row.closingCash,
+      cashDifference: sum.cashDifference + row.cashDifference,
+    }),
+    { closedCount: 0, activeCount: 0, expectedCash: 0, closingCash: 0, cashDifference: 0 },
+  );
+
+  const tabs = (keys: TableParamKeys) => (
+    <div className="flex rounded-full border border-line bg-white p-0.5">
+      {VIEW_TABS.map((tab) => {
+        const active = view === tab.value;
+        return (
+          <Link
+            key={tab.value}
+            href={tableHref(PATHNAME, params, {
+              lihat: tab.value === "shift" ? null : tab.value,
+              [keys.page]: null,
+              [keys.sort]: null,
+              [keys.dir]: null,
+              [keys.q]: null,
+            })}
+            scroll={false}
+            aria-current={active ? "true" : undefined}
+            className={cn(
+              "rounded-full px-2.5 py-1 text-[10px] font-semibold transition",
+              active ? "bg-espresso text-white" : "text-muted-foreground hover:text-ink",
+            )}
+          >
+            {tab.label}
+          </Link>
+        );
+      })}
+    </div>
+  );
+
+  let table: React.ReactNode;
+  if (view === "shift") {
+    const state = parseTableParams(params, {
+      sortKeys: REPORT_CASH_SORT_KEYS,
+      defaultSort: { key: "openedAt", dir: "desc" },
+    });
+    const { rows, total } = await getCashReport(context.filters, state);
+    table = (
+      <DataTable
+        title="Kas per shift"
+        description={`${total} shift · kas seharusnya = modal + penjualan tunai − pengeluaran`}
+        actions={tabs(state.keys)}
+        columns={shiftColumns}
+        rows={rows}
+        total={total}
+        state={state}
+        pathname={PATHNAME}
+        searchParams={params}
+        getRowKey={(shift) => shift.id}
+        getRowHref={(shift) => `/shifts/${shift.id}`}
+        search={{ placeholder: "Cari nama staff atau cabang" }}
+        showPageSize
+        empty={{
+          icon: <Coins className="size-5" />,
+          title: "Tidak ada shift",
+          description: "Belum ada shift pada periode dan filter ini.",
+        }}
+      />
+    );
+  } else {
+    const state = parseTableParams(params, {
+      sortKeys: SUMMARY_SORT_KEYS,
+      defaultSort: view === "hari" ? { key: "label", dir: "desc" } : { key: "expectedCash", dir: "desc" },
+    });
+    const summary =
+      view === "cabang"
+        ? branchSummary
+        : await getCashSummaryReport(context.filters, "hari");
+    const { rows, total } = paginateInMemory(summary, state, {
+      sortValues: {
+        label: (r) => r.label,
+        closedCount: (r) => r.closedCount,
+        cashSales: (r) => r.cashSales,
+        expectedCash: (r) => r.expectedCash,
+        closingCash: (r) => r.closingCash,
+        cashDifference: (r) => r.cashDifference,
+      },
+      searchText: view === "cabang" ? (r) => r.label : undefined,
+    });
+    table = (
+      <DataTable
+        title={view === "hari" ? "Kas per hari" : "Kas per cabang"}
+        description="Hanya shift yang sudah ditutup."
+        actions={tabs(state.keys)}
+        columns={summaryColumns(view)}
+        rows={rows}
+        total={total}
+        state={state}
+        pathname={PATHNAME}
+        searchParams={params}
+        getRowKey={(row) => row.key}
+        search={view === "cabang" ? { placeholder: "Cari nama cabang" } : undefined}
+        showPageSize
+        empty={{
+          icon: <Coins className="size-5" />,
+          title: "Tidak ada shift",
+          description: "Belum ada shift pada periode dan filter ini.",
+        }}
+      />
+    );
+  }
+
+  return (
+    <ReportDetailPage
+      pathname={PATHNAME}
+      title="Kas & setoran"
+      description="Rekonsiliasi kas per shift berdasarkan tanggal buka shift. Kas seharusnya dihitung dengan rumus yang sama seperti saat tutup shift."
+      context={context}
+      exportType="kas"
+      extraParams={{ lihat: view === "shift" ? undefined : view }}
+    >
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-4 xl:grid-cols-4">
+        <StatCard
+          label="Kas seharusnya"
+          value={formatRupiah(totals.expectedCash)}
+          icon={<Calculator className="size-4" />}
+          hint={`${totals.closedCount} shift ditutup`}
+        />
+        <StatCard
+          label="Kas dihitung"
+          value={formatRupiah(totals.closingCash)}
+          icon={<Banknote className="size-4" />}
+          accent="leaf"
+          hint="Hitungan staff saat tutup shift"
+        />
+        <StatCard
+          label="Total selisih"
+          value={formatRupiah(totals.cashDifference)}
+          icon={<Scale className="size-4" />}
+          accent={totals.cashDifference === 0 ? "leaf" : "sun"}
+          hint="Dihitung − seharusnya"
+        />
+        <StatCard
+          label="Shift aktif"
+          value={`${totals.activeCount}`}
+          icon={<Coins className="size-4" />}
+          accent="neutral"
+          hint="Belum masuk hitungan kas"
+        />
+      </div>
+
+      {table}
+    </ReportDetailPage>
+  );
+}

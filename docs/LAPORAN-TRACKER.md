@@ -15,15 +15,15 @@ Status: `Belum` · `Dikerjakan` · `Review` · `Selesai` · `Ditunda`
 | L03 | Keterangan dasar tanggal di ikhtisar | 1 | Rendah | Review | |
 | L04 | Filter dan urutan tambahan di riwayat shift | 1 | Sedang | Review | |
 | L05 | Perbandingan dengan periode sebelumnya | 1 | Sedang | Review | |
-| L06 | Laporan *Stok & sisa* | 2 | Tinggi | Belum | Data dari `shift_stock` |
-| L07 | Laporan *Kinerja staff* | 2 | Tinggi | Belum | |
-| L08 | Laporan *Kas & setoran* | 2 | Tinggi | Belum | Lanjut di L13 |
-| L09 | Laporan *Rekap bulanan* | 2 | Sedang | Belum | Di luar batas 92 hari |
-| L10 | Pola jam ramai dan hari dalam seminggu | 2 | Rendah | Belum | |
+| L06 | Laporan *Stok & sisa* | 2 | Tinggi | Review | Data dari `shift_stock` |
+| L07 | Laporan *Kinerja staff* | 2 | Tinggi | Review | |
+| L08 | Laporan *Kas & setoran* | 2 | Tinggi | Review | Lanjut di L13 |
+| L09 | Laporan *Rekap bulanan* | 2 | Sedang | Review | Di luar batas 92 hari |
+| L10 | Pola jam ramai dan hari dalam seminggu | 2 | Rendah | Review | |
 | L11 | Kategori pengeluaran | 3 | Sedang | Belum | Bersama F01 |
 | L12 | Referensi QRIS dan rekonsiliasi | 3 | Sedang | Belum | Bersama F03 |
 | L13 | Setoran aktual vs kas wajib setor | 3 | Sedang | Belum | Bersama F04 |
-| L14 | Index tambahan untuk filter laporan | Optimasi | Rendah | Belum | |
+| L14 | Index tambahan untuk filter laporan | Optimasi | Rendah | Review | |
 
 ## Kondisi awal (hasil review)
 
@@ -147,3 +147,10 @@ Dikerjakan bersama Fase 1 di [`ROADMAP.md`](ROADMAP.md) karena alur inputnya iku
 | 1 Des 2026 | L04 | Riwayat shift: tab status (`status=aktif\|selesai`), tombol "Ada selisih" (`selisih=1`), kolom pengeluaran bisa diurutkan. Filter ikut ke ekspor CSV `shift`. |
 | 1 Des 2026 | L05 | Perbandingan dengan periode sebelumnya (panjang sama) di kartu omzet, transaksi, pengeluaran, hasil bersih (ikhtisar) dan omzet, hasil bersih (*Tren omzet*). Komponen `PeriodChange`. |
 | 1 Des 2026 | L01–L05 | Status *Review*: typecheck & lint lolos, belum dicoba di browser karena database lokal (Docker) tidak berjalan. |
+| 1 Des 2026 | L06 | Halaman `/admin/laporan/stok`: stok awal, terjual, sisa tercatat, % laku, nilai sisa, shift habis; tampilan per produk atau per cabang (`per=cabang`). Dikelompokkan per `product_id` seperti L01. Dasar tanggal buka shift, jadi total terjual bisa beda dengan *Produk terjual* untuk shift yang melewati batas periode. CSV `stok`. |
+| 1 Des 2026 | L07 | Halaman `/admin/laporan/staff`: shift, omzet (waktu transaksi, totalnya sama dengan ikhtisar), rata-rata per shift, transaksi, pengeluaran, selisih kas kurang/lebih, shift dengan selisih. Klik baris membuka riwayat shift staff itu. CSV `staff`. |
+| 1 Des 2026 | L08 | Halaman `/admin/laporan/kas` dengan tampilan per shift (paginasi di DB), per hari, dan per cabang (`lihat=`). Kas seharusnya memakai `calculateExpectedCash`; bila beda dengan `shifts.expected_cash` diberi tanda. Ringkasan hari/cabang hanya shift selesai. CSV `kas`. |
+| 1 Des 2026 | L09 | Halaman `/admin/laporan/bulanan` dengan filter tahun (`tahun=`), agregasi `GROUP BY` bulan untuk tahun terpilih dan tahun lalu (3 query). Perbandingan kartu memakai bulan yang sudah berjalan saja. CSV `bulanan`. |
+| 1 Des 2026 | L10 | Bagian *Jam ramai* (24 jam) dan *Hari dalam seminggu* (rata-rata per hari) di halaman *Tren omzet*. |
+| 1 Des 2026 | L14 | Index `transactions (staff_id, created_at)` dan `shift_expenses (created_at)`, migrasi `drizzle/0004_report_indexes.sql` (belum dijalankan). |
+| 1 Des 2026 | L06–L10, L14 | Status *Review*: typecheck & lint lolos, SQL diperiksa dari hasil generate; belum dicoba di browser/DB. |

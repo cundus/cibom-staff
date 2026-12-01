@@ -13,10 +13,12 @@ import {
 } from "@/lib/data-table";
 import { formatDate, formatRupiah } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { SalesPatterns } from "@/components/sales-patterns";
 import {
   getDailyReport,
   getPreviousPeriodTotals,
   getReportContext,
+  getSalesPatternReport,
 } from "@/services/reports";
 
 export const metadata: Metadata = {
@@ -97,9 +99,10 @@ export default async function ReportSalesTrendPage({
     sortKeys: SORT_KEYS,
     defaultSort: { key: "date", dir: "desc" },
   });
-  const [days, previous] = await Promise.all([
+  const [days, previous, patterns] = await Promise.all([
     getDailyReport(context.filters),
     getPreviousPeriodTotals(context.filters),
+    getSalesPatternReport(context.filters),
   ]);
   const { rows, total } = paginateInMemory(days, state, {
     sortValues: {
@@ -189,6 +192,8 @@ export default async function ReportSalesTrendPage({
           <DailySalesChart days={days} height={220} />
         </div>
       </section>
+
+      <SalesPatterns patterns={patterns} />
 
       <DataTable
         title="Rincian per hari"
