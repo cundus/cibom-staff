@@ -314,7 +314,7 @@ export default async function AdminDashboardPage() {
             {data.topProducts.length > 0 ? (
               <div className="mt-4 space-y-3.5">
                 {data.topProducts.map((product, index) => (
-                  <div key={product.productName}>
+                  <div key={product.productKey}>
                     <div className="flex items-center gap-2">
                       <span className="grid size-5 shrink-0 place-items-center rounded-md bg-[#f5ede4] text-[9px] font-bold text-[#846d59]">
                         {index + 1}

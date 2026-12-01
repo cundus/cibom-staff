@@ -1,8 +1,13 @@
 # Roadmap CIBOM Staff
 
-Terakhir diperbarui: 12 November 2026.
+Terakhir diperbarui: 1 Desember 2026.
 
 Dokumen ini berisi rencana pelengkapan fitur dan struktur navigasi yang dituju. Urutan fase mengikuti risiko bisnis: tutup celah kerugian dulu (lihat [`AUDIT-FRAUD.md`](AUDIT-FRAUD.md)), baru tambah kapabilitas baru.
+
+Dokumen pelacakan terkait:
+
+- [`TECH-FIXES.md`](TECH-FIXES.md): perbaikan teknis hasil review kode (keamanan, integritas data, bersih-bersih).
+- [`LAPORAN-TRACKER.md`](LAPORAN-TRACKER.md): status per tugas untuk kelengkapan laporan (lihat bagian *Kelengkapan laporan* di bawah).
 
 ## Struktur navigasi
 
@@ -23,7 +28,7 @@ Semua menu didefinisikan di `src/lib/navigation.ts` (`navGroups`). Setiap item m
 | --- | --- | --- |
 | Staff | Ruang jualan | Beranda, Jualan, Riwayat shift |
 | Staff | Kinerja* | Jadwal*, Target & komisi* |
-| Admin/Supervisor | Pantau | Ringkasan, Shift berjalan*, Laporan penjualan |
+| Admin/Supervisor | Pantau | Ringkasan, Shift berjalan*, Laporan penjualan (sub-menu tambahan: Stok & sisa*, Kinerja staff*, Kas & setoran*, Rekap bulanan*) |
 | Admin/Supervisor | Persetujuan* | Pengeluaran*, Setoran*, Pengajuan master* |
 | Admin | Inventori* | Stok pusat*, Distribusi*, Retur & waste* |
 | Admin | Data master | Produk, Kategori*, Cabang, Staff |
@@ -36,12 +41,14 @@ Grup baru baru muncul di sidebar setelah halamannya benar-benar ada. Jangan tamb
 
 Sumber: [`AUDIT-FRAUD.md`](AUDIT-FRAUD.md). Ini prioritas tertinggi karena celah F01–F03 memungkinkan kerugian langsung dengan selisih kas nol.
 
-- [ ] **Harga dikunci dari master** (F02). Server mengambil `sellPrice` dari tabel `products` saat buka shift. Perubahan harga hanya lewat admin, atau lewat pengajuan yang disetujui.
+- [x] **Harga dikunci dari master** (F02). Server mengambil `sellPrice` dari tabel `products` saat buka shift (TECH-FIXES T01). Sisa celah: staff masih bisa membuat produk baru dengan harga bebas; ditutup lewat *Pengajuan master* di Fase 2.
 - [ ] **Persetujuan pengeluaran** (F01). Status `PENDING/APPROVED/REJECTED`, foto bukti, dan batas nominal. Hanya pengeluaran yang disetujui mengurangi kewajiban setor. → menu *Persetujuan › Pengeluaran*.
 - [ ] **Bukti QRIS** (F03). Wajib nomor referensi atau foto bukti per transaksi QRIS, ditambah rekonsiliasi dengan mutasi rekening.
 - [ ] **Serah-terima stok dan setoran** (F04). Hitung stok fisik saat tutup shift, input setoran, lalu verifikasi oleh admin. → menu *Persetujuan › Setoran*.
 - [ ] **Nonaktif paksa dan cabut sesi** (F05, F06). Kolom `sessionVersion` di `users` yang dicek di setiap request. Admin bisa menutup paksa shift aktif.
-- [ ] **Rate limit login dan pesan error generik** (F07).
+  - [x] Cabut sesi: `session_version`, otomatis saat ganti password/nonaktif, dan tombol *Keluarkan dari semua perangkat* (TECH-FIXES T06).
+  - [ ] Tutup paksa shift aktif oleh admin.
+- [x] **Rate limit login dan pesan error generik** (F07). TECH-FIXES T03 dan T04.
 - [ ] **Audit log** (F08). Tabel `audit_logs` (aktor, aksi, entitas, data sebelum/sesudah). → menu *Sistem › Audit log*.
 - [ ] **Idempotency key** untuk transaksi dan pengeluaran, supaya kirim ulang tidak membuat catatan ganda.
 
@@ -57,6 +64,15 @@ Sumber: [`AUDIT-FRAUD.md`](AUDIT-FRAUD.md). Ini prioritas tertinggi karena celah
   - [x] `/omzet`, `/cabang`, `/pembayaran`, `/pengeluaran`, `/produk`, `/transaksi`. Navigasi antar-detail lewat sub-menu *Laporan penjualan* di sidebar (desktop) dan baris chip di atas halaman (mobile). Kerangka halaman, filter, dan tombol ekspor ada di `src/components/report-page.tsx`; ekspor CSV per halaman lewat `/api/admin/reports/export?type=…`.
 - [ ] **Pagination** detail shift (batas 200 transaksi sekarang) dan laporan (di halaman detail laporan di atas).
 - [ ] **Void / koreksi transaksi** dengan alasan dan persetujuan.
+
+## Kelengkapan laporan
+
+Hasil review fitur laporan (1 Desember 2026). Laporan yang ada sudah cukup untuk memantau omzet, tapi data stok, kinerja staff, dan rekonsiliasi kas sudah tersimpan di database tanpa laporan. Rincian, kriteria selesai, dan status per tugas ada di [`LAPORAN-TRACKER.md`](LAPORAN-TRACKER.md).
+
+- [ ] **Tahap 1, perbaikan laporan yang ada** (L01–L05): pengelompokan produk per ID, cabang tanpa penjualan tetap tampil, keterangan dasar tanggal, filter riwayat shift, dan perbandingan dengan periode sebelumnya.
+- [ ] **Tahap 2, laporan baru dari data yang sudah ada** (L06–L10): *Stok & sisa*, *Kinerja staff*, *Kas & setoran*, *Rekap bulanan*, dan pola jam ramai. Tidak perlu perubahan skema.
+- [ ] **Tahap 3, butuh perubahan skema** (L11–L13): kategori pengeluaran (bersama F01), referensi QRIS (F03), dan setoran aktual (F04). Dikerjakan bersama Fase 1.
+- [ ] **Optimasi** (L14): index tambahan untuk filter staff dan pengeluaran.
 
 ## Fase 3 — Inventori
 
@@ -80,6 +96,7 @@ Sumber: [`AUDIT-FRAUD.md`](AUDIT-FRAUD.md). Ini prioritas tertinggi karena celah
 
 ## Fondasi teknis (berjalan paralel)
 
+- [ ] Perbaikan teknis hasil review kode: P1 dan P2 selesai, P3 belum. Lihat [`TECH-FIXES.md`](TECH-FIXES.md).
 - [ ] Perluas tes: alur shift, transaksi bersamaan, otorisasi per role.
 - [ ] CI: typecheck, lint, dan tes di setiap push.
 - [ ] Error monitoring dan backup database terjadwal.

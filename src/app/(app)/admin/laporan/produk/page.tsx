@@ -138,7 +138,7 @@ export default async function ReportProductsPage({
         state={state}
         pathname={PATHNAME}
         searchParams={params}
-        getRowKey={(product) => product.productName}
+        getRowKey={(product) => product.productKey}
         search={{ placeholder: "Cari nama produk atau kategori" }}
         showPageSize
         empty={{

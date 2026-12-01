@@ -1,10 +1,12 @@
 import { fillDailySeries } from "@/lib/daily-series";
 import { formatDateTime, jakartaRange } from "@/lib/format";
 import {
+  addDays,
   parseReportFilters,
   type ReportSearchParams,
 } from "@/lib/report-filters";
 import {
+  getActiveReportBranches,
   getExpenseTotalsByBranch,
   getExpenseTotalsByDay,
   getReportExpenses,
@@ -13,9 +15,11 @@ import {
   getReportShifts,
   getReportShiftStats,
   getShiftSalesAggregates,
+  getShiftTotalsByBranch,
   listReportShifts,
   listReportTransactions,
   type PaymentMethod,
+  type ReportShiftListFilter,
 } from "@/queries/reports";
 import {
   getBranchSales,
@@ -45,6 +49,68 @@ export async function getReportContext(query: ReportSearchParams) {
 
 export type ReportContext = Awaited<ReturnType<typeof getReportContext>>;
 
+/** Nilai `status` di query string riwayat shift. */
+export const SHIFT_STATUS_PARAMS = { aktif: "OPEN", selesai: "CLOSED" } as const;
+export type ShiftStatusParam = keyof typeof SHIFT_STATUS_PARAMS;
+
+/**
+ * Baca filter riwayat shift dari query string (`status=aktif|selesai`,
+ * `selisih=1`). Dipakai halaman *Riwayat shift* dan ekspor CSV `shift`.
+ */
+export function parseShiftListFilter(raw: {
+  status?: string | null;
+  selisih?: string | null;
+}): ReportShiftListFilter & { statusParam?: ShiftStatusParam } {
+  const statusParam =
+    raw.status && raw.status in SHIFT_STATUS_PARAMS
+      ? (raw.status as ShiftStatusParam)
+      : undefined;
+  return {
+    statusParam,
+    status: statusParam ? SHIFT_STATUS_PARAMS[statusParam] : undefined,
+    varianceOnly: raw.selisih === "1",
+  };
+}
+
+/** Rentang dengan panjang yang sama, tepat sebelum rentang filter. */
+export function previousPeriod(filters: ReportFilters): ReportFilters {
+  const days =
+    Math.round(
+      (new Date(`${filters.toKey}T12:00:00+07:00`).getTime() -
+        new Date(`${filters.fromKey}T12:00:00+07:00`).getTime()) /
+        86_400_000,
+    ) + 1;
+  return {
+    ...filters,
+    fromKey: addDays(filters.fromKey, -days),
+    toKey: addDays(filters.fromKey, -1),
+  };
+}
+
+/**
+ * Total omzet, transaksi, pengeluaran, dan hasil bersih untuk periode
+ * sebelumnya (filter cabang/staff sama), untuk perbandingan di kartu ringkasan.
+ */
+export async function getPreviousPeriodTotals(filters: ReportFilters) {
+  const range = previousPeriod(filters);
+  const [metrics, expenses] = await Promise.all([
+    getSalesMetrics(toDateFilter(range)),
+    getExpenseTotalsByBranch(range),
+  ]);
+  const totalExpenses = expenses.reduce((sum, row) => sum + row.totalExpenses, 0);
+  return {
+    range: { fromKey: range.fromKey, toKey: range.toKey },
+    totalSales: metrics.totalSales,
+    totalTransactions: metrics.totalTransactions,
+    totalExpenses,
+    netSales: metrics.totalSales - totalExpenses,
+  };
+}
+
+export type PreviousPeriodTotals = Awaited<
+  ReturnType<typeof getPreviousPeriodTotals>
+>;
+
 /** Jumlah baris shift dan pengeluaran terbaru yang tampil di halaman ringkasan. */
 export const REPORT_HUB_RECENT_LIMIT = 5;
 
@@ -68,6 +134,9 @@ export async function getReportData(filters: ReportFilters) {
     { staffOptions, branchOptions },
     recentExpenses,
     expenseByBranch,
+    activeBranches,
+    shiftTotalsByBranch,
+    previous,
   ] = await Promise.all([
     getSalesMetrics(dateFilter),
     getDailySeries(dateFilter),
@@ -79,6 +148,9 @@ export async function getReportData(filters: ReportFilters) {
     getReportFilterOptions(),
     getReportExpenses(filters, REPORT_HUB_RECENT_LIMIT),
     getExpenseTotalsByBranch(filters),
+    getActiveReportBranches(filters),
+    getShiftTotalsByBranch(filters),
+    getPreviousPeriodTotals(filters),
   ]);
 
   // Active shifts keep their live totals in the transactions table, so derive
@@ -101,6 +173,7 @@ export async function getReportData(filters: ReportFilters) {
       totalExpenses,
       netSales: metrics.totalSales - totalExpenses,
     },
+    previous,
     series,
     topProducts,
     recentTransactions,
@@ -109,7 +182,12 @@ export async function getReportData(filters: ReportFilters) {
       createdAt: row.createdAt.toISOString(),
     })),
     expenseCount,
-    branchRows: mergeBranchExpenses(branchSales, expenseByBranch),
+    branchRows: mergeBranchReport(filters, {
+      branches: activeBranches,
+      sales: branchSales,
+      expenses: expenseByBranch,
+      shifts: shiftTotalsByBranch,
+    }),
     shifts: shiftRows.map((row) => {
       const aggregate = aggregateByShift.get(row.id);
       const totalSales = aggregate?.totalSales ?? row.totalSales;
@@ -134,40 +212,100 @@ export async function getReportData(filters: ReportFilters) {
 
 type BranchSalesRow = Awaited<ReturnType<typeof getBranchSales>>[number];
 type BranchExpenseRow = Awaited<ReturnType<typeof getExpenseTotalsByBranch>>[number];
+type BranchShiftRow = Awaited<ReturnType<typeof getShiftTotalsByBranch>>[number];
 
-/** Gabungkan omzet per cabang dengan total pengeluaran shift di cabang tersebut. */
-function mergeBranchExpenses(
-  branchSales: BranchSalesRow[],
-  expenseTotals: BranchExpenseRow[],
+/**
+ * Satu baris per cabang: cabang aktif (sesuai filter cabang) selalu tampil
+ * walau tanpa penjualan, ditambah cabang lain yang punya data di periode itu.
+ * Saat filter staff aktif, hanya cabang yang punya data yang ditampilkan.
+ *
+ * Omzet dan pengeluaran memakai waktu pencatatan; jumlah shift, rata-rata per
+ * shift, dan selisih kas memakai tanggal buka shift.
+ */
+function mergeBranchReport(
+  filters: ReportFilters,
+  data: {
+    branches: { branchId: string; branchName: string }[];
+    sales: BranchSalesRow[];
+    expenses: BranchExpenseRow[];
+    shifts: BranchShiftRow[];
+  },
 ) {
-  const byBranch = new Map(
-    branchSales.map((row) => [row.branchId, { ...row, totalExpenses: 0, expenseCount: 0 }]),
-  );
-  for (const expense of expenseTotals) {
-    const branch = byBranch.get(expense.branchId) ?? {
-      branchId: expense.branchId,
-      branchName: expense.branchName,
-      totalSales: 0,
-      transactionCount: 0,
-      totalExpenses: 0,
-      expenseCount: 0,
-    };
-    branch.totalExpenses += expense.totalExpenses;
-    branch.expenseCount += expense.expenseCount;
-    byBranch.set(expense.branchId, branch);
+  const byBranch = new Map<
+    string,
+    {
+      branchId: string;
+      branchName: string;
+      totalSales: number;
+      transactionCount: number;
+      totalExpenses: number;
+      expenseCount: number;
+      shiftCount: number;
+      shiftSales: number;
+      cashDifference: number;
+    }
+  >();
+  const ensure = (branchId: string, branchName: string) => {
+    let row = byBranch.get(branchId);
+    if (!row) {
+      row = {
+        branchId,
+        branchName,
+        totalSales: 0,
+        transactionCount: 0,
+        totalExpenses: 0,
+        expenseCount: 0,
+        shiftCount: 0,
+        shiftSales: 0,
+        cashDifference: 0,
+      };
+      byBranch.set(branchId, row);
+    }
+    return row;
+  };
+
+  if (!filters.staffId) {
+    for (const branch of data.branches) ensure(branch.branchId, branch.branchName);
   }
+  for (const sale of data.sales) {
+    const row = ensure(sale.branchId, sale.branchName);
+    row.totalSales += sale.totalSales;
+    row.transactionCount += sale.transactionCount;
+  }
+  for (const expense of data.expenses) {
+    const row = ensure(expense.branchId, expense.branchName);
+    row.totalExpenses += expense.totalExpenses;
+    row.expenseCount += expense.expenseCount;
+  }
+  for (const shift of data.shifts) {
+    const row = ensure(shift.branchId, shift.branchName);
+    row.shiftCount += shift.shiftCount;
+    row.shiftSales += shift.shiftSales;
+    row.cashDifference += shift.cashDifference;
+  }
+
   return [...byBranch.values()]
-    .map((row) => ({ ...row, netSales: row.totalSales - row.totalExpenses }))
-    .sort((a, b) => b.totalSales - a.totalSales);
+    .map(({ shiftSales, ...row }) => ({
+      ...row,
+      netSales: row.totalSales - row.totalExpenses,
+      averagePerShift:
+        row.shiftCount > 0 ? Math.round(shiftSales / row.shiftCount) : 0,
+    }))
+    .sort(
+      (a, b) =>
+        b.totalSales - a.totalSales || a.branchName.localeCompare(b.branchName),
+    );
 }
 
 /** Data halaman detail *Performa cabang*. */
 export async function getBranchReport(filters: ReportFilters) {
-  const [branchSales, expenseTotals] = await Promise.all([
+  const [branches, sales, expenses, shifts] = await Promise.all([
+    getActiveReportBranches(filters),
     getBranchSales(toDateFilter(filters)),
     getExpenseTotalsByBranch(filters),
+    getShiftTotalsByBranch(filters),
   ]);
-  return mergeBranchExpenses(branchSales, expenseTotals);
+  return mergeBranchReport(filters, { branches, sales, expenses, shifts });
 }
 
 /**
@@ -268,7 +406,7 @@ function allRows<S extends string>(sort: S): TableQuery<S> {
 export async function buildReportCsv(
   type: ReportExportType,
   filters: ReportFilters,
-  options: { paymentMethod?: PaymentMethod } = {},
+  options: { paymentMethod?: PaymentMethod; shift?: ReportShiftListFilter } = {},
 ) {
   switch (type) {
     case "keuangan":
@@ -290,12 +428,15 @@ export async function buildReportCsv(
     case "cabang": {
       const rows = await getBranchReport(filters);
       return csvFile(type, filters,
-        ["Cabang", "Transaksi", "Omzet", "Jumlah pengeluaran", "Pengeluaran", "Hasil setelah pengeluaran"],
-        rows.map((r) => [r.branchName, r.transactionCount, r.totalSales, r.expenseCount, r.totalExpenses, r.netSales]));
+        ["Cabang", "Transaksi", "Omzet", "Jumlah pengeluaran", "Pengeluaran", "Hasil setelah pengeluaran", "Jumlah shift", "Rata-rata omzet per shift", "Selisih kas"],
+        rows.map((r) => [r.branchName, r.transactionCount, r.totalSales, r.expenseCount, r.totalExpenses, r.netSales, r.shiftCount, r.averagePerShift, r.cashDifference]));
     }
 
     case "shift": {
-      const { rows } = await listReportShifts(filters, allRows("openedAt"));
+      const { rows } = await listReportShifts(
+        { ...filters, ...options.shift },
+        allRows("openedAt"),
+      );
       if (rows.length > MAX_EXPORT_ROWS) tooManyRows();
       return csvFile(type, filters,
         ["Dibuka", "Ditutup", "Status", "Staff", "Cabang", "Transaksi", "Omzet", "Pengeluaran", "Hasil setelah pengeluaran", "Selisih kas", "Shift"],

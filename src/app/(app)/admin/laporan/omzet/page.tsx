@@ -3,6 +3,7 @@ import { Banknote, ReceiptText, TrendingUp, Wallet } from "lucide-react";
 import { DailySalesChart } from "@/components/daily-sales-chart";
 import { DataTable, type DataTableColumn } from "@/components/data-table";
 import { ReportDetailPage } from "@/components/report-page";
+import { PeriodChange } from "@/components/ui/period-change";
 import { StatCard } from "@/components/ui/stat-card";
 import { requireAdmin } from "@/lib/auth";
 import {
@@ -12,7 +13,11 @@ import {
 } from "@/lib/data-table";
 import { formatDate, formatRupiah } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { getDailyReport, getReportContext } from "@/services/reports";
+import {
+  getDailyReport,
+  getPreviousPeriodTotals,
+  getReportContext,
+} from "@/services/reports";
 
 export const metadata: Metadata = {
   title: "Tren omzet · Laporan",
@@ -92,7 +97,10 @@ export default async function ReportSalesTrendPage({
     sortKeys: SORT_KEYS,
     defaultSort: { key: "date", dir: "desc" },
   });
-  const days = await getDailyReport(context.filters);
+  const [days, previous] = await Promise.all([
+    getDailyReport(context.filters),
+    getPreviousPeriodTotals(context.filters),
+  ]);
   const { rows, total } = paginateInMemory(days, state, {
     sortValues: {
       date: (d) => d.date,
@@ -125,6 +133,13 @@ export default async function ReportSalesTrendPage({
           label="Total omzet"
           value={formatRupiah(totalSales)}
           icon={<Banknote className="size-4" />}
+          change={
+            <PeriodChange
+              current={totalSales}
+              previous={previous.totalSales}
+              previousRange={previous.range}
+            />
+          }
           hint={`${totalTransactions} transaksi`}
         />
         <StatCard
@@ -154,6 +169,13 @@ export default async function ReportSalesTrendPage({
           value={formatRupiah(totalSales - totalExpenses)}
           icon={<Wallet className="size-4" />}
           accent={totalSales - totalExpenses >= 0 ? "leaf" : "sun"}
+          change={
+            <PeriodChange
+              current={totalSales - totalExpenses}
+              previous={previous.netSales}
+              previousRange={previous.range}
+            />
+          }
           hint={`Pengeluaran ${formatRupiah(totalExpenses)}`}
         />
       </div>

@@ -14,6 +14,7 @@ import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { db } from "@/db";
 import {
   branches,
+  products,
   shiftExpenses,
   shiftStock,
   shifts,
@@ -23,6 +24,7 @@ import {
 } from "@/db/schema";
 import { jakartaRange } from "@/lib/format";
 import { getAllBranchOptions } from "./branches";
+import { soldProductKey, soldProductName } from "./sales";
 import {
   likePattern,
   transactionConditions,
@@ -114,6 +116,40 @@ export async function getExpenseTotalsByDay(filters: ReportFilters) {
     .groupBy(day);
 }
 
+/** Cabang aktif (atau satu cabang sesuai filter) sebagai dasar laporan per cabang. */
+export async function getActiveReportBranches(filters: ReportFilters) {
+  return db
+    .select({ branchId: branches.id, branchName: branches.name })
+    .from(branches)
+    .where(
+      filters.branchId
+        ? eq(branches.id, filters.branchId)
+        : eq(branches.isActive, true),
+    )
+    .orderBy(branches.name);
+}
+
+/**
+ * Per cabang, untuk shift yang dibuka dalam rentang: jumlah shift, omzet live
+ * dari transaksi shift tersebut, dan total selisih kas shift yang sudah tutup.
+ */
+export async function getShiftTotalsByBranch(filters: ReportFilters) {
+  const shiftSales = sql<number>`(select coalesce(sum(${transactions.total}), 0) from ${transactions} where ${transactions.shiftId} = ${shifts.id})`;
+  return db
+    .select({
+      branchId: shifts.branchId,
+      branchName: branches.name,
+      shiftCount: sql<number>`count(*)`.mapWith(Number),
+      shiftSales: sql<number>`coalesce(sum(${shiftSales}), 0)`.mapWith(Number),
+      cashDifference:
+        sql<number>`coalesce(sum(${shifts.cashDifference}) filter (where ${shifts.status} = 'CLOSED'), 0)`.mapWith(Number),
+    })
+    .from(shifts)
+    .innerJoin(branches, eq(branches.id, shifts.branchId))
+    .where(and(...shiftFilterClauses(filters)))
+    .groupBy(shifts.branchId, branches.name);
+}
+
 /** Ringkasan shift dalam rentang: jumlah per status dan total selisih kas. */
 export async function getReportShiftStats(filters: ReportFilters) {
   const [row] = await db
@@ -182,10 +218,18 @@ export const REPORT_SHIFT_SORT_KEYS = [
   "staffName",
   "branchName",
   "totalSales",
+  "totalExpenses",
   "netSales",
   "cashDifference",
 ] as const;
 export type ReportShiftSortKey = (typeof REPORT_SHIFT_SORT_KEYS)[number];
+
+/** Filter tambahan riwayat shift: status dan hanya shift yang ada selisih kas. */
+export type ReportShiftListFilter = {
+  status?: "OPEN" | "CLOSED";
+  /** Hanya shift selesai dengan selisih kas tidak nol. */
+  varianceOnly?: boolean;
+};
 
 /**
  * Daftar shift untuk halaman detail laporan, dengan sorting, pencarian
@@ -193,10 +237,17 @@ export type ReportShiftSortKey = (typeof REPORT_SHIFT_SORT_KEYS)[number];
  * dihitung langsung dari tabel transaksi agar shift aktif ikut akurat.
  */
 export async function listReportShifts(
-  filters: ReportFilters,
+  filters: ReportFilters & ReportShiftListFilter,
   table: TableQuery<ReportShiftSortKey>,
 ) {
   const clauses = shiftFilterClauses(filters);
+  if (filters.status) clauses.push(eq(shifts.status, filters.status));
+  if (filters.varianceOnly) {
+    clauses.push(
+      eq(shifts.status, "CLOSED"),
+      sql`coalesce(${shifts.cashDifference}, 0) <> 0`,
+    );
+  }
   if (table.q) {
     const pattern = likePattern(table.q);
     clauses.push(
@@ -214,6 +265,7 @@ export async function listReportShifts(
     staffName: sql`lower(${users.name})`,
     branchName: sql`lower(${branches.name})`,
     totalSales,
+    totalExpenses: shiftExpenseTotal,
     netSales,
     cashDifference: shifts.cashDifference,
   };
@@ -437,15 +489,17 @@ export async function listReportTransactions(
 }
 
 /**
- * Penjualan per produk (nama snapshot saat transaksi) dalam rentang filter.
+ * Penjualan per produk dalam rentang filter, dikelompokkan per ID produk dan
+ * memakai nama/kategori terbaru (cadangan: snapshot bila produk dihapus).
  * Jumlah produk kecil, jadi semua baris diambil; sorting & pagination di memori.
  */
 export async function getReportProducts(filters: ReportFilters) {
   const { from, to } = jakartaRange(filters.fromKey, filters.toKey);
   return db
     .select({
-      productName: transactionItems.productName,
-      category: sql<string>`max(${shiftStock.category})`,
+      productKey: soldProductKey,
+      productName: soldProductName,
+      category: sql<string>`coalesce(max(${products.category}), max(${shiftStock.category}))`,
       quantity:
         sql<number>`coalesce(sum(${transactionItems.quantity}), 0)`.mapWith(Number),
       revenue:
@@ -456,6 +510,7 @@ export async function getReportProducts(filters: ReportFilters) {
     .from(transactionItems)
     .innerJoin(transactions, eq(transactions.id, transactionItems.transactionId))
     .innerJoin(shiftStock, eq(shiftStock.id, transactionItems.shiftStockId))
+    .leftJoin(products, eq(products.id, transactionItems.productId))
     .where(
       transactionConditions({
         from,
@@ -464,6 +519,6 @@ export async function getReportProducts(filters: ReportFilters) {
         staffId: filters.staffId,
       }),
     )
-    .groupBy(transactionItems.productName)
+    .groupBy(soldProductKey)
     .orderBy(desc(sql`sum(${transactionItems.quantity})`));
 }

@@ -13,6 +13,7 @@ export function StatCard({
   label,
   value,
   hint,
+  change,
   icon,
   accent = "brand",
   className,
@@ -20,6 +21,8 @@ export function StatCard({
   label: string;
   value: ReactNode;
   hint?: ReactNode;
+  /** Baris perbandingan periode, mis. `<PeriodChange />`. */
+  change?: ReactNode;
   icon?: ReactNode;
   accent?: keyof typeof accentClasses;
   className?: string;
@@ -42,6 +45,9 @@ export function StatCard({
       <div className="mt-2 truncate font-display text-[clamp(1.35rem,2.5vw,1.8rem)] leading-tight font-bold tracking-[-0.02em] text-ink">
         {value}
       </div>
+      {change ? (
+        <div className="mt-1 text-[10px] leading-snug">{change}</div>
+      ) : null}
       {hint ? (
         <div className="mt-1.5 text-[11px] leading-snug text-muted-foreground">{hint}</div>
       ) : null}

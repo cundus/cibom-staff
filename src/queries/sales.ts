@@ -2,6 +2,7 @@ import { asc, desc, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   branches,
+  products,
   shiftStock,
   shifts,
   transactionItems,
@@ -64,11 +65,22 @@ export async function getDailySeries(filters: DateFilter) {
     .orderBy(day);
 }
 
+/**
+ * Kunci pengelompokan item terjual: ID produk, atau nama snapshot (huruf kecil)
+ * bila produknya sudah dihapus. Dengan begitu produk yang diganti namanya
+ * tetap satu baris.
+ */
+export const soldProductKey = sql<string>`coalesce(${transactionItems.productId}::text, 'nama:' || lower(${transactionItems.productName}))`;
+
+/** Nama produk terbaru dari master produk, cadangannya nama snapshot. Pakai bersama `soldProductKey` + left join `products`. */
+export const soldProductName = sql<string>`coalesce(max(${products.name}), max(${transactionItems.productName}))`;
+
 export async function getTopProducts(filters: DateFilter, limit = 5) {
   const condition = transactionConditions(filters);
   return db
     .select({
-      productName: transactionItems.productName,
+      productKey: soldProductKey,
+      productName: soldProductName,
       quantity: sql<number>`sum(${transactionItems.quantity})`.mapWith(Number),
       revenue: sql<number>`sum(${transactionItems.subtotal})`.mapWith(Number),
     })
@@ -77,8 +89,9 @@ export async function getTopProducts(filters: DateFilter, limit = 5) {
       transactions,
       eq(transactions.id, transactionItems.transactionId),
     )
+    .leftJoin(products, eq(products.id, transactionItems.productId))
     .where(condition)
-    .groupBy(transactionItems.productName)
+    .groupBy(soldProductKey)
     .orderBy(desc(sql`sum(${transactionItems.quantity})`))
     .limit(limit);
 }

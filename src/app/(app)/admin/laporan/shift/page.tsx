@@ -1,15 +1,24 @@
 import type { Metadata } from "next";
-import { CalendarRange } from "lucide-react";
+import Link from "next/link";
+import { CalendarRange, Scale } from "lucide-react";
 import { DataTable, type DataTableColumn } from "@/components/data-table";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { ReportDetailPage } from "@/components/report-page";
 import { requireAdmin } from "@/lib/auth";
-import { parseTableParams, type RawSearchParams } from "@/lib/data-table";
+import {
+  parseTableParams,
+  tableHref,
+  type RawSearchParams,
+} from "@/lib/data-table";
 import { formatDate, formatRupiah, formatTime } from "@/lib/format";
 import { listReportShifts, REPORT_SHIFT_SORT_KEYS } from "@/queries";
 import { cn } from "@/lib/utils";
-import { getReportContext } from "@/services/reports";
+import {
+  getReportContext,
+  parseShiftListFilter,
+  type ShiftStatusParam,
+} from "@/services/reports";
 
 export const metadata: Metadata = {
   title: "Riwayat shift · Laporan",
@@ -81,6 +90,8 @@ const columns: DataTableColumn<ShiftRow>[] = [
   {
     id: "totalExpenses",
     header: "Pengeluaran",
+    sortKey: "totalExpenses",
+    sortFirst: "desc",
     align: "right",
     hideBelow: "lg",
     cell: (shift) => (
@@ -119,6 +130,16 @@ const columns: DataTableColumn<ShiftRow>[] = [
   },
 ];
 
+function firstValue(value: string | string[] | undefined) {
+  return Array.isArray(value) ? value[0] : value;
+}
+
+const STATUS_TABS: { label: string; value: ShiftStatusParam | null }[] = [
+  { label: "Semua", value: null },
+  { label: "Aktif", value: "aktif" },
+  { label: "Selesai", value: "selesai" },
+];
+
 export default async function ReportShiftsPage({
   searchParams,
 }: {
@@ -131,7 +152,19 @@ export default async function ReportShiftsPage({
     sortKeys: REPORT_SHIFT_SORT_KEYS,
     defaultSort: { key: "openedAt", dir: "desc" },
   });
-  const { rows, total } = await listReportShifts(context.filters, state);
+  const shiftFilter = parseShiftListFilter({
+    status: firstValue(params.status),
+    selisih: firstValue(params.selisih),
+  });
+  const { rows, total } = await listReportShifts(
+    { ...context.filters, ...shiftFilter },
+    state,
+  );
+  const pillClass = (active: boolean) =>
+    cn(
+      "rounded-full px-2.5 py-1 text-[10px] font-semibold transition",
+      active ? "bg-espresso text-white" : "text-muted-foreground hover:text-ink",
+    );
 
   return (
     <ReportDetailPage
@@ -140,10 +173,52 @@ export default async function ReportShiftsPage({
       description="Total sepanjang shift, berdasarkan tanggal buka shift. Klik baris untuk melihat detail shift."
       context={context}
       exportType="shift"
+      extraParams={{
+        status: shiftFilter.statusParam,
+        selisih: shiftFilter.varianceOnly ? "1" : undefined,
+      }}
     >
       <DataTable
         title="Semua shift"
-        description={`${total} shift pada periode ini`}
+        description={`${total} shift pada periode ini${shiftFilter.varianceOnly ? " dengan selisih kas" : ""}`}
+        actions={
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex rounded-full border border-line bg-white p-0.5">
+              {STATUS_TABS.map((tab) => {
+                const active = (shiftFilter.statusParam ?? null) === tab.value;
+                return (
+                  <Link
+                    key={tab.label}
+                    href={tableHref(PATHNAME, params, {
+                      status: tab.value,
+                      [state.keys.page]: null,
+                    })}
+                    scroll={false}
+                    aria-current={active ? "true" : undefined}
+                    className={pillClass(active)}
+                  >
+                    {tab.label}
+                  </Link>
+                );
+              })}
+            </div>
+            <Link
+              href={tableHref(PATHNAME, params, {
+                selisih: shiftFilter.varianceOnly ? null : "1",
+                [state.keys.page]: null,
+              })}
+              scroll={false}
+              aria-pressed={shiftFilter.varianceOnly}
+              className={cn(
+                "flex items-center gap-1 rounded-full border border-line bg-white",
+                pillClass(Boolean(shiftFilter.varianceOnly)),
+              )}
+            >
+              <Scale className="size-3" />
+              Ada selisih
+            </Link>
+          </div>
+        }
         columns={columns}
         rows={rows}
         total={total}
@@ -157,7 +232,9 @@ export default async function ReportShiftsPage({
         empty={{
           icon: <CalendarRange className="size-5" />,
           title: "Tidak ada shift",
-          description: "Belum ada shift pada periode dan filter ini.",
+          description: shiftFilter.varianceOnly
+            ? "Tidak ada shift dengan selisih kas pada periode dan filter ini."
+            : "Belum ada shift pada periode dan filter ini.",
         }}
       />
     </ReportDetailPage>

@@ -5,6 +5,7 @@ import { isUuid } from "@/lib/validation";
 import { PAYMENT_METHODS, type PaymentMethod } from "@/queries/reports";
 import {
   buildReportCsv,
+  parseShiftListFilter,
   REPORT_EXPORT_TYPES,
   type ReportExportType,
 } from "@/services/reports";
@@ -45,6 +46,10 @@ export const GET = withRouteErrors(async function GET(request: Request) {
       {
         paymentMethod:
           method && PAYMENT_METHODS.includes(method) ? method : undefined,
+        shift: parseShiftListFilter({
+          status: url.searchParams.get("status"),
+          selisih: url.searchParams.get("selisih"),
+        }),
       },
     );
     return new Response(csv.content, {

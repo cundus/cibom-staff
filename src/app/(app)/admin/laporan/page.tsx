@@ -23,6 +23,7 @@ import {
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
+import { PeriodChange } from "@/components/ui/period-change";
 import { StatCard } from "@/components/ui/stat-card";
 import { requireAdmin } from "@/lib/auth";
 import { fillDailySeries } from "@/lib/daily-series";
@@ -142,6 +143,13 @@ export default async function ReportsPage({
           label="Total omzet"
           value={formatRupiah(data.metrics.totalSales)}
           icon={<Banknote className="size-4" />}
+          change={
+            <PeriodChange
+              current={data.metrics.totalSales}
+              previous={data.previous.totalSales}
+              previousRange={data.previous.range}
+            />
+          }
           hint={
             selectedBranch || selectedStaff
               ? "Sesuai filter aktif"
@@ -153,6 +161,14 @@ export default async function ReportsPage({
           value={formatRupiah(data.metrics.totalExpenses)}
           icon={<Wallet className="size-4" />}
           accent="sun"
+          change={
+            <PeriodChange
+              current={data.metrics.totalExpenses}
+              previous={data.previous.totalExpenses}
+              previousRange={data.previous.range}
+              invert
+            />
+          }
           hint={`${data.expenseCount} pengeluaran dalam periode terpilih`}
         />
         <StatCard
@@ -160,6 +176,13 @@ export default async function ReportsPage({
           value={formatRupiah(data.metrics.netSales)}
           icon={<Banknote className="size-4" />}
           accent={data.metrics.netSales >= 0 ? "leaf" : "sun"}
+          change={
+            <PeriodChange
+              current={data.metrics.netSales}
+              previous={data.previous.netSales}
+              previousRange={data.previous.range}
+            />
+          }
           hint="Omzet tunai + QRIS dikurangi pengeluaran shift"
         />
         <StatCard
@@ -167,6 +190,13 @@ export default async function ReportsPage({
           value={`${data.metrics.totalTransactions}`}
           icon={<ReceiptText className="size-4" />}
           accent="sun"
+          change={
+            <PeriodChange
+              current={data.metrics.totalTransactions}
+              previous={data.previous.totalTransactions}
+              previousRange={data.previous.range}
+            />
+          }
           hint={`${data.metrics.totalItemsSold} item terjual`}
         />
         <StatCard
@@ -181,7 +211,7 @@ export default async function ReportsPage({
           value={formatRupiah(data.cashVariance)}
           icon={<Scale className="size-4" />}
           accent={data.cashVariance === 0 ? "leaf" : "sun"}
-          hint={`${data.closedShiftCount} shift ditutup`}
+          hint={`${data.closedShiftCount} shift ditutup · per tanggal buka shift`}
         />
       </div>
 
@@ -530,7 +560,7 @@ export default async function ReportsPage({
             {data.topProducts.length > 0 ? (
               <div className="mt-4 space-y-3">
                 {data.topProducts.map((product, index) => (
-                  <div key={product.productName} className="flex gap-2">
+                  <div key={product.productKey} className="flex gap-2">
                     <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-md bg-[#f5ede4] text-[9px] font-bold text-[#846d59]">
                       {index + 1}
                     </span>

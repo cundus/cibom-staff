@@ -24,6 +24,9 @@ const SORT_KEYS = [
   "totalSales",
   "totalExpenses",
   "netSales",
+  "shiftCount",
+  "averagePerShift",
+  "cashDifference",
 ] as const;
 
 type BranchRow = Awaited<ReturnType<typeof getBranchReport>>[number] & {
@@ -97,6 +100,44 @@ const columns: DataTableColumn<BranchRow>[] = [
     align: "right",
     cell: (branch) => <span className="font-semibold">{formatRupiah(branch.netSales)}</span>,
   },
+  {
+    id: "shiftCount",
+    header: "Shift",
+    sortKey: "shiftCount",
+    sortFirst: "desc",
+    align: "right",
+    hideBelow: "lg",
+    cell: (branch) => (
+      <>
+        <span className={cn(branch.shiftCount === 0 && "text-muted-foreground")}>
+          {branch.shiftCount}
+        </span>
+        <span className="block text-[9px] text-muted-foreground">
+          {branch.shiftCount > 0 ? `rata-rata ${formatRupiah(branch.averagePerShift)}` : "belum ada shift"}
+        </span>
+      </>
+    ),
+  },
+  {
+    id: "cashDifference",
+    header: "Selisih kas",
+    sortKey: "cashDifference",
+    align: "right",
+    hideBelow: "lg",
+    cell: (branch) =>
+      branch.shiftCount === 0 ? (
+        <span className="text-muted-foreground">—</span>
+      ) : (
+        <span
+          className={cn(
+            "font-semibold",
+            branch.cashDifference === 0 ? "text-leaf" : "text-[#a0710a]",
+          )}
+        >
+          {formatRupiah(branch.cashDifference)}
+        </span>
+      ),
+  },
 ];
 
 export default async function ReportBranchesPage({
@@ -124,6 +165,9 @@ export default async function ReportBranchesPage({
       totalSales: (b) => b.totalSales,
       totalExpenses: (b) => b.totalExpenses,
       netSales: (b) => b.netSales,
+      shiftCount: (b) => b.shiftCount,
+      averagePerShift: (b) => b.averagePerShift,
+      cashDifference: (b) => b.cashDifference,
     },
     searchText: (b) => b.branchName,
   });
@@ -136,13 +180,13 @@ export default async function ReportBranchesPage({
     <ReportDetailPage
       pathname={PATHNAME}
       title="Performa cabang"
-      description="Omzet, pengeluaran, dan hasil per gerobak. Klik cabang untuk melihat shift-nya."
+      description="Omzet, pengeluaran, dan hasil per gerobak. Jumlah shift, rata-rata per shift, dan selisih kas dihitung dari shift yang dibuka pada periode ini. Klik cabang untuk melihat shift-nya."
       context={context}
       exportType="cabang"
     >
       <DataTable
         title="Semua cabang"
-        description={`${total} cabang dengan penjualan atau pengeluaran · total omzet ${formatRupiah(totalSales)}`}
+        description={`${total} cabang · total omzet ${formatRupiah(totalSales)}`}
         columns={columns}
         rows={rows}
         total={total}
@@ -156,8 +200,9 @@ export default async function ReportBranchesPage({
         empty={{
           icon: <Store className="size-5" />,
           title: "Belum ada data cabang",
-          description:
-            "Data akan muncul setelah ada penjualan atau pengeluaran pada periode ini.",
+          description: context.filters.staffId
+            ? "Staff ini belum punya penjualan, pengeluaran, atau shift pada periode ini."
+            : "Belum ada cabang aktif.",
         }}
       />
     </ReportDetailPage>
