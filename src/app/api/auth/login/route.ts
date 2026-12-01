@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { apiError, handleRouteError, readJson } from "@/lib/api";
+import { apiError, handleRouteError, readJson, withRouteErrors } from "@/lib/api";
 import { createSession, getCurrentUser } from "@/lib/auth";
 import { loginSchema } from "@/lib/validation";
 import { authenticate, homePathFor } from "@/services/auth";
@@ -11,7 +11,7 @@ import {
   recordLoginFailure,
 } from "@/services/login-throttle";
 
-export async function POST(request: Request) {
+export const POST = withRouteErrors(async function POST(request: Request) {
   const parsed = loginSchema.safeParse(await readJson(request));
   if (!parsed.success) {
     return apiError("Isi email/username dan password.", 400);
@@ -41,12 +41,12 @@ export async function POST(request: Request) {
     }
     return handleRouteError(error);
   }
-}
+});
 
-export async function GET() {
+export const GET = withRouteErrors(async function GET() {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ user: null }, { status: 401 });
   return NextResponse.json({
     user: { id: user.id, name: user.name, role: user.role },
   });
-}
+});

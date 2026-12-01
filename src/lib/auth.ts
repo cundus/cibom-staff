@@ -35,10 +35,14 @@ export async function createSession(
     .setExpirationTime(expiresAt)
     .sign(getSecret());
 
-  const forwardedProto = request?.headers.get("x-forwarded-proto");
-  const secureCookie = request
-    ? forwardedProto === "https" || new URL(request.url).protocol === "https:"
-    : process.env.NODE_ENV === "production";
+  // Production selalu Secure. Header proxy hanya dipakai di development,
+  // karena nilainya bisa dikirim sendiri oleh klien.
+  const secureCookie =
+    process.env.NODE_ENV === "production" ||
+    (request
+      ? request.headers.get("x-forwarded-proto") === "https" ||
+        new URL(request.url).protocol === "https:"
+      : false);
 
   const cookieStore = await cookies();
   cookieStore.set(COOKIE_NAME, token, {

@@ -31,6 +31,23 @@ export function databaseError(error: unknown) {
   return apiError("Terjadi kendala di server. Coba lagi sebentar.", 500);
 }
 
+/**
+ * Bungkus route handler supaya error yang lolos dari mana pun (mis. DB mati
+ * saat `getApiUser()`) tetap dibalas JSON lewat {@link handleRouteError},
+ * bukan halaman error bawaan framework.
+ */
+export function withRouteErrors<Args extends unknown[]>(
+  handler: (...args: Args) => Promise<Response>,
+) {
+  return async (...args: Args): Promise<Response> => {
+    try {
+      return await handler(...args);
+    } catch (error) {
+      return handleRouteError(error);
+    }
+  };
+}
+
 /** Ubah error dari service jadi respons: `ServiceError` → pesannya, lainnya → 500. */
 export function handleRouteError(error: unknown) {
   if (error instanceof ServiceError) {

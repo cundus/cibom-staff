@@ -98,7 +98,11 @@ export async function openShift(staffId: string, input: OpenShiftInput) {
       return shift.id;
     });
   } catch (error) {
-    if (isUniqueViolation(error)) throw new ServiceError(ALREADY_OPEN, 409);
+    // Hanya index "satu shift OPEN per staff" yang berarti shift ganda; unique
+    // violation lain adalah bug dan dibiarkan jadi 500 agar tercatat.
+    if (isUniqueViolation(error, "shifts_one_open_per_staff")) {
+      throw new ServiceError(ALREADY_OPEN, 409);
+    }
     throw error;
   }
 }

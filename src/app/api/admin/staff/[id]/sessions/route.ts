@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
-import { apiError, handleRouteError } from "@/lib/api";
+import { apiError, handleRouteError, withRouteErrors } from "@/lib/api";
 import { getApiUser } from "@/lib/auth";
 import { isUuid } from "@/lib/validation";
 import { revokeStaffSessions } from "@/services/staff";
 
 /** Keluarkan staff dari semua perangkat (batalkan semua sesi aktifnya). */
-export async function DELETE(
+export const DELETE = withRouteErrors(async function DELETE(
   _request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
@@ -22,4 +22,4 @@ export async function DELETE(
   } catch (error) {
     return handleRouteError(error);
   }
-}
+});

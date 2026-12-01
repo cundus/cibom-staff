@@ -19,7 +19,10 @@ function first(value: string | string[] | undefined) {
 function validDateKey(value: string | undefined): string | null {
   if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
   const date = new Date(`${value}T12:00:00+07:00`);
-  return Number.isNaN(date.getTime()) ? null : value;
+  if (Number.isNaN(date.getTime())) return null;
+  // Tolak tanggal yang tidak ada di kalender (mis. 2026-02-31): JS menggesernya
+  // ke bulan berikutnya, jadi hasil format ulangnya tidak sama.
+  return jakartaDateKey(date) === value ? value : null;
 }
 
 export function addDays(dateKey: string, days: number) {

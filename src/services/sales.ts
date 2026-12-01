@@ -5,12 +5,17 @@ import { shiftStock, transactionItems, transactions } from "@/db/schema";
 import { jakartaDateKey } from "@/lib/format";
 import type { transactionSchema } from "@/lib/validation";
 import { lockOpenShift } from "@/queries/shifts";
-import { ServiceError } from "./errors";
+import { isUniqueViolation, ServiceError } from "./errors";
 
 type SaleInput = z.infer<typeof transactionSchema>;
 
+const INVOICE_CONSTRAINT = "transactions_invoice_number_unique";
+const INVOICE_ATTEMPTS = 3;
+
+/** `CBM-YYYYMMDD-XXXXXXXX`: 8 hex acak (~4 miliar kombinasi per hari). */
 function newInvoiceNumber() {
-  return `CBM-${jakartaDateKey().replaceAll("-", "")}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
+  const suffix = crypto.randomUUID().replaceAll("-", "").slice(0, 8).toUpperCase();
+  return `CBM-${jakartaDateKey().replaceAll("-", "")}-${suffix}`;
 }
 
 /** Gabungkan item keranjang dengan shiftStockId yang sama. */
@@ -85,28 +90,43 @@ export async function createSale(
       );
     }
 
-    const [transaction] = await tx
-      .insert(transactions)
-      .values({
-        shiftId,
-        staffId,
-        branchId: shift.branchId,
-        invoiceNumber: newInvoiceNumber(),
-        paymentMethod,
-        total,
-        cashReceived,
-        changeAmount: cashReceived - total,
-        note: input.note || null,
-      })
-      .returning({
-        id: transactions.id,
-        invoiceNumber: transactions.invoiceNumber,
-        total: transactions.total,
-        paymentMethod: transactions.paymentMethod,
-        cashReceived: transactions.cashReceived,
-        changeAmount: transactions.changeAmount,
-        createdAt: transactions.createdAt,
-      });
+    // Insert di dalam savepoint (transaksi bertingkat) supaya nomor invoice
+    // yang bentrok bisa dicoba ulang tanpa membatalkan seluruh transaksi.
+    let transaction;
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        [transaction] = await tx.transaction((savepoint) =>
+          savepoint
+            .insert(transactions)
+            .values({
+              shiftId,
+              staffId,
+              branchId: shift.branchId,
+              invoiceNumber: newInvoiceNumber(),
+              paymentMethod,
+              total,
+              cashReceived,
+              changeAmount: cashReceived - total,
+              note: input.note || null,
+            })
+            .returning({
+              id: transactions.id,
+              invoiceNumber: transactions.invoiceNumber,
+              total: transactions.total,
+              paymentMethod: transactions.paymentMethod,
+              cashReceived: transactions.cashReceived,
+              changeAmount: transactions.changeAmount,
+              createdAt: transactions.createdAt,
+            }),
+        );
+        break;
+      } catch (error) {
+        if (attempt < INVOICE_ATTEMPTS && isUniqueViolation(error, INVOICE_CONSTRAINT)) {
+          continue;
+        }
+        throw error;
+      }
+    }
 
     await tx.insert(transactionItems).values(
       lines.map((line) => ({

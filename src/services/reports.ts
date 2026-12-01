@@ -1,14 +1,17 @@
 import { fillDailySeries } from "@/lib/daily-series";
-import { formatDateTime, jakartaDateKey, jakartaRange } from "@/lib/format";
+import { formatDateTime, jakartaRange } from "@/lib/format";
 import {
   parseReportFilters,
   type ReportSearchParams,
 } from "@/lib/report-filters";
 import {
+  getExpenseTotalsByBranch,
+  getExpenseTotalsByDay,
   getReportExpenses,
   getReportFilterOptions,
   getReportProducts,
   getReportShifts,
+  getReportShiftStats,
   getShiftSalesAggregates,
   listReportShifts,
   listReportTransactions,
@@ -42,9 +45,14 @@ export async function getReportContext(query: ReportSearchParams) {
 
 export type ReportContext = Awaited<ReturnType<typeof getReportContext>>;
 
+/** Jumlah baris shift dan pengeluaran terbaru yang tampil di halaman ringkasan. */
+export const REPORT_HUB_RECENT_LIMIT = 5;
+
 /**
- * Data lengkap halaman laporan admin: metrik, grafik, produk terlaris,
- * performa cabang (dikurangi pengeluaran), dan daftar shift.
+ * Data halaman ringkasan laporan admin: metrik, grafik, produk terlaris,
+ * performa cabang (dikurangi pengeluaran), serta beberapa shift dan
+ * pengeluaran terbaru. Semua total dihitung di database; daftar lengkap ada
+ * di sub-halaman laporan yang ber-paginasi.
  */
 export async function getReportData(filters: ReportFilters) {
   const dateFilter = toDateFilter(filters);
@@ -55,18 +63,22 @@ export async function getReportData(filters: ReportFilters) {
     topProducts,
     recentTransactions,
     shiftRows,
+    shiftStats,
     branchSales,
     { staffOptions, branchOptions },
-    expenses,
+    recentExpenses,
+    expenseByBranch,
   ] = await Promise.all([
     getSalesMetrics(dateFilter),
     getDailySeries(dateFilter),
     getTopProducts(dateFilter, 8),
     getRecentTransactionList(dateFilter, 12),
-    getReportShifts(filters),
+    getReportShifts(filters, REPORT_HUB_RECENT_LIMIT),
+    getReportShiftStats(filters),
     getBranchSales(dateFilter),
     getReportFilterOptions(),
-    getReportExpenses(filters),
+    getReportExpenses(filters, REPORT_HUB_RECENT_LIMIT),
+    getExpenseTotalsByBranch(filters),
   ]);
 
   // Active shifts keep their live totals in the transactions table, so derive
@@ -78,12 +90,8 @@ export async function getReportData(filters: ReportFilters) {
     shiftAggregates.map((row) => [row.shiftId, row]),
   );
 
-  const closedShifts = shiftRows.filter((row) => row.status === "CLOSED");
-  const cashVariance = closedShifts.reduce(
-    (sum, row) => sum + (row.cashDifference ?? 0),
-    0,
-  );
-  const totalExpenses = expenses.reduce((sum, row) => sum + row.amount, 0);
+  const totalExpenses = expenseByBranch.reduce((sum, row) => sum + row.totalExpenses, 0);
+  const expenseCount = expenseByBranch.reduce((sum, row) => sum + row.expenseCount, 0);
 
 
   return {
@@ -96,11 +104,12 @@ export async function getReportData(filters: ReportFilters) {
     series,
     topProducts,
     recentTransactions,
-    expenses: expenses.map((row) => ({
+    expenses: recentExpenses.map((row) => ({
       ...row,
       createdAt: row.createdAt.toISOString(),
     })),
-    branchRows: mergeBranchExpenses(branchSales, expenses),
+    expenseCount,
+    branchRows: mergeBranchExpenses(branchSales, expenseByBranch),
     shifts: shiftRows.map((row) => {
       const aggregate = aggregateByShift.get(row.id);
       const totalSales = aggregate?.totalSales ?? row.totalSales;
@@ -114,23 +123,27 @@ export async function getReportData(filters: ReportFilters) {
         closedAt: row.closedAt?.toISOString() ?? null,
       };
     }),
-    cashVariance,
-    closedShiftCount: closedShifts.length,
-    activeShiftCount: shiftRows.length - closedShifts.length,
+    shiftCount: shiftStats.totalShifts,
+    cashVariance: shiftStats.cashVariance,
+    closedShiftCount: shiftStats.closedShifts,
+    activeShiftCount: shiftStats.activeShifts,
     staffOptions,
     branchOptions,
   };
 }
 
 type BranchSalesRow = Awaited<ReturnType<typeof getBranchSales>>[number];
-type ExpenseRow = Awaited<ReturnType<typeof getReportExpenses>>[number];
+type BranchExpenseRow = Awaited<ReturnType<typeof getExpenseTotalsByBranch>>[number];
 
-/** Gabungkan omzet per cabang dengan pengeluaran shift di cabang tersebut. */
-function mergeBranchExpenses(branchSales: BranchSalesRow[], expenses: ExpenseRow[]) {
+/** Gabungkan omzet per cabang dengan total pengeluaran shift di cabang tersebut. */
+function mergeBranchExpenses(
+  branchSales: BranchSalesRow[],
+  expenseTotals: BranchExpenseRow[],
+) {
   const byBranch = new Map(
     branchSales.map((row) => [row.branchId, { ...row, totalExpenses: 0, expenseCount: 0 }]),
   );
-  for (const expense of expenses) {
+  for (const expense of expenseTotals) {
     const branch = byBranch.get(expense.branchId) ?? {
       branchId: expense.branchId,
       branchName: expense.branchName,
@@ -139,8 +152,8 @@ function mergeBranchExpenses(branchSales: BranchSalesRow[], expenses: ExpenseRow
       totalExpenses: 0,
       expenseCount: 0,
     };
-    branch.totalExpenses += expense.amount;
-    branch.expenseCount += 1;
+    branch.totalExpenses += expense.totalExpenses;
+    branch.expenseCount += expense.expenseCount;
     byBranch.set(expense.branchId, branch);
   }
   return [...byBranch.values()]
@@ -150,11 +163,11 @@ function mergeBranchExpenses(branchSales: BranchSalesRow[], expenses: ExpenseRow
 
 /** Data halaman detail *Performa cabang*. */
 export async function getBranchReport(filters: ReportFilters) {
-  const [branchSales, expenses] = await Promise.all([
+  const [branchSales, expenseTotals] = await Promise.all([
     getBranchSales(toDateFilter(filters)),
-    getReportExpenses(filters),
+    getExpenseTotalsByBranch(filters),
   ]);
-  return mergeBranchExpenses(branchSales, expenses);
+  return mergeBranchExpenses(branchSales, expenseTotals);
 }
 
 /**
@@ -162,15 +175,13 @@ export async function getBranchReport(filters: ReportFilters) {
  * dan *Pembayaran*: omzet, tunai, QRIS, transaksi, dan pengeluaran per hari.
  */
 export async function getDailyReport(filters: ReportFilters) {
-  const [series, expenses] = await Promise.all([
+  const [series, expenseTotals] = await Promise.all([
     getDailySeries(toDateFilter(filters)),
-    getReportExpenses(filters),
+    getExpenseTotalsByDay(filters),
   ]);
-  const expenseByDay = new Map<string, number>();
-  for (const expense of expenses) {
-    const key = jakartaDateKey(expense.createdAt);
-    expenseByDay.set(key, (expenseByDay.get(key) ?? 0) + expense.amount);
-  }
+  const expenseByDay = new Map(
+    expenseTotals.map((row) => [row.date, row.totalExpenses]),
+  );
   return fillDailySeries(filters.fromKey, filters.toKey, series).map((day) => {
     const totalExpenses = expenseByDay.get(day.date) ?? 0;
     return { ...day, totalExpenses, netSales: day.total - totalExpenses };
@@ -297,7 +308,7 @@ export async function buildReportCsv(
     }
 
     case "pengeluaran": {
-      const rows = await getReportExpenses(filters);
+      const rows = await getReportExpenses(filters, MAX_EXPORT_ROWS + 1);
       if (rows.length > MAX_EXPORT_ROWS) tooManyRows();
       return csvFile(type, filters,
         ["Waktu", "Cabang", "Staff", "Keterangan", "Jumlah", "Shift"],
@@ -340,9 +351,9 @@ export async function buildFinanceCsv(filters: ReportFilters) {
 
   const [rows, expenses] = await Promise.all([
     getTransactionsForExport(dateFilter, MAX_EXPORT_ROWS + 1),
-    getReportExpenses(filters),
+    getReportExpenses(filters, MAX_EXPORT_ROWS + 1),
   ]);
-  if (rows.length > MAX_EXPORT_ROWS) {
+  if (rows.length > MAX_EXPORT_ROWS || expenses.length > MAX_EXPORT_ROWS) {
     throw new ServiceError(
       "Maksimal 10.000 transaksi per ekspor. Persempit rentang tanggal atau filter.",
       400,

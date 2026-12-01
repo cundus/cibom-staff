@@ -90,6 +90,7 @@ export const products = pgTable(
   (table) => [
     uniqueIndex("products_name_unique").on(sql`lower(${table.name})`),
     index("products_category_idx").on(table.category),
+    check("products_sell_price_non_negative", sql`${table.sellPrice} >= 0`),
   ],
 );
 
@@ -126,6 +127,11 @@ export const shifts = pgTable(
     index("shifts_staff_idx").on(table.staffId),
     index("shifts_branch_idx").on(table.branchId),
     index("shifts_opened_at_idx").on(table.openedAt),
+    check("shifts_opening_cash_non_negative", sql`${table.openingCash} >= 0`),
+    check(
+      "shifts_closing_cash_non_negative",
+      sql`${table.closingCash} is null or ${table.closingCash} >= 0`,
+    ),
   ],
 );
 
@@ -170,6 +176,12 @@ export const shiftStock = pgTable(
     uniqueIndex("shift_stock_shift_product_unique")
       .on(table.shiftId, table.productId)
       .where(sql`${table.productId} is not null`),
+    check("shift_stock_opening_positive", sql`${table.openingStock} > 0`),
+    check(
+      "shift_stock_sold_within_opening",
+      sql`${table.soldQty} >= 0 and ${table.soldQty} <= ${table.openingStock}`,
+    ),
+    check("shift_stock_unit_price_non_negative", sql`${table.unitPrice} >= 0`),
   ],
 );
 
@@ -200,6 +212,15 @@ export const transactions = pgTable(
     index("transactions_shift_idx").on(table.shiftId),
     index("transactions_created_at_idx").on(table.createdAt),
     index("transactions_branch_idx").on(table.branchId),
+    check("transactions_total_positive", sql`${table.total} > 0`),
+    check(
+      "transactions_cash_covers_total",
+      sql`${table.cashReceived} >= ${table.total}`,
+    ),
+    check(
+      "transactions_change_consistent",
+      sql`${table.changeAmount} = ${table.cashReceived} - ${table.total}`,
+    ),
   ],
 );
 
@@ -224,6 +245,12 @@ export const transactionItems = pgTable(
   (table) => [
     index("transaction_items_transaction_idx").on(table.transactionId),
     index("transaction_items_stock_idx").on(table.shiftStockId),
+    check("transaction_items_quantity_positive", sql`${table.quantity} > 0`),
+    check("transaction_items_unit_price_non_negative", sql`${table.unitPrice} >= 0`),
+    check(
+      "transaction_items_subtotal_consistent",
+      sql`${table.subtotal} = ${table.unitPrice} * ${table.quantity}`,
+    ),
   ],
 );
 

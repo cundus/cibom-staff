@@ -27,12 +27,18 @@ export const metadata: Metadata = {
   title: "Riwayat shift",
 };
 
+/** Jumlah shift terbaru yang dimuat; ringkasan di atas dihitung dari ini. */
+const HISTORY_LIMIT = 40;
+
 export default async function HistoryPage() {
   const user = await requireStaff();
   const [activeShift, history] = await Promise.all([
     getActiveShift(user.id),
-    getStaffShiftHistory(user.id, 40),
+    getStaffShiftHistory(user.id, HISTORY_LIMIT),
   ]);
+  // Bila batas tercapai, ringkasan hanya mencakup shift terbaru, bukan semua.
+  const scopeHint =
+    history.length >= HISTORY_LIMIT ? `Dari ${HISTORY_LIMIT} shift terakhir` : undefined;
   const closedShifts = history.filter((shift) => shift.status === "CLOSED");
   const totalSales = closedShifts.reduce(
     (sum, shift) => sum + shift.totalSales,
@@ -115,16 +121,19 @@ export default async function HistoryPage() {
           value={formatRupiah(totalSales)}
           icon={<Banknote className="size-4" />}
           className="col-span-2 sm:col-span-1"
+          hint={scopeHint}
         />
         <Summary
           label="Shift selesai"
           value={`${closedShifts.length}`}
           icon={<History className="size-4" />}
+          hint={scopeHint}
         />
         <Summary
           label="Transaksi"
           value={`${totalTransactions}`}
           icon={<ReceiptText className="size-4" />}
+          hint={scopeHint}
         />
         <Summary
           label="Selisih kas"

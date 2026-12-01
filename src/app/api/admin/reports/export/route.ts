@@ -1,4 +1,4 @@
-import { apiError, handleRouteError } from "@/lib/api";
+import { apiError, handleRouteError, withRouteErrors } from "@/lib/api";
 import { getApiUser } from "@/lib/auth";
 import { jakartaDateKey } from "@/lib/format";
 import { isUuid } from "@/lib/validation";
@@ -11,7 +11,7 @@ import {
 
 const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;
 
-export async function GET(request: Request) {
+export const GET = withRouteErrors(async function GET(request: Request) {
   const admin = await getApiUser();
   if (!admin) return apiError("Sesi berakhir.", 401);
   if (admin.role !== "ADMIN") return apiError("Akses admin diperlukan.", 403);
@@ -57,4 +57,4 @@ export async function GET(request: Request) {
   } catch (error) {
     return handleRouteError(error);
   }
-}
+});

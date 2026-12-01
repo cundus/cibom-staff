@@ -48,7 +48,8 @@ function orderSql(expression: SQL | AnyPgColumn, dir: "asc" | "desc") {
 /** Subquery total pengeluaran per shift (dipakai sebagai kolom). */
 const shiftExpenseTotal = sql<number>`(select coalesce(sum(${shiftExpenses.amount}), 0) from ${shiftExpenses} where ${shiftExpenses.shiftId} = ${shifts.id})`;
 
-export async function getReportExpenses(filters: ReportFilters) {
+/** Filter pengeluaran: waktu catat dalam rentang, plus cabang/staff shift-nya. */
+function expenseFilterClauses(filters: ReportFilters) {
   const { from, to } = jakartaRange(filters.fromKey, filters.toKey);
   const clauses: SQL[] = [
     gte(shiftExpenses.createdAt, from),
@@ -56,8 +57,12 @@ export async function getReportExpenses(filters: ReportFilters) {
   ];
   if (filters.branchId) clauses.push(eq(shifts.branchId, filters.branchId));
   if (filters.staffId) clauses.push(eq(shifts.staffId, filters.staffId));
+  return clauses;
+}
 
-  return db
+/** Daftar pengeluaran terbaru. Isi `limit` bila tidak butuh semua baris. */
+export async function getReportExpenses(filters: ReportFilters, limit?: number) {
+  const query = db
     .select({
       id: shiftExpenses.id,
       shiftId: shiftExpenses.shiftId,
@@ -72,13 +77,69 @@ export async function getReportExpenses(filters: ReportFilters) {
     .innerJoin(shifts, eq(shifts.id, shiftExpenses.shiftId))
     .innerJoin(branches, eq(branches.id, shifts.branchId))
     .innerJoin(users, eq(users.id, shifts.staffId))
-    .where(and(...clauses))
+    .where(and(...expenseFilterClauses(filters)))
     .orderBy(desc(shiftExpenses.createdAt));
+  return limit === undefined ? query : query.limit(limit);
 }
 
-/** Shift yang dibuka dalam rentang filter, dengan snapshot total saat tutup. */
-export async function getReportShifts(filters: ReportFilters) {
+/** Total dan jumlah pengeluaran per cabang, dihitung di database. */
+export async function getExpenseTotalsByBranch(filters: ReportFilters) {
   return db
+    .select({
+      branchId: shifts.branchId,
+      branchName: branches.name,
+      totalExpenses:
+        sql<number>`coalesce(sum(${shiftExpenses.amount}), 0)`.mapWith(Number),
+      expenseCount: sql<number>`count(*)`.mapWith(Number),
+    })
+    .from(shiftExpenses)
+    .innerJoin(shifts, eq(shifts.id, shiftExpenses.shiftId))
+    .innerJoin(branches, eq(branches.id, shifts.branchId))
+    .where(and(...expenseFilterClauses(filters)))
+    .groupBy(shifts.branchId, branches.name);
+}
+
+/** Total pengeluaran per tanggal (Asia/Jakarta, `yyyy-MM-dd`). */
+export async function getExpenseTotalsByDay(filters: ReportFilters) {
+  const day = sql<string>`to_char(${shiftExpenses.createdAt} at time zone 'Asia/Jakarta', 'YYYY-MM-DD')`;
+  return db
+    .select({
+      date: day,
+      totalExpenses:
+        sql<number>`coalesce(sum(${shiftExpenses.amount}), 0)`.mapWith(Number),
+    })
+    .from(shiftExpenses)
+    .innerJoin(shifts, eq(shifts.id, shiftExpenses.shiftId))
+    .where(and(...expenseFilterClauses(filters)))
+    .groupBy(day);
+}
+
+/** Ringkasan shift dalam rentang: jumlah per status dan total selisih kas. */
+export async function getReportShiftStats(filters: ReportFilters) {
+  const [row] = await db
+    .select({
+      totalShifts: sql<number>`count(*)`.mapWith(Number),
+      closedShifts:
+        sql<number>`count(*) filter (where ${shifts.status} = 'CLOSED')`.mapWith(Number),
+      cashVariance:
+        sql<number>`coalesce(sum(${shifts.cashDifference}) filter (where ${shifts.status} = 'CLOSED'), 0)`.mapWith(Number),
+    })
+    .from(shifts)
+    .where(and(...shiftFilterClauses(filters)));
+  return {
+    totalShifts: row?.totalShifts ?? 0,
+    closedShifts: row?.closedShifts ?? 0,
+    activeShifts: (row?.totalShifts ?? 0) - (row?.closedShifts ?? 0),
+    cashVariance: row?.cashVariance ?? 0,
+  };
+}
+
+/**
+ * Shift yang dibuka dalam rentang filter (terbaru dulu), dengan snapshot total
+ * saat tutup. Isi `limit` bila hanya butuh beberapa baris teratas.
+ */
+export async function getReportShifts(filters: ReportFilters, limit?: number) {
+  const query = db
     .select({
       id: shifts.id,
       status: shifts.status,
@@ -98,6 +159,7 @@ export async function getReportShifts(filters: ReportFilters) {
     .innerJoin(branches, eq(branches.id, shifts.branchId))
     .where(and(...shiftFilterClauses(filters)))
     .orderBy(desc(shifts.openedAt));
+  return limit === undefined ? query : query.limit(limit);
 }
 
 /** Omzet & jumlah transaksi live per shift, dihitung dari tabel transaksi. */

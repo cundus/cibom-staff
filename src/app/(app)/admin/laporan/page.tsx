@@ -37,7 +37,6 @@ import { cn } from "@/lib/format";
 import { parseReportFilters, reportQuery } from "@/lib/report-filters";
 
 /** Jumlah shift yang tampil di ringkasan; sisanya di halaman detail. */
-const RECENT_SHIFT_LIMIT = 5;
 
 export const metadata: Metadata = {
   title: "Laporan penjualan",
@@ -94,7 +93,7 @@ export default async function ReportsPage({
       ? Math.round(data.metrics.totalSales / data.metrics.totalTransactions)
       : 0;
   const filterQuery = reportQuery(filters);
-  const recentShifts = data.shifts.slice(0, RECENT_SHIFT_LIMIT);
+  const recentShifts = data.shifts;
   const selectedBranch = data.branchOptions.find(
     (branch) => branch.id === filters.branchId,
   );
@@ -154,7 +153,7 @@ export default async function ReportsPage({
           value={formatRupiah(data.metrics.totalExpenses)}
           icon={<Wallet className="size-4" />}
           accent="sun"
-          hint={`${data.expenses.length} pengeluaran dalam periode terpilih`}
+          hint={`${data.expenseCount} pengeluaran dalam periode terpilih`}
         />
         <StatCard
           label="Hasil setelah pengeluaran"
@@ -283,7 +282,7 @@ export default async function ReportsPage({
                 <p className="mt-0.5 text-[10px] text-muted-foreground">Total sepanjang shift, berdasarkan tanggal buka shift.</p>
               </div>
               <DetailLink href={detail("shift")}>
-                Lihat semua {data.shifts.length}
+                Lihat semua {data.shiftCount}
               </DetailLink>
             </div>
             {data.shifts.length > 0 ? (
@@ -489,7 +488,7 @@ export default async function ReportsPage({
               <div>
                 <h2 className="font-display text-base font-bold text-ink">Rincian pengeluaran</h2>
                 <p className="mt-0.5 text-[10px] text-muted-foreground">
-                  Berdasarkan waktu pencatatan. {data.expenses.length} pengeluaran sesuai filter.
+                  Berdasarkan waktu pencatatan. {data.expenseCount} pengeluaran sesuai filter.
                 </p>
               </div>
               <DetailLink href={detail("pengeluaran")}>Lihat semua</DetailLink>
@@ -497,7 +496,7 @@ export default async function ReportsPage({
             {data.expenses.length > 0 ? (
               <>
                 <div className="divide-y divide-line/70">
-                  {data.expenses.slice(0, 5).map((expense) => (
+                  {data.expenses.map((expense) => (
                     <Link key={expense.id} href={`/shifts/${expense.shiftId}`}
                       className="flex items-start justify-between gap-3 px-4 py-3 hover:bg-[#fffaf3] sm:px-5">
                       <div className="min-w-0">
@@ -509,8 +508,8 @@ export default async function ReportsPage({
                     </Link>
                   ))}
                 </div>
-                {data.expenses.length > 5 ? (
-                  <p className="px-4 py-3 text-[10px] text-muted-foreground sm:px-5">Menampilkan 5 terbaru dari {data.expenses.length}.</p>
+                {data.expenseCount > data.expenses.length ? (
+                  <p className="px-4 py-3 text-[10px] text-muted-foreground sm:px-5">Menampilkan {data.expenses.length} terbaru dari {data.expenseCount}.</p>
                 ) : null}
               </>
             ) : <p className="p-4 text-xs text-muted-foreground sm:p-5">Belum ada pengeluaran pada periode dan filter ini.</p>}

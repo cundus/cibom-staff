@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
-import { apiError, handleRouteError, readJson, validationError } from "@/lib/api";
+import { apiError, handleRouteError, readJson, validationError, withRouteErrors } from "@/lib/api";
 import { getApiUser } from "@/lib/auth";
 import { branchUpdateSchema, isUuid } from "@/lib/validation";
 import { updateBranch } from "@/services/branches";
 
-export async function PATCH(
+export const PATCH = withRouteErrors(async function PATCH(
   request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
@@ -23,4 +23,4 @@ export async function PATCH(
   } catch (error) {
     return handleRouteError(error);
   }
-}
+});

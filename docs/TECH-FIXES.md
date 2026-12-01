@@ -46,43 +46,47 @@ Urutan pengerjaan mengikuti prioritas: **P1** dulu, lalu **P2**, lalu **P3**.
 
 ## P2 — Ketahanan dan kebenaran
 
-- [ ] **T07. Retry saat nomor invoice bentrok**
+- [x] **T07. Retry saat nomor invoice bentrok**
   - Lokasi: `src/services/sales.ts` (`newInvoiceNumber` L13, insert ± L88).
   - Perpanjang akhiran acak (misalnya 8–10 karakter), dan ulangi insert maksimal 3 kali jika unique violation terjadi pada kolom invoice.
 
-- [ ] **T08. Bedakan unique violation saat buka shift**
+- [x] **T08. Bedakan unique violation saat buka shift**
   - Lokasi: `src/services/shifts.ts` (± L98).
   - Periksa nama constraint di error Postgres. Pesan "sudah ada shift terbuka" hanya untuk constraint shift terbuka; selain itu lempar ulang errornya.
+  - Temuan saat dikerjakan: Drizzle 0.45 membungkus error `pg` di `DrizzleQueryError` (`error.cause`), sehingga `isUniqueViolation` lama tidak pernah cocok dan data duplikat (nama cabang/produk, username) dibalas 500, bukan 409. Diperbaiki lewat `pgErrorOf` di `src/services/errors.ts`.
 
-- [ ] **T09. Validasi tanggal kalender di filter laporan**
+- [x] **T09. Validasi tanggal kalender di filter laporan**
   - Lokasi: `src/lib/report-filters.ts`, `validDateKey` (L19).
   - Setelah parsing, pastikan `jakartaDateKey(date) === value`, supaya `2026-02-31` ditolak dan tidak menyebabkan error di Postgres.
 
-- [ ] **T10. Error JSON yang konsisten di route handler**
+- [x] **T10. Error JSON yang konsisten di route handler**
   - Pindahkan pemanggilan `getApiUser()` ke dalam blok `try` di semua route API, supaya DB yang mati menghasilkan JSON 500, bukan halaman error framework.
+  - Implementasi: semua handler dibungkus `withRouteErrors` (`src/lib/api.ts`).
 
-- [ ] **T11. Flag `secure` cookie tidak bergantung pada header klien**
+- [x] **T11. Flag `secure` cookie tidak bergantung pada header klien**
   - Lokasi: `src/lib/auth.ts` (± L30).
   - Di production, selalu `secure: true`. Header `x-forwarded-proto` hanya dipakai di development.
 
-- [ ] **T12. Security header**
+- [x] **T12. Security header**
   - Lokasi: `next.config.ts`, fungsi `headers()`.
   - Tambahkan minimal `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, dan `Strict-Transport-Security`. CSP menyusul setelah dicek kompatibel dengan Next.
 
-- [ ] **T13. Batasi data laporan hub**
+- [x] **T13. Batasi data laporan hub**
   - Lokasi: `src/services/reports.ts`, `getReportData` (± L49).
   - Hitung KPI dengan agregasi SQL (`SUM`/`COUNT`), bukan memuat semua baris transaksi. Daftar yang ditampilkan diberi limit.
+  - Koreksi review: metrik transaksi sudah diagregasi di SQL. Yang tanpa batas adalah daftar shift dan pengeluaran; sekarang diganti `getReportShiftStats`, `getExpenseTotalsByBranch`, dan `getExpenseTotalsByDay`, juga dipakai di laporan cabang, tren harian, dan ekspor.
 
-- [ ] **T14. Label total di halaman riwayat**
+- [x] **T14. Label total di halaman riwayat**
   - Lokasi: `src/app/(app)/riwayat/page.tsx` (± L32–44).
   - Ganti label menjadi "40 shift terakhir", atau hitung total dengan query agregasi terpisah.
 
-- [ ] **T15. Cek kepemilikan shift sebelum query detail**
+- [x] **T15. Cek kepemilikan shift sebelum query detail**
   - Lokasi: `src/app/(app)/shifts/[id]/page.tsx` (± L49–52).
   - Untuk STAFF, cek pemilik dulu (atau filter `staffId` di query) sebelum memuat detail lengkap.
 
-- [ ] **T16. Constraint database tambahan**
+- [x] **T16. Constraint database tambahan**
   - Migrasi baru dengan CHECK: `quantity > 0` di item transaksi, `total > 0` di transaksi, `sold_qty <= opening_stock` dan `sold_qty >= 0` di `shift_stock`, serta `opening_cash >= 0`.
+  - Implementasi: migrasi `0003` (12 constraint, termasuk konsistensi `subtotal` dan `change_amount`). Data production sudah dicek: 0 baris melanggar.
 
 ## P3 — Bersih-bersih
 

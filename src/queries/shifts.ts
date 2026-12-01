@@ -265,15 +265,24 @@ export type ShiftDetail = {
   expenses: ShiftExpense[];
 };
 
+/**
+ * Detail lengkap satu shift. Isi `ownerId` untuk membatasi ke shift milik
+ * staff tersebut; shift milik orang lain dianggap tidak ada.
+ */
 export async function getShiftDetail(
   shiftId: string,
+  ownerId?: string,
 ): Promise<ShiftDetail | null> {
   const [row] = await db
     .select({ shift: shifts, branch: branches, staff: users })
     .from(shifts)
     .innerJoin(branches, eq(branches.id, shifts.branchId))
     .innerJoin(users, eq(users.id, shifts.staffId))
-    .where(eq(shifts.id, shiftId))
+    .where(
+      ownerId
+        ? and(eq(shifts.id, shiftId), eq(shifts.staffId, ownerId))
+        : eq(shifts.id, shiftId),
+    )
     .limit(1);
 
   if (!row) return null;

@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
-import { apiError, handleRouteError, readJson, validationError } from "@/lib/api";
+import { apiError, handleRouteError, readJson, validationError, withRouteErrors } from "@/lib/api";
 import { getApiUser } from "@/lib/auth";
 import { productSchema } from "@/lib/validation";
 import { createProduct } from "@/services/products";
 
-export async function POST(request: Request) {
+export const POST = withRouteErrors(async function POST(request: Request) {
   const user = await getApiUser();
   if (!user) return apiError("Sesi berakhir. Silakan masuk kembali.", 401);
 
@@ -17,4 +17,4 @@ export async function POST(request: Request) {
   } catch (error) {
     return handleRouteError(error);
   }
-}
+});

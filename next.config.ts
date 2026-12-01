@@ -6,6 +6,28 @@ const nextConfig: NextConfig = {
   // Suspense plumbing around cookies and database reads.
   cacheComponents: false,
   serverExternalPackages: ["pg"],
+  // Header keamanan dasar untuk semua halaman dan API. CSP belum dipasang:
+  // perlu nonce untuk script inline Next, dikerjakan terpisah.
+  async headers() {
+    return [
+      {
+        source: "/(.*)",
+        headers: [
+          { key: "X-Frame-Options", value: "DENY" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          {
+            key: "Strict-Transport-Security",
+            value: "max-age=31536000; includeSubDomains",
+          },
+          {
+            key: "Permissions-Policy",
+            value: "camera=(), microphone=(), geolocation=()",
+          },
+        ],
+      },
+    ];
+  },
   turbopack: {
     rules: {
       "*.css": {

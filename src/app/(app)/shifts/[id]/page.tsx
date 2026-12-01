@@ -46,10 +46,12 @@ export default async function ShiftDetailPage({
   const { id } = await params;
   const query = await searchParams;
   if (!isUuid(id)) notFound();
-  const shift = await getShiftDetail(id);
-
+  // Staff hanya boleh melihat shift miliknya; filter langsung di query.
+  const shift = await getShiftDetail(
+    id,
+    user.role === "STAFF" ? user.id : undefined,
+  );
   if (!shift) notFound();
-  if (user.role === "STAFF" && shift.staff.id !== user.id) notFound();
 
   const isAdmin = user.role === "ADMIN";
   const justClosed = query.closed === "1";
