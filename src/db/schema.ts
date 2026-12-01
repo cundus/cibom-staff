@@ -27,6 +27,8 @@ export const users = pgTable(
     passwordHash: text("password_hash").notNull(),
     role: userRoleEnum("role").notNull().default("STAFF"),
     isActive: boolean("is_active").notNull().default(true),
+    /** Dinaikkan untuk membatalkan semua sesi (JWT) milik user ini. */
+    sessionVersion: integer("session_version").notNull().default(0),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -222,6 +224,24 @@ export const transactionItems = pgTable(
   (table) => [
     index("transaction_items_transaction_idx").on(table.transactionId),
     index("transaction_items_stock_idx").on(table.shiftStockId),
+  ],
+);
+
+/**
+ * Catatan login gagal untuk pembatasan percobaan. `key` berbentuk
+ * `id:<identifier>` atau `ip:<alamat>`. Baris lama dibersihkan otomatis.
+ */
+export const loginAttempts = pgTable(
+  "login_attempts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    key: text("key").notNull(),
+    attemptedAt: timestamp("attempted_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("login_attempts_key_time_idx").on(table.key, table.attemptedAt),
   ],
 );
 

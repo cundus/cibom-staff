@@ -58,6 +58,7 @@ export async function openShift(staffId: string, input: OpenShiftInput) {
           id: products.id,
           name: products.name,
           category: products.category,
+          sellPrice: products.sellPrice,
         })
         .from(products)
         .where(and(inArray(products.id, uniqueIds), eq(products.isActive, true)));
@@ -86,7 +87,8 @@ export async function openShift(staffId: string, input: OpenShiftInput) {
             productId: item.productId,
             productName: product.name,
             category: product.category,
-            unitPrice: item.unitPrice,
+            // Harga selalu dari master, bukan dari request (lihat AUDIT F02).
+            unitPrice: product.sellPrice,
             openingStock: item.openingStock,
             sortOrder: index,
           };

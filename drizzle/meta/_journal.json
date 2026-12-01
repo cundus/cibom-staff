@@ -15,6 +15,13 @@
       "when": 1794243553366,
       "tag": "0001_worried_scourge",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796129378725,
+      "tag": "0002_fresh_iron_patriot",
+      "breakpoints": true
     }
   ]
 }

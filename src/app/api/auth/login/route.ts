@@ -3,6 +3,13 @@ import { apiError, handleRouteError, readJson } from "@/lib/api";
 import { createSession, getCurrentUser } from "@/lib/auth";
 import { loginSchema } from "@/lib/validation";
 import { authenticate, homePathFor } from "@/services/auth";
+import { ServiceError } from "@/services/errors";
+import {
+  assertLoginAllowed,
+  clearLoginFailures,
+  clientIp,
+  recordLoginFailure,
+} from "@/services/login-throttle";
 
 export async function POST(request: Request) {
   const parsed = loginSchema.safeParse(await readJson(request));
@@ -10,15 +17,28 @@ export async function POST(request: Request) {
     return apiError("Isi email/username dan password.", 400);
   }
 
+  const throttleKeys = { identifier: parsed.data.identifier, ip: clientIp(request) };
+
   try {
+    await assertLoginAllowed(throttleKeys);
     const user = await authenticate(parsed.data.identifier, parsed.data.password);
-    await createSession(user.id, request);
+    await clearLoginFailures(throttleKeys);
+    await createSession(user, request);
 
     return NextResponse.json({
       user: { id: user.id, name: user.name, role: user.role },
       redirectTo: homePathFor(user.role),
     });
   } catch (error) {
+    // Hanya kredensial salah (401) yang dihitung; akun nonaktif (403) berarti
+    // password-nya benar.
+    if (error instanceof ServiceError && error.status === 401) {
+      try {
+        await recordLoginFailure(throttleKeys);
+      } catch (recordError) {
+        console.error("[CIBOM login-throttle]", recordError);
+      }
+    }
     return handleRouteError(error);
   }
 }

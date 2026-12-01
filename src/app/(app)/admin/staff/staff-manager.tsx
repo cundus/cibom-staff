@@ -65,6 +65,7 @@ export function StaffManager({ initialStaff }: { initialStaff: StaffMember[] }) 
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<StaffMember | null>(null);
+  const [revoking, setRevoking] = useState(false);
   const [form, setForm] = useState<StaffFormState>(emptyForm);
   const [fields, setFields] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
@@ -110,6 +111,27 @@ export function StaffManager({ initialStaff }: { initialStaff: StaffMember[] }) 
     setFields({});
     setError(null);
     setModalOpen(true);
+  }
+
+  async function revokeSessions(member: StaffMember) {
+    if (
+      !window.confirm(
+        `Keluarkan ${member.name} dari semua perangkat? Staff harus login ulang.`,
+      )
+    ) {
+      return;
+    }
+    setRevoking(true);
+    const result = await apiRequest<{ ok: true }>(
+      `/api/admin/staff/${member.id}/sessions`,
+      { method: "DELETE" },
+    );
+    setRevoking(false);
+    if (!result.ok) {
+      toast.error(result.error);
+      return;
+    }
+    toast.success(`${member.name} sudah dikeluarkan dari semua perangkat.`);
   }
 
   async function submitForm(event: React.FormEvent) {
@@ -533,6 +555,29 @@ export function StaffManager({ initialStaff }: { initialStaff: StaffMember[] }) 
                   )}
                 />
               </button>
+            </div>
+          ) : null}
+
+          {editing ? (
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-line bg-[#fffaf3] px-3.5 py-3">
+              <div>
+                <p className="text-[11px] font-semibold text-ink">
+                  Keluarkan dari semua perangkat
+                </p>
+                <p className="mt-0.5 text-[9px] text-muted-foreground">
+                  Pakai jika HP hilang atau akun dipakai orang lain. Ganti
+                  password juga otomatis mengeluarkan semua perangkat.
+                </p>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={revoking}
+                onClick={() => void revokeSessions(editing)}
+              >
+                {revoking ? "Memproses..." : "Keluarkan"}
+              </Button>
             </div>
           ) : null}
 

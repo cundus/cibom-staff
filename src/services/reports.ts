@@ -195,8 +195,17 @@ const CSV_HEADER = [
   "Shift",
 ];
 
-function csvCell(value: string | number | null) {
-  const text = String(value ?? "");
+/**
+ * Teks yang diawali karakter ini dibaca Excel/Sheets sebagai formula. Nilainya
+ * bisa berasal dari input staff (catatan, keterangan pengeluaran, nama produk),
+ * jadi diberi awalan `'` agar selalu tampil sebagai teks biasa.
+ */
+const FORMULA_PREFIX = /^[=+\-@\t\r]/;
+
+export function csvCell(value: string | number | null) {
+  if (typeof value === "number") return `"${value}"`;
+  const raw = value ?? "";
+  const text = FORMULA_PREFIX.test(raw) ? `'${raw}` : raw;
   return `"${text.replaceAll('"', '""')}"`;
 }
 

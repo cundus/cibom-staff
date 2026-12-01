@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { db } from "@/db";
 import { users } from "@/db/schema";
@@ -112,10 +112,29 @@ export async function updateStaff(id: string, input: StaffUpdateInput) {
           ...(input.password
             ? { passwordHash: await hashPassword(input.password) }
             : {}),
+          // Ganti password atau nonaktifkan akun = semua sesi lama dibatalkan.
+          ...(input.password || !input.isActive
+            ? { sessionVersion: sql`${users.sessionVersion} + 1` }
+            : {}),
         })
         .where(eq(users.id, id))
         .returning(staffColumns),
     duplicateAccount,
   );
   return { ...staff, createdAt: staff.createdAt.toISOString() };
+}
+
+/**
+ * Keluarkan staff dari semua perangkat dengan menaikkan `session_version`.
+ * Bisa dipakai kapan saja, termasuk saat staff masih punya shift berjalan.
+ */
+export async function revokeStaffSessions(id: string) {
+  const target = await getUserRole(id);
+  if (!target || target.role !== "STAFF") {
+    throw new ServiceError("Akun staff tidak ditemukan.", 404);
+  }
+  await db
+    .update(users)
+    .set({ sessionVersion: sql`${users.sessionVersion} + 1`, updatedAt: new Date() })
+    .where(eq(users.id, id));
 }

@@ -269,7 +269,28 @@ async function seedShift(options: SeedShiftOptions) {
   return shift;
 }
 
+/**
+ * Seed menghapus SEMUA data (TRUNCATE) lalu membuat akun demo dengan password
+ * publik. Hanya boleh jalan ke database lokal.
+ */
+function assertLocalDatabase() {
+  const url = process.env.DATABASE_URL;
+  if (!url) throw new Error("DATABASE_URL belum diisi.");
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("Seed ditolak: NODE_ENV=production.");
+  }
+  const host = new URL(url).hostname;
+  const localHosts = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
+  if (!localHosts.has(host) && !process.argv.includes("--force-local")) {
+    throw new Error(
+      `Seed ditolak: host database "${host}" bukan localhost. ` +
+        "Jika ini memang database lokal (mis. container), jalankan dengan --force-local.",
+    );
+  }
+}
+
 async function main() {
+  assertLocalDatabase();
   console.log("Seeding CIBOM demo data...");
 
   await db.execute(sql`

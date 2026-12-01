@@ -155,13 +155,8 @@ export function OpenShiftForm({ branches, products }: OpenShiftFormProps) {
         toast.error("Tambahkan minimal satu produk untuk dijual.");
         return;
       }
-      if (
-        items.some(
-          (item) =>
-            item.unitPrice < 100 || item.openingStock < 1 || item.unitPrice > 10_000_000,
-        )
-      ) {
-        toast.error("Periksa harga jual dan stok setiap produk.");
+      if (items.some((item) => item.openingStock < 1)) {
+        toast.error("Periksa stok setiap produk.");
         return;
       }
       void submitShift();
@@ -182,7 +177,6 @@ export function OpenShiftForm({ branches, products }: OpenShiftFormProps) {
         openingCash,
         items: items.map((item) => ({
           productId: item.productId,
-          unitPrice: item.unitPrice,
           openingStock: item.openingStock,
         })),
       },
@@ -649,22 +643,15 @@ export function OpenShiftForm({ branches, products }: OpenShiftFormProps) {
 
                                 <div className="mt-3 grid grid-cols-2 gap-2.5">
                                   <div>
-                                    <label
-                                      htmlFor={`price-${item.productId}`}
-                                      className="mb-1 block text-[10px] font-semibold text-muted-foreground"
-                                    >
+                                    <p className="mb-1 block text-[10px] font-semibold text-muted-foreground">
                                       Harga jual
-                                    </label>
-                                    <MoneyInput
-                                      id={`price-${item.productId}`}
-                                      value={item.unitPrice}
-                                      onValueChange={(value) =>
-                                        updateItem(item.productId, { unitPrice: value })
-                                      }
-                                      containerClassName="rounded-lg"
-                                      inputClassName="h-9 text-[13px]"
-                                      className="pr-2.5"
-                                    />
+                                    </p>
+                                    <p
+                                      className="flex h-10 items-center rounded-lg border border-line bg-[#f5ece2]/50 px-2.5 text-[13px] font-semibold text-ink"
+                                      title="Harga mengikuti data master. Hubungi admin untuk mengubah."
+                                    >
+                                      {formatRupiah(item.unitPrice)}
+                                    </p>
                                   </div>
                                   <div>
                                     <label className="mb-1 block text-[10px] font-semibold text-muted-foreground">

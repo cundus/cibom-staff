@@ -93,11 +93,6 @@ export const openShiftSchema = z.object({
     .array(
       z.object({
         productId: z.uuid("Produk tidak valid"),
-        unitPrice: z
-          .number()
-          .int("Harga harus bilangan bulat")
-          .min(100, "Harga minimal Rp 100")
-          .max(10_000_000),
         openingStock: z
           .number()
           .int("Stok harus bilangan bulat")

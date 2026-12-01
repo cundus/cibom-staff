@@ -17,11 +17,19 @@ function getSecret() {
   return new TextEncoder().encode(secret);
 }
 
-export async function createSession(userId: string, request?: Request) {
+/**
+ * Buat cookie sesi. `ver` menyimpan `users.session_version` saat login; token
+ * otomatis tidak berlaku begitu versi di database dinaikkan (reset password,
+ * akun dinonaktifkan, atau admin mengeluarkan dari semua perangkat).
+ */
+export async function createSession(
+  user: Pick<User, "id" | "sessionVersion">,
+  request?: Request,
+) {
   const expiresAt = new Date(
     Date.now() + SESSION_DURATION_DAYS * 24 * 60 * 60 * 1000,
   );
-  const token = await new SignJWT({ sub: userId })
+  const token = await new SignJWT({ sub: user.id, ver: user.sessionVersion })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime(expiresAt)
@@ -55,8 +63,9 @@ export const getSession = cache(async () => {
     const { payload } = await jwtVerify(token, getSecret(), {
       algorithms: ["HS256"],
     });
-    if (!payload.sub) return null;
-    return { userId: payload.sub };
+    // Token lama tanpa `ver` ditolak, jadi semua user login ulang sekali.
+    if (!payload.sub || typeof payload.ver !== "number") return null;
+    return { userId: payload.sub, version: payload.ver };
   } catch {
     return null;
   }
@@ -73,6 +82,7 @@ export const getCurrentUser = cache(async (): Promise<User | null> => {
     .limit(1);
 
   if (!user || !user.isActive) return null;
+  if (user.sessionVersion !== session.version) return null;
   return user;
 });
 
