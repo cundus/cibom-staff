@@ -35,6 +35,7 @@ import {
   type ReportCashSortKey,
   type ReportExpenseListFilter,
   type ReportShiftListFilter,
+  type ReportTransactionListFilter,
 } from "@/queries/reports";
 import {
   getBranchSales,
@@ -116,6 +117,52 @@ export async function getExpenseCategoryReport(filters: ReportFilters) {
       key: row.categoryId ?? "tanpa",
     }))
     .sort((a, b) => b.totalExpenses - a.totalExpenses || b.rejectedExpenses - a.rejectedExpenses);
+}
+
+/** Nilai `qris` di query string laporan pembayaran/transaksi. */
+export const QRIS_STATUS_PARAMS = {
+  menunggu: "PENDING",
+  terverifikasi: "VERIFIED",
+  bermasalah: "DISPUTED",
+} as const;
+export type QrisStatusParam = keyof typeof QRIS_STATUS_PARAMS;
+
+export const QRIS_STATUS_LABELS = {
+  PENDING: "Menunggu",
+  VERIFIED: "Terverifikasi",
+  DISPUTED: "Bermasalah",
+} as const;
+
+/**
+ * Baca filter transaksi/QRIS dari query string: `method` (`CASH`|`QRIS`),
+ * `qris` (`menunggu`|`terverifikasi`|`bermasalah`), dan `tanpaRef=1`.
+ */
+export function parseTransactionListFilter(raw: {
+  method?: string | null;
+  qris?: string | null;
+  tanpaRef?: string | null;
+}): ReportTransactionListFilter & {
+  qrisParam?: QrisStatusParam;
+  missingRefParam?: "1";
+} {
+  const qrisParam =
+    raw.qris && raw.qris in QRIS_STATUS_PARAMS
+      ? (raw.qris as QrisStatusParam)
+      : undefined;
+  const missingRefOnly = raw.tanpaRef === "1";
+  const paymentMethod =
+    raw.method === "CASH" || raw.method === "QRIS"
+      ? raw.method
+      : qrisParam || missingRefOnly
+        ? "QRIS"
+        : undefined;
+  return {
+    paymentMethod,
+    qrisParam,
+    qrisStatus: qrisParam ? QRIS_STATUS_PARAMS[qrisParam] : undefined,
+    missingRefOnly,
+    missingRefParam: missingRefOnly ? "1" : undefined,
+  };
 }
 
 /** Nilai `status` di query string riwayat shift. */
@@ -503,6 +550,8 @@ export async function getCashReport(
           closed: row.status === "CLOSED",
           openingCash: row.openingCash,
           cashSales: row.cashSales,
+          pendingQrisSales: row.pendingQrisSales,
+          disputedQrisSales: row.disputedQrisSales,
           totalExpenses: row.totalExpenses,
           approvedExpenses: row.approvedExpenses,
           closingCash: row.closingCash,
@@ -513,29 +562,37 @@ export async function getCashReport(
 }
 
 /**
- * Kewajiban setor final = modal + tunai − pengeluaran disetujui, dan selisih
- * kas dihitung terhadapnya. `finalDifference` null selama shift belum ditutup
- * atau masih ada pengeluaran pending.
+ * Kewajiban setor final = modal + tunai + QRIS bermasalah − pengeluaran
+ * disetujui, dan selisih kas dihitung terhadapnya. `finalDifference` null
+ * selama shift belum ditutup atau masih ada pengeluaran/QRIS pending.
  */
 function finalSettlement(input: {
   closed: boolean;
   openingCash: number;
   cashSales: number;
+  pendingQrisSales: number;
+  disputedQrisSales: number;
   totalExpenses: number;
   approvedExpenses: number;
   closingCash: number | null;
 }) {
   const pendingExpenses = input.totalExpenses - input.approvedExpenses;
-  const finalObligation = calculateExpectedCash(
-    input.openingCash,
-    input.cashSales,
-    input.approvedExpenses,
-  );
+  const finalObligation =
+    calculateExpectedCash(
+      input.openingCash,
+      input.cashSales,
+      input.approvedExpenses,
+    ) + input.disputedQrisSales;
   return {
     pendingExpenses,
+    pendingQrisSales: input.pendingQrisSales,
+    disputedQrisSales: input.disputedQrisSales,
     finalObligation,
     finalDifference:
-      input.closed && pendingExpenses === 0 && input.closingCash !== null
+      input.closed &&
+      pendingExpenses === 0 &&
+      input.pendingQrisSales === 0 &&
+      input.closingCash !== null
         ? input.closingCash - finalObligation
         : null,
   };
@@ -558,6 +615,8 @@ export async function getCashSummaryReport(
       closed: row.closedCount > 0,
       openingCash: row.openingCash,
       cashSales: row.cashSales,
+      pendingQrisSales: row.pendingQrisSales,
+      disputedQrisSales: row.disputedQrisSales,
       totalExpenses: row.totalExpenses,
       approvedExpenses: row.approvedExpenses,
       closingCash: row.closingCash,
@@ -748,6 +807,7 @@ export const REPORT_EXPORT_TYPES = [
   "cabang",
   "shift",
   "pembayaran",
+  "qris",
   "pengeluaran",
   "produk",
   "stok",
@@ -792,6 +852,7 @@ export async function buildReportCsv(
   filters: ReportFilters,
   options: {
     paymentMethod?: PaymentMethod;
+    transaction?: ReportTransactionListFilter;
     shift?: ReportShiftListFilter;
     stockPerBranch?: boolean;
     cashView?: CashView;
@@ -814,6 +875,32 @@ export async function buildReportCsv(
       return csvFile(type, filters,
         ["Tanggal", "Transaksi", "Tunai", "QRIS", "Total"],
         days.map((d) => [d.date, d.count, d.cash, d.qris, d.total]));
+    }
+
+    case "qris": {
+      const { rows } = await listReportTransactions(
+        {
+          ...filters,
+          ...options.transaction,
+          paymentMethod: "QRIS",
+        },
+        allRows("createdAt"),
+      );
+      if (rows.length > MAX_EXPORT_ROWS) tooManyRows();
+      return csvFile(type, filters,
+        ["Waktu", "No. Invoice", "Cabang", "Staff", "Total", "Referensi QRIS", "Status rekonsiliasi", "Catatan rekonsiliasi", "Catatan kasir", "Shift"],
+        rows.map((r) => [
+          formatDateTime(r.createdAt),
+          r.invoiceNumber,
+          r.branchName,
+          r.staffName,
+          r.total,
+          r.qrisReference ?? "",
+          r.qrisStatus ? QRIS_STATUS_LABELS[r.qrisStatus] : "",
+          r.qrisReviewNote ?? "",
+          r.note ?? "",
+          r.shiftId,
+        ]));
     }
 
     case "cabang": {
@@ -927,13 +1014,29 @@ export async function buildReportCsv(
 
     case "transaksi": {
       const { rows } = await listReportTransactions(
-        { ...filters, paymentMethod: options.paymentMethod },
+        {
+          ...filters,
+          paymentMethod: options.paymentMethod,
+          ...options.transaction,
+        },
         allRows("createdAt"),
       );
       if (rows.length > MAX_EXPORT_ROWS) tooManyRows();
       return csvFile(type, filters,
-        ["No. Invoice", "Waktu", "Cabang", "Staff", "Metode", "Item", "Total", "Catatan", "Shift"],
-        rows.map((r) => [r.invoiceNumber, formatDateTime(r.createdAt), r.branchName, r.staffName, r.paymentMethod, r.itemCount, r.total, r.note ?? "", r.shiftId]));
+        ["No. Invoice", "Waktu", "Cabang", "Staff", "Metode", "Referensi QRIS", "Status QRIS", "Item", "Total", "Catatan", "Shift"],
+        rows.map((r) => [
+          r.invoiceNumber,
+          formatDateTime(r.createdAt),
+          r.branchName,
+          r.staffName,
+          r.paymentMethod,
+          r.qrisReference ?? "",
+          r.qrisStatus ? QRIS_STATUS_LABELS[r.qrisStatus] : "",
+          r.itemCount,
+          r.total,
+          r.note ?? "",
+          r.shiftId,
+        ]));
     }
   }
 }

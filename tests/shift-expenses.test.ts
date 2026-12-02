@@ -83,7 +83,7 @@ test("expenses persist, enforce ownership and update the final shift cash", asyn
     assert.equal((await review(big.id, { decision: "APPROVED" }, admin)).status, 200);
     assert.equal((await review(big.id, { decision: "REJECTED", note: "x" }, admin)).status, 409, "decision is final");
     for (const method of ["CASH", "QRIS"]) {
-      await pool.query("INSERT INTO transactions (shift_id, staff_id, branch_id, invoice_number, payment_method, total, cash_received) VALUES ($1, $2, $3, $4, $5, 50000, 50000)", [shiftId, staffId, branchId, randomUUID(), method]);
+      await pool.query("INSERT INTO transactions (shift_id, staff_id, branch_id, invoice_number, payment_method, total, cash_received, qris_status) VALUES ($1, $2, $3, $4, $5, 50000, 50000, $6)", [shiftId, staffId, branchId, randomUUID(), method, method === "QRIS" ? "PENDING" : null]);
     }
     const response = await post("close", { closingCash: 120_000 }, owner);
     assert.equal(response.status, 200);
@@ -101,12 +101,18 @@ test("expenses persist, enforce ownership and update the final shift cash", asyn
     assert.deepEqual(after, { expected_cash: 125_000, cash_difference: -5_000 });
     const { rows: [reviewed] } = await pool.query("SELECT status, review_note, reviewed_by_id FROM shift_expenses WHERE id = $1", [small.id]);
     assert.deepEqual(reviewed, { status: "REJECTED", review_note: "Tanpa bukti", reviewed_by_id: adminId });
+    const { rows: [qrisRow] } = await pool.query("SELECT id FROM transactions WHERE shift_id = $1 AND payment_method = 'QRIS'", [shiftId]);
+    assert.equal((await fetch(`${base}/api/admin/transactions/${qrisRow.id}/qris`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Cookie: admin },
+      body: JSON.stringify({ decision: "VERIFIED", reference: "RRN-123" }),
+    })).status, 200);
     const detail = await fetch(`${base}/shifts/${shiftId}`, { headers: { Cookie: owner } });
     const html = await detail.text();
     assert.equal(detail.status, 200);
     assert.ok(html.includes("Beli es batu"));
     assert.ok(html.includes("Pengeluaran tunai"));
-    assert.ok(html.includes("ditolak setelah shift ditutup"));
+    assert.ok(html.includes("Ada pengeluaran yang ditolak"));
   } finally {
     await pool.query("DELETE FROM shift_expenses WHERE shift_id = $1", [shiftId]);
     await pool.query("DELETE FROM expense_categories WHERE id = ANY($1::uuid[])", [[categoryId, inactiveCategoryId]]);

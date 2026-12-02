@@ -24,6 +24,8 @@ import {
 } from "@/lib/format";
 import { isUuid } from "@/lib/validation";
 import { getTransactionDetail } from "@/queries";
+import { QRIS_STATUS_LABELS } from "@/services/reports";
+import { QrisReviewActions } from "@/app/(app)/admin/persetujuan/qris/review-actions";
 
 export const metadata: Metadata = {
   title: "Detail transaksi · Laporan",
@@ -140,9 +142,50 @@ export default async function ReportTransactionDetailPage({
                 </div>
               </>
             ) : (
-              <p className="text-[12px] text-muted-foreground">
-                Dibayar lunas via QRIS.
-              </p>
+              <div className="space-y-1.5 text-[12px]">
+                <div className="flex items-center justify-between text-muted-foreground">
+                  <span>Referensi QRIS</span>
+                  <span className="font-semibold text-ink">
+                    {trx.qrisReference ?? "Belum diisi"}
+                  </span>
+                </div>
+                {trx.qrisStatus ? (
+                  <div className="flex items-center justify-between text-muted-foreground">
+                    <span>Status rekonsiliasi</span>
+                    <Badge
+                      tone={
+                        trx.qrisStatus === "VERIFIED"
+                          ? "success"
+                          : trx.qrisStatus === "DISPUTED"
+                            ? "danger"
+                            : "warning"
+                      }
+                      className="px-1.5 py-0.5 text-[9px]"
+                    >
+                      {QRIS_STATUS_LABELS[trx.qrisStatus]}
+                    </Badge>
+                  </div>
+                ) : null}
+                {trx.qrisReviewNote ? (
+                  <p className="text-[11px] text-muted-foreground italic">
+                    Catatan rekonsiliasi: “{trx.qrisReviewNote}”
+                    {trx.qrisReviewerName ? ` · ${trx.qrisReviewerName}` : ""}
+                  </p>
+                ) : null}
+                {trx.qrisStatus === "PENDING" ? (
+                  <div className="no-print flex items-center justify-between border-t border-dashed border-line pt-2.5">
+                    <span className="text-[11px] text-muted-foreground">
+                      Cocokkan mutasi:
+                    </span>
+                    <QrisReviewActions
+                      transactionId={trx.id}
+                      invoiceNumber={trx.invoiceNumber}
+                      total={trx.total}
+                      initialReference={trx.qrisReference}
+                    />
+                  </div>
+                ) : null}
+              </div>
             )}
           </div>
 

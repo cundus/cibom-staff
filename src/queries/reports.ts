@@ -29,7 +29,9 @@ import { soldProductKey, soldProductName } from "./sales";
 import {
   approvedExpense,
   countedExpense,
+  disputedQris,
   likePattern,
+  missingQrisReference,
   salesSumColumns,
   transactionConditions,
   type ReportFilters,
@@ -463,6 +465,15 @@ export async function listReportExpenses(
 export const PAYMENT_METHODS = ["CASH", "QRIS"] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
+export const QRIS_STATUSES = ["PENDING", "VERIFIED", "DISPUTED"] as const;
+export type QrisStatus = (typeof QRIS_STATUSES)[number];
+
+export type ReportTransactionListFilter = {
+  paymentMethod?: PaymentMethod;
+  qrisStatus?: QrisStatus;
+  missingRefOnly?: boolean;
+};
+
 export const REPORT_TRANSACTION_SORT_KEYS = [
   "createdAt",
   "invoiceNumber",
@@ -472,11 +483,11 @@ export type ReportTransactionSortKey =
   (typeof REPORT_TRANSACTION_SORT_KEYS)[number];
 
 /**
- * Transaksi dalam rentang filter dengan pencarian invoice/staff/cabang,
- * filter metode bayar, sorting, dan pagination di database.
+ * Transaksi dalam rentang filter dengan pencarian invoice/referensi/staff/cabang,
+ * filter metode bayar & status rekonsiliasi QRIS, sorting, dan pagination di DB.
  */
 export async function listReportTransactions(
-  filters: ReportFilters & { paymentMethod?: PaymentMethod },
+  filters: ReportFilters & ReportTransactionListFilter,
   table: TableQuery<ReportTransactionSortKey>,
 ) {
   const { from, to } = jakartaRange(filters.fromKey, filters.toKey);
@@ -491,11 +502,21 @@ export async function listReportTransactions(
   if (filters.paymentMethod) {
     clauses.push(eq(transactions.paymentMethod, filters.paymentMethod));
   }
+  if (filters.qrisStatus) {
+    clauses.push(
+      eq(transactions.paymentMethod, "QRIS"),
+      eq(transactions.qrisStatus, filters.qrisStatus),
+    );
+  }
+  if (filters.missingRefOnly) {
+    clauses.push(missingQrisReference);
+  }
   if (table.q) {
     const pattern = likePattern(table.q);
     clauses.push(
       or(
         ilike(transactions.invoiceNumber, pattern),
+        ilike(transactions.qrisReference, pattern),
         ilike(users.name, pattern),
         ilike(branches.name, pattern),
       ) as SQL,
@@ -516,6 +537,9 @@ export async function listReportTransactions(
         shiftId: transactions.shiftId,
         invoiceNumber: transactions.invoiceNumber,
         paymentMethod: transactions.paymentMethod,
+        qrisReference: transactions.qrisReference,
+        qrisStatus: transactions.qrisStatus,
+        qrisReviewNote: transactions.qrisReviewNote,
         total: transactions.total,
         note: transactions.note,
         createdAt: transactions.createdAt,
@@ -549,6 +573,54 @@ export async function listReportTransactions(
     rows: rows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString() })),
     total: summary?.count ?? 0,
     totalAmount: summary?.amount ?? 0,
+  };
+}
+
+/**
+ * Ringkasan rekonsiliasi QRIS dalam rentang filter laporan (L12, AUDIT F03):
+ * total per status (`PENDING`, `VERIFIED`, `DISPUTED`) serta berapa yang belum
+ * memiliki nomor referensi.
+ */
+export async function getQrisReconciliationSummary(filters: ReportFilters) {
+  const { from, to } = jakartaRange(filters.fromKey, filters.toKey);
+  const base = transactionConditions({
+    from,
+    to,
+    branchId: filters.branchId,
+    staffId: filters.staffId,
+  });
+  const sumWhere = (condition: SQL) =>
+    sql<number>`coalesce(sum(${transactions.total}) filter (where ${condition}), 0)`.mapWith(Number);
+  const countWhere = (condition: SQL) =>
+    sql<number>`count(*) filter (where ${condition})`.mapWith(Number);
+
+  const [row] = await db
+    .select({
+      totalCount: sql<number>`count(*)`.mapWith(Number),
+      totalAmount: sql<number>`coalesce(sum(${transactions.total}), 0)`.mapWith(Number),
+      verifiedCount: countWhere(sql`${transactions.qrisStatus} = 'VERIFIED'`),
+      verifiedAmount: sumWhere(sql`${transactions.qrisStatus} = 'VERIFIED'`),
+      pendingCount: countWhere(sql`${transactions.qrisStatus} = 'PENDING'`),
+      pendingAmount: sumWhere(sql`${transactions.qrisStatus} = 'PENDING'`),
+      disputedCount: countWhere(sql`${transactions.qrisStatus} = 'DISPUTED'`),
+      disputedAmount: sumWhere(sql`${transactions.qrisStatus} = 'DISPUTED'`),
+      missingRefCount: countWhere(missingQrisReference),
+      missingRefAmount: sumWhere(missingQrisReference),
+    })
+    .from(transactions)
+    .where(and(base, eq(transactions.paymentMethod, "QRIS")));
+
+  return {
+    totalCount: row?.totalCount ?? 0,
+    totalAmount: row?.totalAmount ?? 0,
+    verifiedCount: row?.verifiedCount ?? 0,
+    verifiedAmount: row?.verifiedAmount ?? 0,
+    pendingCount: row?.pendingCount ?? 0,
+    pendingAmount: row?.pendingAmount ?? 0,
+    disputedCount: row?.disputedCount ?? 0,
+    disputedAmount: row?.disputedAmount ?? 0,
+    missingRefCount: row?.missingRefCount ?? 0,
+    missingRefAmount: row?.missingRefAmount ?? 0,
   };
 }
 
@@ -714,6 +786,12 @@ export async function getShiftTotalsByStaff(filters: ReportFilters) {
 /** Penjualan tunai live per shift (subquery kolom). */
 const shiftCashSales = sql<number>`(select coalesce(sum(${transactions.total}), 0) from ${transactions} where ${transactions.shiftId} = ${shifts.id} and ${transactions.paymentMethod} = 'CASH')`;
 
+/** Penjualan QRIS yang masih menunggu rekonsiliasi per shift. */
+const shiftPendingQrisSales = sql<number>`(select coalesce(sum(${transactions.total}), 0) from ${transactions} where ${transactions.shiftId} = ${shifts.id} and ${transactions.paymentMethod} = 'QRIS' and ${transactions.qrisStatus} = 'PENDING')`;
+
+/** Penjualan QRIS yang bermasalah/tidak masuk mutasi per shift. */
+const shiftDisputedQrisSales = sql<number>`(select coalesce(sum(${transactions.total}), 0) from ${transactions} where ${transactions.shiftId} = ${shifts.id} and ${disputedQris})`;
+
 export const REPORT_CASH_SORT_KEYS = [
   "openedAt",
   "staffName",
@@ -763,6 +841,8 @@ export async function listReportCash(
         closedAt: shifts.closedAt,
         openingCash: shifts.openingCash,
         cashSales: shiftCashSales.mapWith(Number),
+        pendingQrisSales: shiftPendingQrisSales.mapWith(Number),
+        disputedQrisSales: shiftDisputedQrisSales.mapWith(Number),
         totalExpenses: shiftExpenseTotal.mapWith(Number),
         approvedExpenses: shiftApprovedExpenseTotal.mapWith(Number),
         closingCash: shifts.closingCash,
@@ -814,6 +894,8 @@ export async function getCashSummary(
       closed: sql<boolean>`${shifts.status} = 'CLOSED'`.as("closed"),
       openingCash: shifts.openingCash,
       cashSales: shiftCashSales.as("cash_sales"),
+      pendingQrisSales: shiftPendingQrisSales.as("pending_qris_sales"),
+      disputedQrisSales: shiftDisputedQrisSales.as("disputed_qris_sales"),
       totalExpenses: shiftExpenseTotal.as("total_expenses"),
       approvedExpenses: shiftApprovedExpenseTotal.as("approved_expenses"),
       closingCash: shifts.closingCash,
@@ -836,6 +918,8 @@ export async function getCashSummary(
       closedCount: sql<number>`count(*) filter (where ${base.closed})`.mapWith(Number),
       openingCash: sumClosed(base.openingCash),
       cashSales: sumClosed(base.cashSales),
+      pendingQrisSales: sumClosed(base.pendingQrisSales),
+      disputedQrisSales: sumClosed(base.disputedQrisSales),
       totalExpenses: sumClosed(base.totalExpenses),
       approvedExpenses: sumClosed(base.approvedExpenses),
       closingCash: sumClosed(base.closingCash),

@@ -71,3 +71,9 @@ export const countedExpense = sql`${shiftExpenses.status} <> 'REJECTED'`;
 
 /** Pengeluaran yang sudah disetujui; hanya ini yang mengurangi kewajiban setor final. */
 export const approvedExpense = sql`${shiftExpenses.status} = 'APPROVED'`;
+
+/** Transaksi QRIS tanpa nomor referensi. */
+export const missingQrisReference = sql`${transactions.paymentMethod} = 'QRIS' and coalesce(trim(${transactions.qrisReference}), '') = ''`;
+
+/** Transaksi QRIS yang ditolak/bermasalah saat rekonsiliasi mutasi. */
+export const disputedQris = sql`${transactions.paymentMethod} = 'QRIS' and ${transactions.qrisStatus} = 'DISPUTED'`;

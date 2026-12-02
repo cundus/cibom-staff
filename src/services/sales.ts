@@ -3,11 +3,12 @@ import type { z } from "zod";
 import { db } from "@/db";
 import { shiftStock, transactionItems, transactions } from "@/db/schema";
 import { jakartaDateKey } from "@/lib/format";
-import type { transactionSchema } from "@/lib/validation";
+import type { qrisReviewSchema, transactionSchema } from "@/lib/validation";
 import { lockOpenShift } from "@/queries/shifts";
 import { isUniqueViolation, ServiceError } from "./errors";
 
 type SaleInput = z.infer<typeof transactionSchema>;
+type QrisReviewInput = z.infer<typeof qrisReviewSchema>;
 
 const INVOICE_CONSTRAINT = "transactions_invoice_number_unique";
 const INVOICE_ATTEMPTS = 3;
@@ -89,6 +90,9 @@ export async function createSale(
         "Uang tunai yang diterima belum cukup untuk membayar total.",
       );
     }
+    const qrisReference =
+      paymentMethod === "QRIS" ? (input.qrisReference ?? null) : null;
+    const qrisStatus = paymentMethod === "QRIS" ? "PENDING" : null;
 
     // Insert di dalam savepoint (transaksi bertingkat) supaya nomor invoice
     // yang bentrok bisa dicoba ulang tanpa membatalkan seluruh transaksi.
@@ -107,6 +111,8 @@ export async function createSale(
               total,
               cashReceived,
               changeAmount: cashReceived - total,
+              qrisReference,
+              qrisStatus,
               note: input.note || null,
             })
             .returning({
@@ -116,6 +122,8 @@ export async function createSale(
               paymentMethod: transactions.paymentMethod,
               cashReceived: transactions.cashReceived,
               changeAmount: transactions.changeAmount,
+              qrisReference: transactions.qrisReference,
+              qrisStatus: transactions.qrisStatus,
               createdAt: transactions.createdAt,
             }),
         );
@@ -177,4 +185,67 @@ export async function createSale(
       })),
     };
   });
+}
+
+/**
+ * Rekonsiliasi satu transaksi QRIS yang masih PENDING oleh admin (L12, AUDIT
+ * F03). Keputusan final: transaksi yang sudah VERIFIED atau DISPUTED tidak
+ * bisa diubah lagi. Admin boleh melengkapi/memperbaiki `qrisReference` saat
+ * mencocokkan mutasi.
+ *
+ * Transaksi QRIS yang ditandai DISPUTED tidak diterima sebagai pembayaran
+ * QRIS sah, sehingga nominalnya menambah kewajiban setor final staff.
+ */
+export async function reviewQrisTransaction(
+  id: string,
+  reviewerId: string,
+  input: QrisReviewInput,
+) {
+  const [updated] = await db
+    .update(transactions)
+    .set({
+      qrisStatus: input.decision,
+      qrisReference:
+        input.reference !== undefined ? input.reference : transactions.qrisReference,
+      qrisReviewedById: reviewerId,
+      qrisReviewedAt: new Date(),
+      qrisReviewNote: input.note || null,
+    })
+    .where(
+      and(
+        eq(transactions.id, id),
+        eq(transactions.paymentMethod, "QRIS"),
+        eq(transactions.qrisStatus, "PENDING"),
+      ),
+    )
+    .returning({
+      id: transactions.id,
+      qrisStatus: transactions.qrisStatus,
+      qrisReference: transactions.qrisReference,
+      qrisReviewNote: transactions.qrisReviewNote,
+      qrisReviewedAt: transactions.qrisReviewedAt,
+    });
+
+  if (!updated) {
+    const [existing] = await db
+      .select({
+        id: transactions.id,
+        paymentMethod: transactions.paymentMethod,
+      })
+      .from(transactions)
+      .where(eq(transactions.id, id))
+      .limit(1);
+    if (!existing) {
+      throw new ServiceError("Transaksi tidak ditemukan.", 404);
+    }
+    if (existing.paymentMethod !== "QRIS") {
+      throw new ServiceError("Hanya transaksi QRIS yang perlu direkonsiliasi.", 400);
+    }
+    throw new ServiceError("Transaksi QRIS ini sudah diproses sebelumnya.", 409);
+  }
+
+  return {
+    ...updated,
+    qrisReviewedAt: updated.qrisReviewedAt?.toISOString() ?? null,
+  };
 }

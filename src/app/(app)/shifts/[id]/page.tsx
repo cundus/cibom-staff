@@ -58,15 +58,19 @@ export default async function ShiftDetailPage({
   const justClosed = query.closed === "1";
   const isClosed = shift.status === "CLOSED";
   const difference = shift.cashDifference ?? 0;
-  // Kewajiban setor final hanya dikurangi pengeluaran yang disetujui (AUDIT F01).
+  // Kewajiban setor final dikurangi pengeluaran disetujui & ditambah QRIS bermasalah (AUDIT F01, F03).
   const finalDifference =
-    isClosed && shift.closingCash !== null && shift.totals.pendingExpenses === 0
+    isClosed &&
+    shift.closingCash !== null &&
+    shift.totals.pendingExpenses === 0 &&
+    shift.totals.pendingQrisSales === 0
       ? shift.closingCash -
-        calculateExpectedCash(
+        (calculateExpectedCash(
           shift.openingCash,
           shift.totals.totalCashSales,
           shift.totals.approvedExpenses,
-        )
+        ) +
+          shift.totals.disputedQrisSales)
       : null;
   const backHref = isAdmin ? "/admin/laporan" : "/riwayat";
   const backLabel = isAdmin ? "Kembali ke laporan" : "Riwayat shift";
@@ -278,11 +282,16 @@ export default async function ShiftDetailPage({
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="flex items-center gap-2 text-[12px] font-bold text-ink">
+                        <p className="flex flex-wrap items-center gap-2 text-[12px] font-bold text-ink">
                           {formatTime(transaction.createdAt)}
                           <span className="text-[10px] font-normal text-muted-foreground">
                             {transaction.invoiceNumber}
                           </span>
+                          {transaction.paymentMethod === "QRIS" ? (
+                            <span className="text-[10px] font-normal text-muted-foreground">
+                              · {transaction.qrisReference ? `Ref ${transaction.qrisReference}` : "Tanpa ref"}
+                            </span>
+                          ) : null}
                         </p>
                         <div className="mt-1.5 space-y-1">
                           {transaction.items.map((item, index) => (
@@ -421,7 +430,7 @@ export default async function ShiftDetailPage({
                   </div>
                   {finalDifference !== null && finalDifference !== difference ? (
                     <p className="rounded-xl bg-berry-soft px-3 py-2 text-[11px] leading-relaxed text-berry">
-                      Ada pengeluaran yang ditolak setelah shift ditutup. Selisih
+                      Ada pengeluaran yang ditolak atau QRIS bermasalah. Selisih
                       terhadap kewajiban setor final:{" "}
                       <span className="font-bold">{formatRupiah(finalDifference)}</span>.
                     </p>

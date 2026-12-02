@@ -208,6 +208,13 @@ async function seedShift(options: SeedShiftOptions) {
         total,
         cashReceived,
         changeAmount: cashReceived - total,
+        qrisReference:
+          method === "QRIS" && random() > 0.3
+            ? `RRN${String(100_000_000 + Math.floor(random() * 899_999_999))}`
+            : null,
+        qrisStatus:
+          method === "QRIS" ? (options.active ? "PENDING" : "VERIFIED") : null,
+        qrisReviewedAt: method === "QRIS" && !options.active ? createdAt : null,
         createdAt,
       })
       .returning();

@@ -1,0 +1,237 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { QrCode, TriangleAlert } from "lucide-react";
+import { DataTable, type DataTableColumn } from "@/components/data-table";
+import { Badge } from "@/components/ui/badge";
+import { PageHeader } from "@/components/ui/page-header";
+import { requireAdmin } from "@/lib/auth";
+import {
+  parseTableParams,
+  tableHref,
+  type RawSearchParams,
+} from "@/lib/data-table";
+import { formatDateTime, formatRupiah } from "@/lib/format";
+import { cn } from "@/lib/utils";
+import {
+  listQrisApprovals,
+  QRIS_APPROVAL_SORT_KEYS,
+} from "@/queries/sales";
+import { QrisReviewActions } from "./review-actions";
+
+export const metadata: Metadata = {
+  title: "Rekonsiliasi QRIS",
+};
+
+const PATHNAME = "/admin/persetujuan/qris";
+
+const STATUS_TABS = [
+  { label: "Menunggu", value: "PENDING", param: null },
+  { label: "Terverifikasi", value: "VERIFIED", param: "terverifikasi" },
+  { label: "Bermasalah", value: "DISPUTED", param: "bermasalah" },
+] as const;
+
+type Row = Awaited<ReturnType<typeof listQrisApprovals>>["rows"][number];
+
+function baseColumns(): DataTableColumn<Row>[] {
+  return [
+    {
+      id: "invoiceNumber",
+      header: "Transaksi QRIS",
+      cell: (row) => (
+        <div className="min-w-0">
+          <p className="flex flex-wrap items-center gap-1.5 font-semibold">
+            <Link
+              href={`/admin/laporan/transaksi/${row.id}`}
+              className="hover:text-brand hover:underline"
+            >
+              {row.invoiceNumber}
+            </Link>
+            {row.qrisReference ? (
+              <Badge tone="neutral" className="px-1.5 py-0.5 text-[8px]">
+                Ref {row.qrisReference}
+              </Badge>
+            ) : (
+              <Badge tone="warning" className="px-1.5 py-0.5 text-[8px]">
+                <TriangleAlert className="size-2.5" />
+                Tanpa referensi
+              </Badge>
+            )}
+          </p>
+          <p className="mt-0.5 text-[9px] text-muted-foreground">
+            {row.staffName} · {row.branchName}
+            {row.shiftStatus === "CLOSED" ? " · shift ditutup" : " · shift berjalan"}
+          </p>
+          {row.qrisReviewNote ? (
+            <p className="mt-0.5 text-[9px] text-muted-foreground italic">
+              “{row.qrisReviewNote}”
+            </p>
+          ) : null}
+        </div>
+      ),
+    },
+    {
+      id: "createdAt",
+      header: "Waktu",
+      sortKey: "createdAt",
+      hideBelow: "md",
+      cell: (row) => (
+        <>
+          {formatDateTime(row.createdAt)}
+          {row.qrisReviewedAt ? (
+            <span className="block text-[9px] text-muted-foreground">
+              diproses {formatDateTime(row.qrisReviewedAt)}
+              {row.reviewerName ? ` · ${row.reviewerName}` : ""}
+            </span>
+          ) : null}
+        </>
+      ),
+    },
+    {
+      id: "total",
+      header: "Nominal",
+      sortKey: "total",
+      sortFirst: "desc",
+      align: "right",
+      cell: (row) => (
+        <span
+          className={cn(
+            "font-bold",
+            row.qrisStatus === "DISPUTED" ? "text-berry" : "text-ink",
+          )}
+        >
+          {formatRupiah(row.total)}
+        </span>
+      ),
+    },
+  ];
+}
+
+function firstValue(value: string | string[] | undefined) {
+  return Array.isArray(value) ? value[0] : value;
+}
+
+export default async function QrisApprovalPage({
+  searchParams,
+}: {
+  searchParams: Promise<RawSearchParams>;
+}) {
+  await requireAdmin();
+  const params = await searchParams;
+  const rawStatus = firstValue(params.status);
+  const missingRefOnly = firstValue(params.tanpaRef) === "1";
+  const tab =
+    STATUS_TABS.find((t) => t.param === (rawStatus ?? null)) ?? STATUS_TABS[0];
+  const state = parseTableParams(params, {
+    sortKeys: QRIS_APPROVAL_SORT_KEYS,
+    defaultSort: {
+      key: "createdAt",
+      dir: tab.value === "PENDING" ? "asc" : "desc",
+    },
+  });
+  const { rows, total, totalAmount, missingRefCount } = await listQrisApprovals(
+    tab.value,
+    { missingRefOnly },
+    state,
+  );
+
+  const columns = baseColumns();
+  if (tab.value === "PENDING") {
+    columns.push({
+      id: "actions",
+      header: "Rekonsiliasi",
+      align: "right",
+      cell: (row) => (
+        <QrisReviewActions
+          transactionId={row.id}
+          invoiceNumber={row.invoiceNumber}
+          total={row.total}
+          initialReference={row.qrisReference}
+        />
+      ),
+    });
+  }
+
+  return (
+    <div className="space-y-5 animate-fade-up sm:space-y-6">
+      <PageHeader
+        eyebrow="Persetujuan"
+        title="Rekonsiliasi QRIS"
+        description="Cocokkan transaksi QRIS dari kasir dengan mutasi rekening merchant. Transaksi yang ditandai bermasalah (dana tidak masuk) menambah kewajiban setor final staff."
+      />
+      <DataTable
+        title={
+          tab.value === "PENDING"
+            ? "Menunggu rekonsiliasi"
+            : `QRIS ${tab.label.toLowerCase()}`
+        }
+        description={`${total} transaksi · ${formatRupiah(totalAmount)}${missingRefCount > 0 ? ` · ${missingRefCount} tanpa referensi` : ""}`}
+        actions={
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex rounded-full border border-line bg-white p-0.5">
+              {STATUS_TABS.map((t) => {
+                const active = t.value === tab.value;
+                return (
+                  <Link
+                    key={t.value}
+                    href={tableHref(PATHNAME, params, {
+                      status: t.param,
+                      [state.keys.page]: null,
+                      [state.keys.sort]: null,
+                      [state.keys.dir]: null,
+                    })}
+                    scroll={false}
+                    aria-current={active ? "true" : undefined}
+                    className={cn(
+                      "rounded-full px-2.5 py-1 text-[10px] font-semibold transition",
+                      active
+                        ? "bg-espresso text-white"
+                        : "text-muted-foreground hover:text-ink",
+                    )}
+                  >
+                    {t.label}
+                  </Link>
+                );
+              })}
+            </div>
+            <Link
+              href={tableHref(PATHNAME, params, {
+                tanpaRef: missingRefOnly ? null : "1",
+                [state.keys.page]: null,
+              })}
+              scroll={false}
+              aria-current={missingRefOnly ? "true" : undefined}
+              className={cn(
+                "rounded-full border px-2.5 py-1 text-[10px] font-semibold transition",
+                missingRefOnly
+                  ? "border-espresso bg-espresso text-white"
+                  : "border-line bg-white text-muted-foreground hover:text-ink",
+              )}
+            >
+              Tanpa referensi
+            </Link>
+          </div>
+        }
+        columns={columns}
+        rows={rows}
+        total={total}
+        state={state}
+        pathname={PATHNAME}
+        searchParams={params}
+        getRowKey={(row) => row.id}
+        search={{ placeholder: "Cari invoice, referensi RRN, staff, atau cabang" }}
+        showPageSize
+        empty={{
+          icon: <QrCode className="size-5" />,
+          title:
+            tab.value === "PENDING"
+              ? "Semua QRIS sudah direkonsiliasi"
+              : "Belum ada data",
+          description:
+            tab.value === "PENDING"
+              ? "Tidak ada transaksi QRIS yang menunggu pencocokan mutasi."
+              : "Belum ada transaksi QRIS dengan filter ini.",
+        }}
+      />
+    </div>
+  );
+}

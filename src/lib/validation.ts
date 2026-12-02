@@ -163,8 +163,39 @@ export const transactionSchema = z.object({
     .int("Nominal harus bilangan bulat")
     .min(0, "Nominal tidak boleh negatif")
     .max(500_000_000),
+  qrisReference: z
+    .string()
+    .trim()
+    .max(64, "Nomor referensi maksimal 64 karakter")
+    .optional()
+    .transform((value) => (value ? value : undefined))
+    .refine(
+      (value) => !value || /^[a-zA-Z0-9._\-/: ]+$/.test(value),
+      "Nomor referensi hanya boleh huruf, angka, spasi, dan tanda . - _ / :",
+    ),
   note: z.string().trim().max(200, "Catatan maksimal 200 karakter").optional(),
 });
+
+/** Keputusan admin atas rekonsiliasi transaksi QRIS (L12, AUDIT F03). */
+export const qrisReviewSchema = z
+  .object({
+    decision: z.enum(["VERIFIED", "DISPUTED"]),
+    reference: z
+      .string()
+      .trim()
+      .max(64, "Nomor referensi maksimal 64 karakter")
+      .optional()
+      .transform((value) => (value ? value : undefined))
+      .refine(
+        (value) => !value || /^[a-zA-Z0-9._\-/: ]+$/.test(value),
+        "Nomor referensi hanya boleh huruf, angka, spasi, dan tanda . - _ / :",
+      ),
+    note: z.string().trim().max(200, "Catatan maksimal 200 karakter").optional(),
+  })
+  .refine((value) => value.decision === "VERIFIED" || Boolean(value.note), {
+    message: "Tulis alasan selisih / dana tidak masuk",
+    path: ["note"],
+  });
 
 export type FieldErrors = Record<string, string>;
 

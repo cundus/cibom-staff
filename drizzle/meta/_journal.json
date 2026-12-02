@@ -43,6 +43,13 @@
       "when": 1796135217782,
       "tag": "0005_expense_approval",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796179484936,
+      "tag": "0006_qris_reconciliation",
+      "breakpoints": true
     }
   ]
 }

@@ -44,7 +44,7 @@ test("report and CSV include filtered expenses, negative results and overnight s
       [overnightShift, staff, "QRIS", 40_000],
       [otherShift, other, "CASH", 10_000],
     ]) {
-      await pool.query("INSERT INTO transactions (shift_id,staff_id,branch_id,invoice_number,payment_method,total,cash_received,created_at) VALUES ($1,$2,$3,$4,$5,$6,$6,'2026-11-09T01:00:00+07:00')", [shiftId, staffId, branch, randomUUID(), method, amount]);
+      await pool.query("INSERT INTO transactions (shift_id,staff_id,branch_id,invoice_number,payment_method,total,cash_received,qris_status,created_at) VALUES ($1,$2,$3,$4,$5,$6,$6,$7,'2026-11-09T01:00:00+07:00')", [shiftId, staffId, branch, randomUUID(), method, amount, method === "QRIS" ? "PENDING" : null]);
     }
     for (const [shiftId, amount, date] of [
       [overnightShift, 20_000, "2026-11-09T00:30:00+07:00"],

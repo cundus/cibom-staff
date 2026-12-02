@@ -23,6 +23,7 @@ import { requireAdmin } from "@/lib/auth";
 import { fillDailySeries } from "@/lib/daily-series";
 import { getAdminDashboardData } from "@/queries/dashboard";
 import { countPendingExpenses } from "@/queries/expenses";
+import { countPendingQris } from "@/queries/sales";
 import {
   formatDate,
   formatDayLabel,
@@ -38,9 +39,10 @@ export const metadata: Metadata = {
 
 export default async function AdminDashboardPage() {
   const user = await requireAdmin();
-  const [data, pendingExpenses] = await Promise.all([
+  const [data, pendingExpenses, pendingQris] = await Promise.all([
     getAdminDashboardData(),
     countPendingExpenses(),
+    countPendingQris(),
   ]);
   const firstWord = user.name.split(" ")[0];
   const todayKey = data.todayKey;
@@ -83,17 +85,37 @@ export default async function AdminDashboardPage() {
         </div>
       </div>
 
-      {pendingExpenses.count > 0 ? (
-        <Link
-          href="/admin/persetujuan/pengeluaran"
-          className="flex items-center justify-between gap-3 rounded-2xl border border-sun/30 bg-sun-soft px-4 py-3 text-[12px] text-[#8a6107] transition hover:border-sun/60"
-        >
-          <span>
-            <span className="font-bold">{pendingExpenses.count} pengeluaran</span> senilai{" "}
-            {formatRupiah(pendingExpenses.amount)} menunggu persetujuan.
-          </span>
-          <span className="shrink-0 font-semibold">Proses →</span>
-        </Link>
+      {pendingExpenses.count > 0 || pendingQris.count > 0 ? (
+        <div className="grid gap-2.5 sm:grid-cols-2">
+          {pendingExpenses.count > 0 ? (
+            <Link
+              href="/admin/persetujuan/pengeluaran"
+              className="flex items-center justify-between gap-3 rounded-2xl border border-sun/30 bg-sun-soft px-4 py-3 text-[12px] text-[#8a6107] transition hover:border-sun/60"
+            >
+              <span>
+                <span className="font-bold">{pendingExpenses.count} pengeluaran</span>{" "}
+                senilai {formatRupiah(pendingExpenses.amount)} menunggu persetujuan.
+              </span>
+              <span className="shrink-0 font-semibold">Proses →</span>
+            </Link>
+          ) : null}
+          {pendingQris.count > 0 ? (
+            <Link
+              href="/admin/persetujuan/qris"
+              className="flex items-center justify-between gap-3 rounded-2xl border border-sun/30 bg-sun-soft px-4 py-3 text-[12px] text-[#8a6107] transition hover:border-sun/60"
+            >
+              <span>
+                <span className="font-bold">{pendingQris.count} QRIS</span> senilai{" "}
+                {formatRupiah(pendingQris.amount)} menunggu rekonsiliasi
+                {pendingQris.missingRefCount > 0
+                  ? ` (${pendingQris.missingRefCount} tanpa ref)`
+                  : ""}
+                .
+              </span>
+              <span className="shrink-0 font-semibold">Cocokkan →</span>
+            </Link>
+          ) : null}
+        </div>
       ) : null}
 
       <div className="grid grid-cols-2 gap-2.5 xl:grid-cols-4 sm:gap-4">

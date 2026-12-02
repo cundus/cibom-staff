@@ -14,6 +14,7 @@ import { calculateExpectedCash } from "@/lib/shift-cash";
 import {
   approvedExpense,
   countedExpense,
+  disputedQris,
   salesSumColumns,
   type SalesMetrics,
 } from "./shared";
@@ -25,6 +26,10 @@ export type ShiftTotals = SalesMetrics & {
   pendingExpenses: number;
   /** Pengeluaran yang disetujui; dasar kewajiban setor final. */
   approvedExpenses: number;
+  /** Bagian penjualan QRIS yang masih menunggu rekonsiliasi mutasi. */
+  pendingQrisSales: number;
+  /** Penjualan QRIS yang bermasalah/tidak masuk mutasi; menambah kewajiban setor final. */
+  disputedQrisSales: number;
   expectedCash: number;
 };
 
@@ -35,6 +40,9 @@ export type TransactionSummary = {
   total: number;
   cashReceived: number;
   changeAmount: number;
+  qrisReference: string | null;
+  qrisStatus: "PENDING" | "VERIFIED" | "DISPUTED" | null;
+  qrisReviewNote: string | null;
   note: string | null;
   createdAt: string;
   items: {
@@ -56,7 +64,17 @@ export async function getShiftTotals(
 ): Promise<ShiftTotals> {
   const [[sales], [items], [expenses]] = await Promise.all([
     executor
-      .select(salesSumColumns)
+      .select({
+        ...salesSumColumns,
+        pendingQrisSales:
+          sql<number>`coalesce(sum(${transactions.total}) filter (where ${transactions.paymentMethod} = 'QRIS' and ${transactions.qrisStatus} = 'PENDING'), 0)`.mapWith(
+            Number,
+          ),
+        disputedQrisSales:
+          sql<number>`coalesce(sum(${transactions.total}) filter (where ${disputedQris}), 0)`.mapWith(
+            Number,
+          ),
+      })
       .from(transactions)
       .where(eq(transactions.shiftId, shiftId)),
     executor
@@ -93,6 +111,8 @@ export async function getShiftTotals(
     pendingExpenses:
       (expenses?.totalExpenses ?? 0) - (expenses?.approvedExpenses ?? 0),
     approvedExpenses: expenses?.approvedExpenses ?? 0,
+    pendingQrisSales: sales?.pendingQrisSales ?? 0,
+    disputedQrisSales: sales?.disputedQrisSales ?? 0,
     expectedCash: 0,
   };
 }
@@ -109,6 +129,9 @@ async function getTransactionSummaries(
       total: transactions.total,
       cashReceived: transactions.cashReceived,
       changeAmount: transactions.changeAmount,
+      qrisReference: transactions.qrisReference,
+      qrisStatus: transactions.qrisStatus,
+      qrisReviewNote: transactions.qrisReviewNote,
       note: transactions.note,
       createdAt: transactions.createdAt,
     })

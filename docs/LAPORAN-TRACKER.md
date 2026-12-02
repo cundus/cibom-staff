@@ -21,7 +21,7 @@ Status: `Belum` · `Dikerjakan` · `Review` · `Selesai` · `Ditunda`
 | L09 | Laporan *Rekap bulanan* | 2 | Sedang | Selesai | Di luar batas 92 hari |
 | L10 | Pola jam ramai dan hari dalam seminggu | 2 | Rendah | Selesai | |
 | L11 | Kategori pengeluaran | 3 | Sedang | Selesai | Bersama F01 |
-| L12 | Referensi QRIS dan rekonsiliasi | 3 | Sedang | Belum | Bersama F03 |
+| L12 | Referensi QRIS dan rekonsiliasi | 3 | Sedang | Selesai | Bersama F03 |
 | L13 | Setoran aktual vs kas wajib setor | 3 | Sedang | Belum | Bersama F04 |
 | L14 | Index tambahan untuk filter laporan | Optimasi | Rendah | Selesai | |
 | L15 | Foto bukti pengeluaran dan QRIS | 3 | Sedang | Ditunda | Butuh penyimpanan file |
@@ -127,8 +127,9 @@ Keputusan (1 Des 2026): dikerjakan bertahap mulai L11 + F01; kategori pengeluara
 
 ### L12. Referensi QRIS dan rekonsiliasi
 
-- **Rencana:** nomor referensi wajib untuk transaksi QRIS. Laporan *Pembayaran* menampilkan transaksi QRIS tanpa referensi dan menyediakan ekspor untuk dicocokkan dengan mutasi rekening.
+- **Rencana:** nomor referensi untuk transaksi QRIS (opsional saat kasir input, ditandai bila kosong). Laporan *Pembayaran* menampilkan transaksi QRIS tanpa referensi dan menyediakan ekspor untuk dicocokkan dengan mutasi rekening.
 - **Terkait:** F03.
+- **Dikerjakan:** kolom `qris_reference`, `qris_status` (`PENDING/VERIFIED/DISPUTED`), `qris_reviewed_by_id`, `qris_reviewed_at`, dan `qris_review_note` di `transactions` (migrasi `0006_qris_reconciliation.sql`). Kasir dapat mengisi RRN/referensi saat bayar QRIS. Admin mencocokkan mutasi di *Persetujuan › Rekonsiliasi QRIS* atau detail transaksi (`PATCH /api/admin/transactions/[id]/qris`); QRIS yang ditandai `DISPUTED` menambah kewajiban setor final staff. Laporan *Pembayaran* menampilkan ringkasan rekonsiliasi, filter tanpa referensi, dan ekspor CSV `qris`.
 
 ### L15. Foto bukti pengeluaran dan QRIS
 
@@ -172,3 +173,4 @@ Keputusan (1 Des 2026): dikerjakan bertahap mulai L11 + F01; kategori pengeluara
 | 1 Des 2026 | L11 | `tests/shift-expenses.test.ts` diperbarui (kategori wajib, alur setujui/tolak, tolak setelah tutup). Bagian unit lolos; bagian integrasi butuh DB + `pnpm dev`, belum dijalankan. |
 | 1 Des 2026 | L01–L11, L14 | Diverifikasi di DB lokal (migrasi 0004–0005 + seed): produk diganti nama tetap satu baris dengan total sama (L01); omzet per cabang dan per staff = ikhtisar (L02, L07); terjual di *Stok & sisa* = *Produk terjual* (L06); kas seharusnya = `shifts.expected_cash` untuk semua shift tutup (L08); total per jam dan per hari = omzet (L10); semua halaman laporan, persetujuan, kategori, POS, dan tutup shift ter-render 200; semua ekspor CSV jalan. `tests/*.test.ts` lolos 3/3. Status → *Selesai*. |
 | 1 Des 2026 | — | Perbaikan ikutan: test membuat JWT tanpa klaim `ver` sejak T06 sehingga selalu 401 (sekarang `ver: 0`); seed ikut mengosongkan `expense_categories` lewat `TRUNCATE users CASCADE`, sekarang kategori awal diisi ulang plus 2 contoh pengeluaran pending di shift aktif. |
+| 2 Des 2026 | L12 | Referensi QRIS & rekonsiliasi F03: input referensi opsional di POS, status `PENDING/VERIFIED/DISPUTED`, halaman *Persetujuan › Rekonsiliasi QRIS*, endpoint `PATCH /api/admin/transactions/[id]/qris`, kewajiban setor final memperhitungkan QRIS bermasalah, ringkasan + filter tanpa referensi + ekspor CSV `qris` di laporan *Pembayaran*, migrasi `0006_qris_reconciliation.sql`. |

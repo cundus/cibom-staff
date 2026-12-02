@@ -1,4 +1,4 @@
-import { asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import {
   branches,
@@ -10,10 +10,13 @@ import {
   users,
 } from "@/db/schema";
 import {
+  likePattern,
+  missingQrisReference,
   salesSumColumns,
   transactionConditions,
   type DateFilter,
   type SalesMetrics,
+  type TableQuery,
 } from "./shared";
 
 export async function getSalesMetrics(filters: DateFilter): Promise<SalesMetrics> {
@@ -151,6 +154,8 @@ export async function getTransactionsForExport(filters: DateFilter, limit: numbe
       total: transactions.total,
       cashReceived: transactions.cashReceived,
       changeAmount: transactions.changeAmount,
+      qrisReference: transactions.qrisReference,
+      qrisStatus: transactions.qrisStatus,
       note: transactions.note,
     })
     .from(transactions)
@@ -166,6 +171,7 @@ export async function getTransactionsForExport(filters: DateFilter, limit: numbe
  * staff, cabang, dan ringkasan shift asalnya. `null` bila tidak ada.
  */
 export async function getTransactionDetail(id: string) {
+  const qrisReviewer = sql<string | null>`(select ${users.name} from ${users} where ${users.id} = ${transactions.qrisReviewedById})`;
   const [row] = await db
     .select({
       id: transactions.id,
@@ -174,6 +180,11 @@ export async function getTransactionDetail(id: string) {
       total: transactions.total,
       cashReceived: transactions.cashReceived,
       changeAmount: transactions.changeAmount,
+      qrisReference: transactions.qrisReference,
+      qrisStatus: transactions.qrisStatus,
+      qrisReviewNote: transactions.qrisReviewNote,
+      qrisReviewedAt: transactions.qrisReviewedAt,
+      qrisReviewerName: qrisReviewer,
       note: transactions.note,
       createdAt: transactions.createdAt,
       staffName: users.name,
@@ -220,6 +231,7 @@ export async function getTransactionDetail(id: string) {
   return {
     ...row,
     createdAt: row.createdAt.toISOString(),
+    qrisReviewedAt: row.qrisReviewedAt?.toISOString() ?? null,
     shiftOpenedAt: row.shiftOpenedAt.toISOString(),
     shiftClosedAt: row.shiftClosedAt?.toISOString() ?? null,
     items,
@@ -259,4 +271,114 @@ export async function getSalesPatterns(filters: DateFilter) {
       .groupBy(weekday),
   ]);
   return { byHour, byWeekday };
+}
+
+/** Jumlah transaksi QRIS yang masih menunggu rekonsiliasi (untuk dashboard admin). */
+export async function countPendingQris() {
+  const [row] = await db
+    .select({
+      count: sql<number>`count(*)`.mapWith(Number),
+      amount: sql<number>`coalesce(sum(${transactions.total}), 0)`.mapWith(Number),
+      missingRefCount:
+        sql<number>`count(*) filter (where ${missingQrisReference})`.mapWith(Number),
+    })
+    .from(transactions)
+    .where(
+      and(
+        eq(transactions.paymentMethod, "QRIS"),
+        eq(transactions.qrisStatus, "PENDING"),
+      ),
+    );
+  return {
+    count: row?.count ?? 0,
+    amount: row?.amount ?? 0,
+    missingRefCount: row?.missingRefCount ?? 0,
+  };
+}
+
+export const QRIS_APPROVAL_SORT_KEYS = ["createdAt", "total"] as const;
+export type QrisApprovalSortKey = (typeof QRIS_APPROVAL_SORT_KEYS)[number];
+
+/**
+ * Antrian rekonsiliasi QRIS (semua periode) untuk halaman *Persetujuan › QRIS*.
+ * Default urut terlama dulu saat PENDING, terbaru dulu untuk riwayat.
+ */
+export async function listQrisApprovals(
+  status: "PENDING" | "VERIFIED" | "DISPUTED",
+  options: { missingRefOnly?: boolean },
+  table: TableQuery<QrisApprovalSortKey>,
+) {
+  const reviewer = sql<string | null>`(select ${users.name} from ${users} where ${users.id} = ${transactions.qrisReviewedById})`;
+  const clauses: SQL[] = [
+    eq(transactions.paymentMethod, "QRIS"),
+    eq(transactions.qrisStatus, status),
+  ];
+  if (options.missingRefOnly) clauses.push(missingQrisReference);
+  if (table.q) {
+    const pattern = likePattern(table.q);
+    clauses.push(
+      or(
+        ilike(transactions.invoiceNumber, pattern),
+        ilike(transactions.qrisReference, pattern),
+        ilike(users.name, pattern),
+        ilike(branches.name, pattern),
+      ) as SQL,
+    );
+  }
+  const where = and(...clauses);
+  const sortColumn =
+    table.sort === "total" ? transactions.total : transactions.createdAt;
+
+  const [rows, [summary]] = await Promise.all([
+    db
+      .select({
+        id: transactions.id,
+        shiftId: transactions.shiftId,
+        invoiceNumber: transactions.invoiceNumber,
+        total: transactions.total,
+        qrisReference: transactions.qrisReference,
+        qrisStatus: transactions.qrisStatus,
+        qrisReviewNote: transactions.qrisReviewNote,
+        qrisReviewedAt: transactions.qrisReviewedAt,
+        reviewerName: reviewer,
+        createdAt: transactions.createdAt,
+        shiftStatus: shifts.status,
+        staffName: users.name,
+        branchName: branches.name,
+      })
+      .from(transactions)
+      .innerJoin(shifts, eq(shifts.id, transactions.shiftId))
+      .innerJoin(users, eq(users.id, transactions.staffId))
+      .innerJoin(branches, eq(branches.id, transactions.branchId))
+      .where(where)
+      .orderBy(
+        table.dir === "asc" ? asc(sortColumn) : desc(sortColumn),
+        desc(transactions.id),
+      )
+      .limit(table.pageSize)
+      .offset(table.offset),
+    db
+      .select({
+        count: sql<number>`count(*)`.mapWith(Number),
+        amount: sql<number>`coalesce(sum(${transactions.total}), 0)`.mapWith(Number),
+        missingRefCount:
+          sql<number>`count(*) filter (where ${missingQrisReference})`.mapWith(Number),
+      })
+      .from(transactions)
+      .innerJoin(shifts, eq(shifts.id, transactions.shiftId))
+      .innerJoin(users, eq(users.id, transactions.staffId))
+      .innerJoin(branches, eq(branches.id, transactions.branchId))
+      .where(where),
+  ]);
+
+  return {
+    rows: rows.map((row) => ({
+      ...row,
+      createdAt: row.createdAt.toISOString(),
+      qrisReviewedAt: row.qrisReviewedAt?.toISOString() ?? null,
+    })),
+    total: summary?.count ?? 0,
+    totalAmount: summary?.amount ?? 0,
+    missingRefCount: summary?.missingRefCount ?? 0,
+  };
 }

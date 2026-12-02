@@ -19,7 +19,7 @@ Semua menu didefinisikan di `src/lib/navigation.ts` (`navGroups`). Setiap item m
 | --- | --- | --- |
 | Staff | Ruang jualan | Beranda, Jualan, Riwayat shift |
 | Admin | Pantau | Ringkasan, Laporan penjualan (sub-menu: Ikhtisar, Tren omzet, Rekap bulanan, Performa cabang, Riwayat shift, Pembayaran, Kas & setoran, Pengeluaran, Produk terjual, Stok & sisa, Kinerja staff, Transaksi) |
-| Admin | Persetujuan | Pengeluaran |
+| Admin | Persetujuan | Pengeluaran, Rekonsiliasi QRIS |
 | Admin | Data master | Produk, Cabang, Staff, Kategori pengeluaran |
 | Semua | Akun | Profil saya |
 
@@ -48,6 +48,8 @@ Sumber: [`AUDIT-FRAUD.md`](AUDIT-FRAUD.md). Ini prioritas tertinggi karena celah
   - [ ] Foto bukti (L15, ditunda: butuh penyimpanan file).
   - [ ] Batas nominal dan notifikasi pengeluaran berulang (L16).
 - [ ] **Bukti QRIS** (F03). Wajib nomor referensi atau foto bukti per transaksi QRIS, ditambah rekonsiliasi dengan mutasi rekening.
+  - [x] Nomor referensi QRIS (ditandai bila kosong), antrian rekonsiliasi mutasi `PENDING/VERIFIED/DISPUTED`, ekspor CSV mutasi QRIS, dan QRIS bermasalah menambah kewajiban setor final (LAPORAN-TRACKER L12).
+  - [ ] Foto bukti QRIS (L15, ditunda: butuh penyimpanan file).
 - [ ] **Serah-terima stok dan setoran** (F04). Hitung stok fisik saat tutup shift, input setoran, lalu verifikasi oleh admin. → menu *Persetujuan › Setoran*.
 - [ ] **Nonaktif paksa dan cabut sesi** (F05, F06). Kolom `sessionVersion` di `users` yang dicek di setiap request. Admin bisa menutup paksa shift aktif.
   - [x] Cabut sesi: `session_version`, otomatis saat ganti password/nonaktif, dan tombol *Keluarkan dari semua perangkat* (TECH-FIXES T06).

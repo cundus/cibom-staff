@@ -45,20 +45,23 @@ function Difference({ value }: { value: number | null }) {
 function FinalCell({
   closed,
   pendingExpenses,
+  pendingQrisSales,
   finalObligation,
   finalDifference,
 }: {
   closed: boolean;
   pendingExpenses: number;
+  pendingQrisSales: number;
   finalObligation: number;
   finalDifference: number | null;
 }) {
   if (!closed) return <span className="text-muted-foreground">—</span>;
-  if (pendingExpenses > 0) {
+  const totalPending = pendingExpenses + pendingQrisSales;
+  if (totalPending > 0) {
     return (
       <span className="text-[10px] text-[#8a6107]">
-        {formatRupiah(pendingExpenses)}
-        <span className="block text-[9px]">menunggu persetujuan</span>
+        {formatRupiah(totalPending)}
+        <span className="block text-[9px]">menunggu cek</span>
       </span>
     );
   }
@@ -177,6 +180,7 @@ const shiftColumns: DataTableColumn<ShiftRow>[] = [
       <FinalCell
         closed={shift.status === "CLOSED"}
         pendingExpenses={shift.pendingExpenses}
+        pendingQrisSales={shift.pendingQrisSales}
         finalObligation={shift.finalObligation}
         finalDifference={shift.finalDifference}
       />
@@ -285,6 +289,7 @@ function summaryColumns(view: "hari" | "cabang"): DataTableColumn<SummaryRow>[] 
         <FinalCell
           closed={row.closedCount > 0}
           pendingExpenses={row.pendingExpenses}
+          pendingQrisSales={row.pendingQrisSales}
           finalObligation={row.finalObligation}
           finalDifference={row.finalDifference}
         />

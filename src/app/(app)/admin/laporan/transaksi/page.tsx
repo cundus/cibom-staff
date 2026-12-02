@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ReceiptText } from "lucide-react";
+import { ReceiptText, TriangleAlert } from "lucide-react";
 import { DataTable, type DataTableColumn } from "@/components/data-table";
 import { ReportDetailPage } from "@/components/report-page";
 import { Badge } from "@/components/ui/badge";
@@ -18,7 +18,7 @@ import {
   type PaymentMethod,
 } from "@/queries";
 import { cn } from "@/lib/utils";
-import { getReportContext } from "@/services/reports";
+import { getReportContext, QRIS_STATUS_LABELS } from "@/services/reports";
 
 export const metadata: Metadata = {
   title: "Transaksi · Laporan",
@@ -37,7 +37,21 @@ const columns: DataTableColumn<TransactionRow>[] = [
     sortKey: "invoiceNumber",
     cell: (trx) => (
       <div className="min-w-0">
-        <p className="truncate font-semibold">{trx.invoiceNumber}</p>
+        <p className="flex flex-wrap items-center gap-1.5 font-semibold">
+          <span className="truncate">{trx.invoiceNumber}</span>
+          {trx.paymentMethod === "QRIS" ? (
+            trx.qrisReference ? (
+              <span className="text-[9px] font-normal text-muted-foreground">
+                · Ref {trx.qrisReference}
+              </span>
+            ) : (
+              <Badge tone="warning" className="px-1.5 py-0.5 text-[8px]">
+                <TriangleAlert className="size-2.5" />
+                Tanpa ref
+              </Badge>
+            )
+          ) : null}
+        </p>
         <p className="mt-0.5 truncate text-[9px] text-muted-foreground">
           <span className="sm:hidden">{formatDateTime(trx.createdAt)} · </span>
           {trx.itemCount} item
@@ -70,14 +84,32 @@ const columns: DataTableColumn<TransactionRow>[] = [
     id: "paymentMethod",
     header: "Metode",
     align: "center",
-    cell: (trx) => (
-      <Badge
-        tone={trx.paymentMethod === "QRIS" ? "success" : "neutral"}
-        className="px-1.5 py-0.5 text-[9px]"
-      >
-        {trx.paymentMethod === "QRIS" ? "QRIS" : "Tunai"}
-      </Badge>
-    ),
+    cell: (trx) =>
+      trx.paymentMethod === "QRIS" ? (
+        <div className="inline-flex flex-col items-center gap-0.5">
+          <Badge
+            tone={
+              trx.qrisStatus === "DISPUTED"
+                ? "danger"
+                : trx.qrisStatus === "PENDING"
+                  ? "warning"
+                  : "success"
+            }
+            className="px-1.5 py-0.5 text-[9px]"
+          >
+            QRIS
+          </Badge>
+          {trx.qrisStatus && trx.qrisStatus !== "VERIFIED" ? (
+            <span className="text-[8px] text-muted-foreground">
+              {QRIS_STATUS_LABELS[trx.qrisStatus]}
+            </span>
+          ) : null}
+        </div>
+      ) : (
+        <Badge tone="neutral" className="px-1.5 py-0.5 text-[9px]">
+          Tunai
+        </Badge>
+      ),
   },
   {
     id: "total",

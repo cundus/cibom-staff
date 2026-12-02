@@ -8,6 +8,7 @@ import {
   CASH_VIEWS,
   parseExpenseListFilter,
   parseShiftListFilter,
+  parseTransactionListFilter,
   REPORT_EXPORT_TYPES,
   type ReportExportType,
 } from "@/services/reports";
@@ -53,6 +54,11 @@ export const GET = withRouteErrors(async function GET(request: Request) {
       {
         paymentMethod:
           method && PAYMENT_METHODS.includes(method) ? method : undefined,
+        transaction: parseTransactionListFilter({
+          method,
+          qris: url.searchParams.get("qris"),
+          tanpaRef: url.searchParams.get("tanpaRef"),
+        }),
         shift: parseShiftListFilter({
           status: url.searchParams.get("status"),
           selisih: url.searchParams.get("selisih"),

@@ -24,6 +24,15 @@ export const expenseStatusEnum = pgEnum("expense_status", [
   "APPROVED",
   "REJECTED",
 ]);
+/**
+ * Status rekonsiliasi pembayaran QRIS (L12, AUDIT F03). Transaksi baru dari
+ * kasir berstatus PENDING sampai dicocokkan admin dengan mutasi merchant.
+ */
+export const qrisStatusEnum = pgEnum("qris_status", [
+  "PENDING",
+  "VERIFIED",
+  "DISPUTED",
+]);
 
 export const users = pgTable(
   "users",
@@ -254,6 +263,15 @@ export const transactions = pgTable(
     total: integer("total").notNull(),
     cashReceived: integer("cash_received").notNull(),
     changeAmount: integer("change_amount").notNull().default(0),
+    /** Nomor referensi / RRN pembayaran QRIS (opsional saat kasir input, ditandai bila kosong). */
+    qrisReference: text("qris_reference"),
+    /** Status rekonsiliasi QRIS oleh admin (`null` untuk pembayaran CASH). */
+    qrisStatus: qrisStatusEnum("qris_status"),
+    qrisReviewedById: uuid("qris_reviewed_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    qrisReviewedAt: timestamp("qris_reviewed_at", { withTimezone: true }),
+    qrisReviewNote: text("qris_review_note"),
     note: text("note"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
@@ -264,6 +282,9 @@ export const transactions = pgTable(
     index("transactions_created_at_idx").on(table.createdAt),
     index("transactions_branch_idx").on(table.branchId),
     index("transactions_staff_created_at_idx").on(table.staffId, table.createdAt),
+    index("transactions_qris_pending_idx")
+      .on(table.createdAt)
+      .where(sql`${table.qrisStatus} = 'PENDING'`),
     check("transactions_total_positive", sql`${table.total} > 0`),
     check(
       "transactions_cash_covers_total",
@@ -272,6 +293,18 @@ export const transactions = pgTable(
     check(
       "transactions_change_consistent",
       sql`${table.changeAmount} = ${table.cashReceived} - ${table.total}`,
+    ),
+    check(
+      "transactions_qris_status_method_consistent",
+      sql`(${table.paymentMethod} = 'QRIS') = (${table.qrisStatus} is not null)`,
+    ),
+    check(
+      "transactions_qris_ref_only_qris",
+      sql`${table.paymentMethod} = 'QRIS' or ${table.qrisReference} is null`,
+    ),
+    check(
+      "transactions_qris_review_consistent",
+      sql`(${table.qrisStatus} is null or ${table.qrisStatus} = 'PENDING') = (${table.qrisReviewedAt} is null)`,
     ),
   ],
 );

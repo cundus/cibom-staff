@@ -54,6 +54,7 @@ type SuccessPayment = {
   paymentMethod: "CASH" | "QRIS";
   cashReceived: number;
   changeAmount: number;
+  qrisReference: string | null;
 };
 
 type SaleResponse = {
@@ -64,6 +65,8 @@ type SaleResponse = {
     paymentMethod: "CASH" | "QRIS";
     cashReceived: number;
     changeAmount: number;
+    qrisReference: string | null;
+    qrisStatus: "PENDING" | "VERIFIED" | "DISPUTED" | null;
     createdAt: string;
   };
   items: {
@@ -107,6 +110,7 @@ export function PosScreen({
 
   const [paymentMethod, setPaymentMethod] = useState<"CASH" | "QRIS">("CASH");
   const [cashReceived, setCashReceived] = useState(0);
+  const [qrisReference, setQrisReference] = useState("");
   const [paying, setPaying] = useState(false);
   const [paymentError, setPaymentError] = useState<string | null>(null);
 
@@ -173,6 +177,7 @@ export function PosScreen({
     if (itemCount === 0 || paying) return;
     setPaymentMethod("CASH");
     setCashReceived(total);
+    setQrisReference("");
     setPaymentError(null);
     setPaymentOpen(true);
     setCartOpen(false);
@@ -200,12 +205,16 @@ export function PosScreen({
           paymentMethod,
           cashReceived:
             paymentMethod === "CASH" ? cashReceived : total,
+          qrisReference:
+            paymentMethod === "QRIS" && qrisReference.trim()
+              ? qrisReference.trim()
+              : undefined,
         },
       },
     );
 
     if (!result.ok) {
-      setPaymentError(result.error);
+      setPaymentError(result.fields?.qrisReference ?? result.error);
       setPaying(false);
       return;
     }
@@ -218,6 +227,9 @@ export function PosScreen({
       total: sale.transaction.total,
       cashReceived: sale.transaction.cashReceived,
       changeAmount: sale.transaction.changeAmount,
+      qrisReference: sale.transaction.qrisReference,
+      qrisStatus: sale.transaction.qrisStatus,
+      qrisReviewNote: null,
       note: null,
       createdAt: sale.transaction.createdAt,
       items: sale.items.map((item) => ({
@@ -270,6 +282,7 @@ export function PosScreen({
       paymentMethod: sale.transaction.paymentMethod,
       cashReceived: sale.transaction.cashReceived,
       changeAmount: sale.transaction.changeAmount,
+      qrisReference: sale.transaction.qrisReference,
     });
   }
 
@@ -929,17 +942,46 @@ export function PosScreen({
               </div>
             </>
           ) : (
-            <div className="rounded-xl border border-line bg-[#f8f1e8] px-3.5 py-4 text-center">
-              <span className="mx-auto grid size-11 place-items-center rounded-xl bg-white text-ink shadow-sm">
-                <QrCode className="size-5" />
-              </span>
-              <p className="mt-2.5 text-[12px] font-bold text-ink">
-                Pembayaran QRIS
-              </p>
-              <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-                Pastikan notifikasi pembayaran sudah masuk sebelum menekan
-                tombol bayar.
-              </p>
+            <div className="space-y-3">
+              <div className="rounded-xl border border-line bg-[#f8f1e8] px-3.5 py-3.5 text-center">
+                <span className="mx-auto grid size-10 place-items-center rounded-xl bg-white text-ink shadow-sm">
+                  <QrCode className="size-5" />
+                </span>
+                <p className="mt-2 text-[12px] font-bold text-ink">
+                  Pembayaran QRIS
+                </p>
+                <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+                  Pastikan notifikasi dana masuk sudah muncul sebelum menekan
+                  tombol bayar. Transaksi QRIS akan dicocokkan admin dengan
+                  mutasi rekening.
+                </p>
+              </div>
+              <div>
+                <label
+                  htmlFor="qris-reference"
+                  className="mb-1.5 flex items-center justify-between text-[11px] font-semibold text-muted-foreground"
+                >
+                  <span>No. referensi / RRN QRIS</span>
+                  <span className="font-normal">Opsional</span>
+                </label>
+                <Input
+                  id="qris-reference"
+                  value={qrisReference}
+                  onChange={(event) => {
+                    setQrisReference(event.target.value);
+                    setPaymentError(null);
+                  }}
+                  maxLength={64}
+                  placeholder="mis. 412398001234 (dari bukti pelanggan/merchant)"
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") void handlePayment();
+                  }}
+                />
+                <p className="mt-1 text-[10px] text-muted-foreground">
+                  Isi 4–12 digit terakhir RRN agar admin mudah mencocokkan mutasi.
+                  Kosongkan hanya jika tidak sempat tercatat; laporan akan menandainya.
+                </p>
+              </div>
             </div>
           )}
 
@@ -1002,7 +1044,14 @@ export function PosScreen({
                     </span>
                   </div>
                 </>
-              ) : null}
+              ) : (
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-muted-foreground">Referensi QRIS</span>
+                  <span className="font-semibold text-ink">
+                    {successPayment.qrisReference ?? "Belum diisi"}
+                  </span>
+                </div>
+              )}
               <div className="flex items-center justify-between border-t border-dashed border-[#e4d4c4] pt-2 text-[10px]">
                 <span className="text-muted-foreground">No. invoice</span>
                 <span className="font-semibold text-ink">
@@ -1042,6 +1091,11 @@ export function PosScreen({
                   <p className="mt-0.5 text-[10px] text-muted-foreground">
                     {formatTime(transaction.createdAt)} ·{" "}
                     {transaction.invoiceNumber}
+                    {transaction.paymentMethod === "QRIS"
+                      ? transaction.qrisReference
+                        ? ` · Ref ${transaction.qrisReference}`
+                        : " · Tanpa ref"
+                      : ""}
                   </p>
                 </div>
                 <div className="shrink-0 text-right">

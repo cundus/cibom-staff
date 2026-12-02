@@ -1,33 +1,62 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ChevronRight, QrCode, Scale, Wallet } from "lucide-react";
+import {
+  ArrowDownToLine,
+  ChevronRight,
+  QrCode,
+  Scale,
+  TriangleAlert,
+  Wallet,
+} from "lucide-react";
 import { DataTable, type DataTableColumn } from "@/components/data-table";
 import { ReportDetailPage } from "@/components/report-page";
+import { Badge } from "@/components/ui/badge";
+import { buttonClass } from "@/components/ui/button";
 import { StatCard } from "@/components/ui/stat-card";
 import { requireAdmin } from "@/lib/auth";
 import {
   paginateInMemory,
   parseTableParams,
+  tableHref,
   type RawSearchParams,
 } from "@/lib/data-table";
-import { formatDate, formatRupiah } from "@/lib/format";
+import { formatDate, formatDateTime, formatRupiah } from "@/lib/format";
 import { reportQuery } from "@/lib/report-filters";
-import { getDailyReport, getReportContext } from "@/services/reports";
+import { cn } from "@/lib/utils";
+import {
+  getQrisReconciliationSummary,
+  listReportTransactions,
+  REPORT_TRANSACTION_SORT_KEYS,
+} from "@/queries";
+import {
+  getDailyReport,
+  getReportContext,
+  parseTransactionListFilter,
+  QRIS_STATUS_LABELS,
+  type QrisStatusParam,
+} from "@/services/reports";
 
 export const metadata: Metadata = {
   title: "Pembayaran · Laporan",
 };
 
 const PATHNAME = "/admin/laporan/pembayaran";
-const SORT_KEYS = ["date", "cash", "qris", "total"] as const;
+const DAY_SORT_KEYS = ["date", "cash", "qris", "total"] as const;
 
 type DayRow = Awaited<ReturnType<typeof getDailyReport>>[number];
+type QrisRow = Awaited<ReturnType<typeof listReportTransactions>>["rows"][number];
 
 function percent(part: number, whole: number) {
   return whole > 0 ? Math.round((part / whole) * 100) : 0;
 }
 
-const columns: DataTableColumn<DayRow>[] = [
+const QRIS_STATUS_TONE = {
+  PENDING: "warning",
+  VERIFIED: "success",
+  DISPUTED: "danger",
+} as const;
+
+const dayColumns: DataTableColumn<DayRow>[] = [
   {
     id: "date",
     header: "Tanggal",
@@ -95,6 +124,92 @@ const columns: DataTableColumn<DayRow>[] = [
   },
 ];
 
+const qrisColumns: DataTableColumn<QrisRow>[] = [
+  {
+    id: "invoiceNumber",
+    header: "Invoice & Referensi",
+    sortKey: "invoiceNumber",
+    cell: (trx) => (
+      <div className="min-w-0">
+        <p className="flex flex-wrap items-center gap-1.5 font-semibold">
+          <span className="truncate">{trx.invoiceNumber}</span>
+          {trx.qrisReference ? (
+            <Badge tone="neutral" className="px-1.5 py-0.5 text-[8px]">
+              Ref {trx.qrisReference}
+            </Badge>
+          ) : (
+            <Badge tone="warning" className="px-1.5 py-0.5 text-[8px]">
+              <TriangleAlert className="size-2.5" />
+              Tanpa ref
+            </Badge>
+          )}
+        </p>
+        <p className="mt-0.5 truncate text-[9px] text-muted-foreground">
+          <span className="sm:hidden">{formatDateTime(trx.createdAt)} · </span>
+          {trx.staffName} · {trx.branchName}
+        </p>
+        {trx.qrisStatus === "DISPUTED" && trx.qrisReviewNote ? (
+          <p className="mt-0.5 text-[9px] text-berry">
+            Bermasalah: {trx.qrisReviewNote}
+          </p>
+        ) : null}
+      </div>
+    ),
+  },
+  {
+    id: "createdAt",
+    header: "Waktu",
+    sortKey: "createdAt",
+    sortFirst: "desc",
+    hideBelow: "sm",
+    cell: (trx) => formatDateTime(trx.createdAt),
+  },
+  {
+    id: "qrisStatus",
+    header: "Rekonsiliasi",
+    align: "center",
+    cell: (trx) =>
+      trx.qrisStatus ? (
+        <Badge
+          tone={QRIS_STATUS_TONE[trx.qrisStatus]}
+          className="px-1.5 py-0.5 text-[9px]"
+        >
+          {QRIS_STATUS_LABELS[trx.qrisStatus]}
+        </Badge>
+      ) : (
+        <span className="text-muted-foreground">—</span>
+      ),
+  },
+  {
+    id: "total",
+    header: "Nominal",
+    sortKey: "total",
+    sortFirst: "desc",
+    align: "right",
+    cell: (trx) => (
+      <span
+        className={cn(
+          "font-bold",
+          trx.qrisStatus === "DISPUTED" && "text-berry",
+        )}
+      >
+        {formatRupiah(trx.total)}
+      </span>
+    ),
+  },
+];
+
+const QRIS_TABS: { label: string; value: QrisStatusParam | null }[] = [
+  { label: "Semua QRIS", value: null },
+  { label: "Menunggu", value: "menunggu" },
+  { label: "Terverifikasi", value: "terverifikasi" },
+  { label: "Bermasalah", value: "bermasalah" },
+];
+
+function firstValue(value: string | string[] | undefined) {
+  return Array.isArray(value) ? value[0] : value;
+}
+
 export default async function ReportPaymentsPage({
   searchParams,
 }: {
@@ -103,12 +218,37 @@ export default async function ReportPaymentsPage({
   await requireAdmin();
   const params = await searchParams;
   const context = await getReportContext(params);
-  const state = parseTableParams(params, {
-    sortKeys: SORT_KEYS,
+  const qrisFilter = parseTransactionListFilter({
+    method: "QRIS",
+    qris: firstValue(params.qris),
+    tanpaRef: firstValue(params.tanpaRef),
+  });
+
+  const dayState = parseTableParams(params, {
+    sortKeys: DAY_SORT_KEYS,
     defaultSort: { key: "date", dir: "desc" },
   });
-  const days = await getDailyReport(context.filters);
-  const { rows, total } = paginateInMemory(days, state, {
+  const qrisState = parseTableParams(params, {
+    prefix: "qr",
+    sortKeys: REPORT_TRANSACTION_SORT_KEYS,
+    defaultSort: { key: "createdAt", dir: "desc" },
+  });
+
+  const [days, qrisSummary, qrisList] = await Promise.all([
+    getDailyReport(context.filters),
+    getQrisReconciliationSummary(context.filters),
+    listReportTransactions(
+      {
+        ...context.filters,
+        paymentMethod: "QRIS",
+        qrisStatus: qrisFilter.qrisStatus,
+        missingRefOnly: qrisFilter.missingRefOnly,
+      },
+      qrisState,
+    ),
+  ]);
+
+  const { rows: dayRows, total: dayTotal } = paginateInMemory(days, dayState, {
     sortValues: {
       date: (d) => d.date,
       cash: (d) => d.cash,
@@ -122,16 +262,28 @@ export default async function ReportPaymentsPage({
   const all = cash + qris;
   const qrisPercent = percent(qris, all);
   const cashPercent = all > 0 ? 100 - qrisPercent : 0;
+  const filterQuery = reportQuery(context.filters);
   const transactionsHref = (method: "CASH" | "QRIS") =>
-    `/admin/laporan/transaksi?${reportQuery(context.filters)}&method=${method}`;
+    `/admin/laporan/transaksi?${filterQuery}&method=${method}`;
+
+  const qrisExportParams = new URLSearchParams(filterQuery);
+  qrisExportParams.set("type", "qris");
+  if (qrisFilter.qrisParam) qrisExportParams.set("qris", qrisFilter.qrisParam);
+  if (qrisFilter.missingRefParam) {
+    qrisExportParams.set("tanpaRef", qrisFilter.missingRefParam);
+  }
 
   return (
     <ReportDetailPage
       pathname={PATHNAME}
       title="Pembayaran"
-      description="Perbandingan penerimaan tunai dan QRIS, total dan per hari."
+      description="Perbandingan penerimaan tunai dan QRIS, rekonsiliasi nomor referensi QRIS dengan mutasi rekening, serta rincian per hari."
       context={context}
       exportType="pembayaran"
+      extraParams={{
+        qris: qrisFilter.qrisParam,
+        tanpaRef: qrisFilter.missingRefParam,
+      }}
     >
       <div className="grid gap-2.5 sm:grid-cols-3 sm:gap-4">
         <Link href={transactionsHref("CASH")} className="group block">
@@ -156,7 +308,7 @@ export default async function ReportPaymentsPage({
             accent="leaf"
             hint={
               <span className="flex items-center gap-1">
-                {qrisPercent}% dari omzet · lihat transaksi
+                {qrisPercent}% dari omzet · {qrisSummary.totalCount} trx
                 <ChevronRight className="size-3 transition group-hover:translate-x-0.5" />
               </span>
             }
@@ -192,12 +344,156 @@ export default async function ReportPaymentsPage({
         </div>
       </section>
 
+      <section className="card space-y-4 p-4 sm:p-5">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h2 className="font-display text-base font-bold text-ink">
+              Rekonsiliasi QRIS
+            </h2>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">
+              Cocokkan nomor referensi QRIS dengan mutasi rekening merchant.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {qrisSummary.pendingCount > 0 ? (
+              <Link
+                href="/admin/persetujuan/qris"
+                className={buttonClass({ size: "sm" })}
+              >
+                Proses {qrisSummary.pendingCount} QRIS
+              </Link>
+            ) : null}
+            <Link
+              href={`/api/admin/reports/export?${qrisExportParams}`}
+              className={buttonClass({ variant: "secondary", size: "sm" })}
+              prefetch={false}
+            >
+              <ArrowDownToLine className="size-3.5" />
+              Ekspor mutasi QRIS
+            </Link>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+          <div className="rounded-xl border border-line/80 bg-[#fffaf3] p-3">
+            <p className="text-[10px] text-muted-foreground">Terverifikasi</p>
+            <p className="mt-0.5 font-display text-base font-bold text-leaf">
+              {formatRupiah(qrisSummary.verifiedAmount)}
+            </p>
+            <p className="text-[9px] text-muted-foreground">
+              {qrisSummary.verifiedCount} transaksi
+            </p>
+          </div>
+          <div className="rounded-xl border border-line/80 bg-[#fffaf3] p-3">
+            <p className="text-[10px] text-muted-foreground">Menunggu cek</p>
+            <p className="mt-0.5 font-display text-base font-bold text-[#8a6107]">
+              {formatRupiah(qrisSummary.pendingAmount)}
+            </p>
+            <p className="text-[9px] text-muted-foreground">
+              {qrisSummary.pendingCount} transaksi
+            </p>
+          </div>
+          <div className="rounded-xl border border-line/80 bg-[#fffaf3] p-3">
+            <p className="text-[10px] text-muted-foreground">Bermasalah</p>
+            <p
+              className={cn(
+                "mt-0.5 font-display text-base font-bold",
+                qrisSummary.disputedCount > 0 ? "text-berry" : "text-ink",
+              )}
+            >
+              {formatRupiah(qrisSummary.disputedAmount)}
+            </p>
+            <p className="text-[9px] text-muted-foreground">
+              {qrisSummary.disputedCount} transaksi
+            </p>
+          </div>
+          <div className="rounded-xl border border-line/80 bg-[#fffaf3] p-3">
+            <p className="text-[10px] text-muted-foreground">Tanpa referensi</p>
+            <p
+              className={cn(
+                "mt-0.5 font-display text-base font-bold",
+                qrisSummary.missingRefCount > 0 ? "text-[#8a6107]" : "text-ink",
+              )}
+            >
+              {qrisSummary.missingRefCount} trx
+            </p>
+            <p className="text-[9px] text-muted-foreground">
+              {formatRupiah(qrisSummary.missingRefAmount)}
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <DataTable
+        title="Daftar transaksi QRIS"
+        description={`${qrisList.total} transaksi QRIS · total ${formatRupiah(qrisList.totalAmount)}`}
+        actions={
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex rounded-full border border-line bg-white p-0.5">
+              {QRIS_TABS.map((tab) => {
+                const active = (qrisFilter.qrisParam ?? null) === tab.value;
+                return (
+                  <Link
+                    key={tab.label}
+                    href={tableHref(PATHNAME, params, {
+                      qris: tab.value,
+                      [qrisState.keys.page]: null,
+                    })}
+                    scroll={false}
+                    aria-current={active ? "true" : undefined}
+                    className={cn(
+                      "rounded-full px-2.5 py-1 text-[10px] font-semibold transition",
+                      active
+                        ? "bg-espresso text-white"
+                        : "text-muted-foreground hover:text-ink",
+                    )}
+                  >
+                    {tab.label}
+                  </Link>
+                );
+              })}
+            </div>
+            <Link
+              href={tableHref(PATHNAME, params, {
+                tanpaRef: qrisFilter.missingRefOnly ? null : "1",
+                [qrisState.keys.page]: null,
+              })}
+              scroll={false}
+              aria-current={qrisFilter.missingRefOnly ? "true" : undefined}
+              className={cn(
+                "rounded-full border px-2.5 py-1 text-[10px] font-semibold transition",
+                qrisFilter.missingRefOnly
+                  ? "border-espresso bg-espresso text-white"
+                  : "border-line bg-white text-muted-foreground hover:text-ink",
+              )}
+            >
+              Tanpa referensi
+            </Link>
+          </div>
+        }
+        columns={qrisColumns}
+        rows={qrisList.rows}
+        total={qrisList.total}
+        state={qrisState}
+        pathname={PATHNAME}
+        searchParams={params}
+        getRowKey={(trx) => trx.id}
+        getRowHref={(trx) => `/admin/laporan/transaksi/${trx.id}`}
+        search={{ placeholder: "Cari invoice, referensi RRN, staff, atau cabang" }}
+        showPageSize
+        empty={{
+          icon: <QrCode className="size-5" />,
+          title: "Belum ada transaksi QRIS",
+          description: "Tidak ada transaksi QRIS pada periode dan filter ini.",
+        }}
+      />
+
       <DataTable
         title="Rincian per hari"
-        columns={columns}
-        rows={rows}
-        total={total}
-        state={state}
+        columns={dayColumns}
+        rows={dayRows}
+        total={dayTotal}
+        state={dayState}
         pathname={PATHNAME}
         searchParams={params}
         getRowKey={(day) => day.date}
