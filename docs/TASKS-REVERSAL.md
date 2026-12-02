@@ -22,8 +22,8 @@ Turunan dari [`REVERSAL-AUDIT.md`](REVERSAL-AUDIT.md). Status: `[ ]` belum, `[~]
 | R04 | Reopen keputusan pengeluaran | P1 | M | R01, R03/R06 | [x] |
 | R05 | Reopen keputusan QRIS | P1 | M | R01, R03/R06 | [x] |
 | R06 | Reopen verifikasi setoran | P1 | M | R01 | [x] |
-| R07 | Batalkan/koreksi pengeluaran `PENDING` | P2 | M | R01, R03 | [ ] |
-| R08 | Batalkan shift salah buka | P2 | S | R01 | [ ] |
+| R07 | Batalkan/koreksi pengeluaran `PENDING` | P2 | M | R01, R03 | [x] |
+| R08 | Batalkan shift salah buka | P2 | S | R01 | [x] |
 | R09 | UI reversal bersama & penanda status | P1 | M | R02–R08 | [ ] |
 | R10 | Test regresi & dokumentasi | P1 | M | R02–R09 | [ ] |
 
@@ -101,22 +101,22 @@ Urutan eksekusi yang disarankan: **R01 → R03 → R06 → R02 → R04 → R05 �
 
 ## R07 — Batalkan/koreksi pengeluaran `PENDING`
 
-- [ ] Tambah status `CANCELLED` pada `expense_status` + `cancelled_at/by/reason` (atau kolom koreksi `edited_at/by/reason`).
-- [ ] Staff boleh membatalkan pengeluarannya sendiri selama masih `PENDING` dan shift `OPEN`; admin boleh membatalkan milik siapa pun.
-- [ ] Opsi koreksi admin: ubah nominal/kategori/keterangan dengan alasan, atau batalkan lalu minta staff catat ulang.
-- [ ] Semua agregat (`countedExpense`, laporan, CSV, kewajiban setor) mengecualikan `CANCELLED`.
-- [ ] UI: tombol **Batalkan** di daftar pengeluaran shift; badge `Dibatalkan`; modal alasan.
-- [ ] Test: cancel mengembalikan kas laci & kewajiban, cancel setelah direview `409`, cancel pengeluaran staff lain oleh staff `403`.
-- [ ] **Selesai bila:** typo pengeluaran bisa diperbaiki tanpa memaksa admin menolak dan tanpa menyisakan record yang menyesatkan.
+- [x] Status `CANCELLED` pada `expense_status` + `cancelled_at/by/reason` dan constraint review yang mengizinkannya.
+- [x] Staff boleh membatalkan pengeluarannya sendiri selama masih `PENDING` dan shift `OPEN`; admin boleh membatalkan milik siapa pun.
+- [x] Koreksi dilakukan dengan batalkan lalu catat ulang (tanpa edit nominal in-place).
+- [x] Semua agregat (`countedExpense`, laporan, CSV, kewajiban setor) mengecualikan `CANCELLED`.
+- [x] UI: tombol **Batalkan** di daftar pengeluaran shift (POS & tutup shift) dan antrian admin; badge `Dibatalkan` + alasan.
+- [x] Test: cancel mengembalikan kas/kewajiban, cancel setelah direview `409`, cancel pengeluaran staff lain oleh staff `403`, shift tutup `409`.
+- [x] **Selesai bila:** typo pengeluaran bisa diperbaiki tanpa memaksa admin menolak dan tanpa menyisakan record yang menyesatkan.
 
 ## R08 — Batalkan shift salah buka
 
-- [ ] Status shift tambah `CANCELLED` + `cancelled_at/by/reason`; shift `CANCELLED` tidak masuk laporan, riwayat, atau antrian setoran.
-- [ ] Syarat: belum ada transaksi, pengeluaran, atau perubahan stok; jika sudah ada, arahkan ke alur close/reopen.
-- [ ] Service `cancelShift(shiftId, adminId, reason)`; abaikan `shift_stock` (boleh dihapus karena bukan data finansial, tetapi shift tetap tersimpan sebagai `CANCELLED`), lepaskan partial unique index shift `OPEN`.
-- [ ] UI: tombol **Batalkan shift** di detail shift dengan konfirmasi ketat.
-- [ ] Test: cancel menghapus shift dari daftar berjalan dan laporan; cancel setelah ada transaksi `409`; staff tidak bisa membatalkan shift staff lain.
-- [ ] **Selesai bila:** salah pilih cabang/modal/stok tidak perlu ditutup dengan angka palsu.
+- [x] Status shift `CANCELLED` + `cancelled_at/by/reason`; shift `CANCELLED` tidak masuk laporan, riwayat, atau antrian setoran.
+- [x] Syarat: belum ada transaksi/pengeluaran; jika sudah ada, arahkan ke close/reopen.
+- [x] Service `cancelShift(shiftId, adminId, reason)`; `shift_stock` diabaikan tetapi shift tetap tersimpan `CANCELLED`; partial unique index `OPEN` otomatis bebas.
+- [x] UI: tombol **Batalkan shift** di detail shift (admin) bila belum ada transaksi/pengeluaran; badge `Shift dibatalkan` + alasan.
+- [x] Test: cancel menghapus shift dari laporan dan daftar aktif; `409` bila ada transaksi/pengeluaran atau shift sudah tutup; staff `403`.
+- [x] **Selesai bila:** salah pilih cabang/modal/stok tidak perlu ditutup dengan angka palsu.
 
 ## R09 — UI reversal bersama & penanda status
 

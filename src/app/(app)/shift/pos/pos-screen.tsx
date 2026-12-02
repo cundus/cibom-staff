@@ -314,9 +314,17 @@ export function PosScreen({
   return (
     <div className="min-h-dvh bg-canvas">
       <Modal open={expensesOpen} onClose={() => setExpensesOpen(false)} title="Catat pengeluaran">
-        <ShiftExpenses expenses={expenses} shiftId={initialShift.id}
+        <ShiftExpenses
+          expenses={expenses}
+          shiftId={initialShift.id}
           categories={expenseCategories}
-          onAdded={(expense) => setExpenses((previous) => [expense, ...previous])} />
+          onAdded={(expense) => setExpenses((previous) => [expense, ...previous])}
+          onCancelled={(expenseId) =>
+            setExpenses((previous) =>
+              previous.filter((expense) => expense.id !== expenseId),
+            )
+          }
+        />
       </Modal>
       <header className="sticky top-0 z-30 border-b border-line/80 bg-canvas/95 backdrop-blur-xl">
         <div className="mx-auto max-w-[1320px] px-3 sm:px-6 lg:px-8">

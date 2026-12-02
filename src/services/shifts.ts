@@ -7,6 +7,7 @@ import {
   shiftExpenses,
   shiftStock,
   shifts,
+  transactions,
 } from "@/db/schema";
 import { effectiveExpenseLimit } from "@/lib/expense-rules";
 import { formatRupiah } from "@/lib/format";
@@ -16,6 +17,7 @@ import type {
   openShiftSchema,
   settlementReopenSchema,
   settlementReviewSchema,
+  shiftCancelSchema,
   shiftExpenseSchema,
   shiftReopenSchema,
 } from "@/lib/validation";
@@ -29,6 +31,7 @@ type CloseShiftInput = z.infer<typeof closeShiftSchema>;
 type SettlementReviewInput = z.infer<typeof settlementReviewSchema>;
 type ShiftExpenseInput = z.infer<typeof shiftExpenseSchema>;
 type ShiftReopenInput = z.infer<typeof shiftReopenSchema>;
+type ShiftCancelInput = z.infer<typeof shiftCancelSchema>;
 type SettlementReopenInput = z.infer<typeof settlementReopenSchema>;
 
 const ALREADY_OPEN =
@@ -197,6 +200,117 @@ export async function closeShift(
       expectedCash,
       closingCash: input.closingCash,
       cashDifference,
+    };
+  });
+}
+
+/**
+ * Batalkan shift yang salah dibuka (R08). Hanya shift OPEN yang belum punya
+ * transaksi atau pengeluaran sama sekali; shift tetap tersimpan sebagai
+ * CANCELLED agar tidak dihitung di laporan tapi masih bisa ditelusuri.
+ */
+export async function cancelShift(
+  shiftId: string,
+  adminId: string,
+  input: ShiftCancelInput,
+) {
+  const reason = requireReversalReason(input.reason);
+
+  return db.transaction(async (tx) => {
+    const [shift] = await tx
+      .select()
+      .from(shifts)
+      .where(eq(shifts.id, shiftId))
+      .for("update")
+      .limit(1);
+
+    if (!shift) {
+      throw new ServiceError("Shift tidak ditemukan.", 404);
+    }
+    if (shift.status !== "OPEN") {
+      throw new ServiceError(
+        "Hanya shift yang masih berjalan yang bisa dibatalkan.",
+        409,
+      );
+    }
+
+    const [transactionCount] = await tx
+      .select({ count: sql<number>`count(*)`.mapWith(Number) })
+      .from(transactions)
+      .where(eq(transactions.shiftId, shiftId));
+    if ((transactionCount?.count ?? 0) > 0) {
+      throw new ServiceError(
+        "Shift sudah punya transaksi. Tutup shift atau batalkan transaksinya dulu.",
+        409,
+      );
+    }
+
+    const [expenseCount] = await tx
+      .select({ count: sql<number>`count(*)`.mapWith(Number) })
+      .from(shiftExpenses)
+      .where(eq(shiftExpenses.shiftId, shiftId));
+    if ((expenseCount?.count ?? 0) > 0) {
+      throw new ServiceError(
+        "Shift sudah punya catatan pengeluaran. Batalkan pengeluarannya dulu.",
+        409,
+      );
+    }
+
+    const cancelledAt = new Date();
+    const [updated] = await tx
+      .update(shifts)
+      .set({
+        status: "CANCELLED",
+        cancelledAt,
+        cancelledById: adminId,
+        cancelReason: reason,
+      })
+      .where(and(eq(shifts.id, shiftId), eq(shifts.status, "OPEN")))
+      .returning({ id: shifts.id });
+
+    if (!updated) {
+      throw new ServiceError("Shift ini baru saja diproses.", 409);
+    }
+
+    const stock = await tx
+      .select({
+        id: shiftStock.id,
+        productName: shiftStock.productName,
+        openingStock: shiftStock.openingStock,
+        soldQty: shiftStock.soldQty,
+      })
+      .from(shiftStock)
+      .where(eq(shiftStock.shiftId, shiftId));
+
+    await recordAudit(
+      {
+        actorId: adminId,
+        action: AUDIT_ACTIONS.SHIFT_CANCEL,
+        entityType: AUDIT_ENTITY_TYPES.SHIFT,
+        entityId: shiftId,
+        reason,
+        before: {
+          status: shift.status,
+          branchId: shift.branchId,
+          staffId: shift.staffId,
+          openingCash: shift.openingCash,
+          openedAt: shift.openedAt.toISOString(),
+          stock,
+        },
+        after: {
+          status: "CANCELLED",
+          cancelledAt: cancelledAt.toISOString(),
+          cancelledById: adminId,
+          reason,
+        },
+      },
+      tx,
+    );
+
+    return {
+      shiftId,
+      status: "CANCELLED" as const,
+      cancelledAt: cancelledAt.toISOString(),
     };
   });
 }

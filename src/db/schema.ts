@@ -14,7 +14,11 @@ import {
 } from "drizzle-orm/pg-core";
 
 export const userRoleEnum = pgEnum("user_role", ["ADMIN", "STAFF"]);
-export const shiftStatusEnum = pgEnum("shift_status", ["OPEN", "CLOSED"]);
+export const shiftStatusEnum = pgEnum("shift_status", [
+  "OPEN",
+  "CLOSED",
+  "CANCELLED",
+]);
 export const paymentMethodEnum = pgEnum("payment_method", ["CASH", "QRIS"]);
 /** Status transaksi penjualan: VOID tidak dihitung di laporan/kas (R02). */
 export const transactionStatusEnum = pgEnum("transaction_status", [
@@ -29,6 +33,7 @@ export const expenseStatusEnum = pgEnum("expense_status", [
   "PENDING",
   "APPROVED",
   "REJECTED",
+  "CANCELLED",
 ]);
 /**
  * Status rekonsiliasi pembayaran QRIS (L12, AUDIT F03). Transaksi baru dari
@@ -180,6 +185,12 @@ export const shifts = pgTable(
     }),
     reopenReason: text("reopen_reason"),
     reopenCount: integer("reopen_count").notNull().default(0),
+    /** Shift yang salah dibuka dan dibatalkan sebelum ada transaksi/pengeluaran (R08). */
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    cancelledById: uuid("cancelled_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    cancelReason: text("cancel_reason"),
   },
   (table) => [
     uniqueIndex("shifts_one_open_per_staff")
@@ -215,6 +226,10 @@ export const shifts = pgTable(
     check(
       "shifts_settlement_reopen_consistent",
       sql`${table.settlementReopenCount} >= 0 and (${table.settlementReopenedAt} is null) = (${table.settlementReopenReason} is null)`,
+    ),
+    check(
+      "shifts_cancel_consistent",
+      sql`(${table.status} = 'CANCELLED') = (${table.cancelledAt} is not null and ${table.cancelReason} is not null)`,
     ),
   ],
 );
@@ -281,6 +296,12 @@ export const shiftExpenses = pgTable(
     ),
     reviewReopenReason: text("review_reopen_reason"),
     reviewReopenCount: integer("review_reopen_count").notNull().default(0),
+    /** Pengeluaran PENDING yang dibatalkan sebelum diproses admin (R07). */
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    cancelledById: uuid("cancelled_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    cancelReason: text("cancel_reason"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -295,11 +316,15 @@ export const shiftExpenses = pgTable(
     check("shift_expenses_positive_amount", sql`${table.amount} > 0`),
     check(
       "shift_expenses_review_consistent",
-      sql`(${table.status} = 'PENDING') = (${table.reviewedAt} is null)`,
+      sql`(${table.status} in ('PENDING', 'CANCELLED')) = (${table.reviewedAt} is null)`,
     ),
     check(
       "shift_expenses_reopen_consistent",
       sql`${table.reviewReopenCount} >= 0 and (${table.reviewReopenedAt} is null) = (${table.reviewReopenReason} is null)`,
+    ),
+    check(
+      "shift_expenses_cancel_consistent",
+      sql`(${table.status} = 'CANCELLED') = (${table.cancelledAt} is not null and ${table.cancelReason} is not null)`,
     ),
   ],
 );

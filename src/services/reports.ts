@@ -72,6 +72,7 @@ export const EXPENSE_STATUS_PARAMS = {
   menunggu: "PENDING",
   disetujui: "APPROVED",
   ditolak: "REJECTED",
+  dibatalkan: "CANCELLED",
 } as const;
 export type ExpenseStatusParam = keyof typeof EXPENSE_STATUS_PARAMS;
 
@@ -780,6 +781,7 @@ export const EXPENSE_STATUS_LABELS = {
   PENDING: "Menunggu",
   APPROVED: "Disetujui",
   REJECTED: "Ditolak",
+  CANCELLED: "Dibatalkan",
 } as const;
 
 export const MAX_EXPORT_ROWS = 10_000;
@@ -1116,8 +1118,12 @@ export async function buildFinanceCsv(filters: ReportFilters) {
     );
   }
 
-  // Pengeluaran yang ditolak bukan uang keluar yang sah, jadi tidak masuk buku kas.
-  const countedExpenses = expenses.filter((expense) => expense.status !== "REJECTED");
+  // Pengeluaran yang ditolak/dibatalkan bukan uang keluar yang sah, jadi tidak
+  // masuk buku kas.
+  const countedExpenses = expenses.filter(
+    (expense) =>
+      expense.status !== "REJECTED" && expense.status !== "CANCELLED",
+  );
   const entries = [
     ...rows.map((row) => ({
       createdAt: row.createdAt,

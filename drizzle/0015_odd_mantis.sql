@@ -1,0 +1,2 @@
+ALTER TABLE "shift_expenses" DROP CONSTRAINT "shift_expenses_review_consistent";--> statement-breakpoint
+ALTER TABLE "shift_expenses" ADD CONSTRAINT "shift_expenses_review_consistent" CHECK (("shift_expenses"."status" in ('PENDING', 'CANCELLED')) = ("shift_expenses"."reviewed_at" is null));

@@ -190,6 +190,12 @@ export const expenseReviewReopenSchema = z.object({ reason: reversalReason });
 /** Alasan wajib saat admin membuka kembali rekonsiliasi QRIS (R05). */
 export const qrisReviewReopenSchema = z.object({ reason: reversalReason });
 
+/** Alasan wajib saat pengeluaran PENDING dibatalkan (R07). */
+export const expenseCancelSchema = z.object({ reason: reversalReason });
+
+/** Alasan wajib saat shift yang salah dibuka dibatalkan (R08). */
+export const shiftCancelSchema = z.object({ reason: reversalReason });
+
 /** Verifikasi setoran kas aktual & serah-terima shift oleh admin (L13, AUDIT F04). */
 export const settlementReviewSchema = z.object({
   actualSettlement: z

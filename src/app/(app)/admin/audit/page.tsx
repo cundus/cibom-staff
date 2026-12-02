@@ -18,6 +18,8 @@ const ACTION_LABELS: Record<string, string> = {
   SETTLEMENT_REOPEN: "Buka kembali setoran",
   EXPENSE_REVIEW_REOPEN: "Buka kembali pengeluaran",
   QRIS_REVIEW_REOPEN: "Buka kembali rekonsiliasi QRIS",
+  EXPENSE_CANCEL: "Batalkan pengeluaran",
+  SHIFT_CANCEL: "Batalkan shift",
 };
 
 const ENTITY_LABELS: Record<string, string> = {
@@ -54,6 +56,8 @@ const FIELD_LABELS: Record<string, string> = {
   qrisReopenCount: "Jumlah reopen QRIS",
   reviewReopenedAt: "Waktu pengeluaran dibuka",
   reviewReopenCount: "Jumlah reopen pengeluaran",
+  cancelReason: "Alasan pembatalan",
+  cancelledAt: "Waktu dibatalkan",
   settlementReopenedAt: "Waktu setoran dibuka",
   settlementReopenCount: "Jumlah reopen setoran",
   reopenedAt: "Waktu shift dibuka",
@@ -87,6 +91,7 @@ function changedFields(
       key === "qrisReopenedById" ||
       key === "reviewedById" ||
       key === "reviewReopenedById" ||
+      key === "cancelledById" ||
       key === "reason"
     ) {
       return false;

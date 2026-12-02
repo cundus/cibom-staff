@@ -1,11 +1,13 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { TriangleAlert } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Ban, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/field";
+import { Modal } from "@/components/ui/modal";
 import { MoneyInput } from "@/components/ui/money-input";
 import { apiRequest } from "@/lib/client-api";
 import {
@@ -20,12 +22,16 @@ const STATUS_BADGE = {
   PENDING: { label: "Menunggu", tone: "warning" },
   APPROVED: { label: "Disetujui", tone: "success" },
   REJECTED: { label: "Ditolak", tone: "danger" },
+  CANCELLED: { label: "Dibatalkan", tone: "danger" },
 } as const;
 
-/** Total pengeluaran yang mengurangi kas di laci (tanpa yang ditolak). */
+/** Total pengeluaran yang mengurangi kas di laci (tanpa yang ditolak/dibatalkan). */
 export function countedExpenseTotal(expenses: ShiftExpense[]) {
   return expenses
-    .filter((expense) => expense.status !== "REJECTED")
+    .filter(
+      (expense) =>
+        expense.status !== "REJECTED" && expense.status !== "CANCELLED",
+    )
     .reduce((sum, expense) => sum + expense.amount, 0);
 }
 
@@ -34,22 +40,32 @@ export function ShiftExpenses({
   shiftId,
   categories,
   onAdded,
+  onCancelled,
 }: {
   expenses: ShiftExpense[];
   shiftId?: string;
   /** Kategori aktif; wajib diisi bersama `shiftId` agar form tampil. */
   categories?: ExpenseCategoryOption[];
   onAdded?: (expense: ShiftExpense) => void;
+  onCancelled?: (expenseId: string) => void;
 }) {
+  const router = useRouter();
   const [categoryId, setCategoryId] = useState("");
   const [description, setDescription] = useState("");
   const [amount, setAmount] = useState(0);
   const [limitReason, setLimitReason] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<ShiftExpense | null>(null);
+  const [cancelReason, setCancelReason] = useState("");
+  const [cancelError, setCancelError] = useState<string | null>(null);
+  const [cancelling, setCancelling] = useState(false);
   const submitting = useRef(false);
 
-  const countedExpenses = expenses.filter((expense) => expense.status !== "REJECTED");
+  const countedExpenses = expenses.filter(
+    (expense) =>
+      expense.status !== "REJECTED" && expense.status !== "CANCELLED",
+  );
   const total = countedExpenses.reduce((sum, expense) => sum + expense.amount, 0);
   const pending = expenses.filter((expense) => expense.status === "PENDING").length;
   const canAdd = Boolean(shiftId && onAdded && categories);
@@ -105,6 +121,31 @@ export function ShiftExpenses({
     setAmount(0);
     setLimitReason("");
     toast.success("Pengeluaran tersimpan dan menunggu persetujuan admin.");
+  }
+
+  async function cancelPendingExpense() {
+    if (!shiftId || !cancelTarget || cancelling) return;
+    const trimmed = cancelReason.trim();
+    if (trimmed.length < 10) {
+      setCancelError("Tulis alasan minimal 10 karakter.");
+      return;
+    }
+    setCancelling(true);
+    setCancelError(null);
+    const result = await apiRequest(
+      `/api/shifts/${shiftId}/expenses/${cancelTarget.id}/cancel`,
+      { method: "PATCH", json: { reason: trimmed } },
+    );
+    setCancelling(false);
+    if (!result.ok) {
+      setCancelError(result.fields?.reason ?? result.error);
+      return;
+    }
+    onCancelled?.(cancelTarget.id);
+    setCancelTarget(null);
+    setCancelReason("");
+    toast.success("Pengeluaran dibatalkan.");
+    router.refresh();
   }
 
   return (
@@ -269,17 +310,39 @@ export function ShiftExpenses({
                       Alasan tolak: {expense.reviewNote}
                     </p>
                   ) : null}
+                  {expense.status === "CANCELLED" && expense.cancelReason ? (
+                    <p className="mt-1 text-[11px] text-berry">
+                      Dibatalkan: {expense.cancelReason}
+                    </p>
+                  ) : null}
                 </div>
-                <span
-                  className={cn(
-                    "shrink-0 font-semibold",
-                    expense.status === "REJECTED"
-                      ? "text-muted-foreground line-through"
-                      : "text-berry",
-                  )}
-                >
-                  − {formatRupiah(expense.amount)}
-                </span>
+                <div className="shrink-0 space-y-1 text-right">
+                  <span
+                    className={cn(
+                      "block font-semibold",
+                      expense.status === "REJECTED" ||
+                        expense.status === "CANCELLED"
+                        ? "text-muted-foreground line-through"
+                        : "text-berry",
+                    )}
+                  >
+                    − {formatRupiah(expense.amount)}
+                  </span>
+                  {shiftId && expense.status === "PENDING" ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCancelTarget(expense);
+                        setCancelReason("");
+                        setCancelError(null);
+                      }}
+                      className="inline-flex items-center gap-1 text-[10px] font-semibold text-muted-foreground hover:text-berry"
+                    >
+                      <Ban className="size-3" />
+                      Batalkan
+                    </button>
+                  ) : null}
+                </div>
               </li>
             );
           })}
@@ -289,6 +352,67 @@ export function ShiftExpenses({
           Belum ada pengeluaran tercatat.
         </p>
       )}
+
+      <Modal
+        open={Boolean(cancelTarget)}
+        onClose={() => {
+          if (!cancelling) setCancelTarget(null);
+        }}
+        title="Batalkan pengeluaran"
+        description={
+          cancelTarget
+            ? `${cancelTarget.description} senilai ${formatRupiah(cancelTarget.amount)} akan dibatalkan.`
+            : undefined
+        }
+        size="sm"
+        footer={
+          <div className="flex gap-2">
+            <Button
+              variant="secondary"
+              className="flex-1"
+              onClick={() => setCancelTarget(null)}
+              disabled={cancelling}
+            >
+              Kembali
+            </Button>
+            <Button
+              variant="danger"
+              className="flex-1"
+              onClick={cancelPendingExpense}
+              loading={cancelling}
+              disabled={cancelling}
+            >
+              Batalkan
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-3">
+          <p className="rounded-xl bg-sun-soft px-3 py-2.5 text-[11px] leading-relaxed text-[#8a6107]">
+            Pengeluaran yang masih menunggu persetujuan bisa dibatalkan. Kalau
+            salah nominal, batalkan lalu catat ulang.
+          </p>
+          <Field label="Alasan pembatalan" htmlFor="expense-cancel-reason" required>
+            <Textarea
+              id="expense-cancel-reason"
+              value={cancelReason}
+              onChange={(event) => {
+                setCancelReason(event.target.value);
+                setCancelError(null);
+              }}
+              maxLength={300}
+              placeholder="mis. Salah input nominal / tidak jadi beli"
+              className="min-h-[72px]"
+              autoFocus
+            />
+          </Field>
+          {cancelError ? (
+            <p role="alert" className="text-[11px] font-semibold text-berry">
+              {cancelError}
+            </p>
+          ) : null}
+        </div>
+      </Modal>
     </section>
   );
 }

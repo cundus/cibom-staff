@@ -73,9 +73,10 @@ export function likePattern(q: string) {
 
 /**
  * Pengeluaran yang dihitung di total kas dan laporan: semua kecuali yang
- * ditolak admin (PENDING ikut, karena uangnya sudah keluar dari laci).
+ * ditolak admin atau dibatalkan (PENDING ikut, karena uangnya sudah keluar
+ * dari laci).
  */
-export const countedExpense = sql`${shiftExpenses.status} <> 'REJECTED'`;
+export const countedExpense = sql`${shiftExpenses.status} <> 'REJECTED' and ${shiftExpenses.status} <> 'CANCELLED'`;
 
 /** Pengeluaran yang sudah disetujui; hanya ini yang mengurangi kewajiban setor final. */
 export const approvedExpense = sql`${shiftExpenses.status} = 'APPROVED'`;

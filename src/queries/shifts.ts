@@ -201,6 +201,7 @@ async function getShiftExpenses(shiftId: string) {
       status: shiftExpenses.status,
       reviewNote: shiftExpenses.reviewNote,
       reviewedAt: shiftExpenses.reviewedAt,
+      cancelReason: shiftExpenses.cancelReason,
       reviewReopenCount: shiftExpenses.reviewReopenCount,
       reviewReopenReason: shiftExpenses.reviewReopenReason,
       createdAt: shiftExpenses.createdAt,
@@ -310,7 +311,7 @@ export async function getActiveShift(
 
 export type ShiftDetail = {
   id: string;
-  status: "OPEN" | "CLOSED";
+  status: "OPEN" | "CLOSED" | "CANCELLED";
   openingCash: number;
   closingCash: number | null;
   expectedCash: number | null;
@@ -323,6 +324,8 @@ export type ShiftDetail = {
   settlementReopenedAt: string | null;
   settlementReopenReason: string | null;
   settlementReopenCount: number;
+  cancelledAt: string | null;
+  cancelReason: string | null;
   notes: string | null;
   openedAt: string;
   closedAt: string | null;
@@ -410,6 +413,8 @@ export async function getShiftDetail(
       row.shift.settlementReopenedAt?.toISOString() ?? null,
     settlementReopenReason: row.shift.settlementReopenReason,
     settlementReopenCount: row.shift.settlementReopenCount,
+    cancelledAt: row.shift.cancelledAt?.toISOString() ?? null,
+    cancelReason: row.shift.cancelReason,
     notes: row.shift.notes,
     openedAt: row.shift.openedAt.toISOString(),
     closedAt: row.shift.closedAt?.toISOString() ?? null,

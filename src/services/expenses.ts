@@ -3,6 +3,7 @@ import type { z } from "zod";
 import { db } from "@/db";
 import { expenseCategories, shiftExpenses, shifts } from "@/db/schema";
 import type {
+  expenseCancelSchema,
   expenseCategorySchema,
   expenseCategoryUpdateSchema,
   expenseReviewReopenSchema,
@@ -24,6 +25,7 @@ type CategoryInput = z.infer<typeof expenseCategorySchema>;
 type CategoryUpdateInput = z.infer<typeof expenseCategoryUpdateSchema>;
 type ReviewInput = z.infer<typeof expenseReviewSchema>;
 type ReviewReopenInput = z.infer<typeof expenseReviewReopenSchema>;
+type ExpenseCancelInput = z.infer<typeof expenseCancelSchema>;
 
 const NAME_TAKEN = "Nama kategori sudah dipakai.";
 const nameTaken = () => new ServiceError(NAME_TAKEN, 409, { name: NAME_TAKEN });
@@ -176,6 +178,12 @@ export async function reopenExpenseReview(
         409,
       );
     }
+    if (expense.status === "CANCELLED") {
+      throw new ServiceError(
+        "Pengeluaran ini sudah dibatalkan, bukan keputusan review.",
+        409,
+      );
+    }
 
     const reopenedAt = new Date();
     const [updated] = await tx
@@ -238,6 +246,122 @@ export async function reopenExpenseReview(
       status: "PENDING" as const,
       reopenedAt: reopenedAt.toISOString(),
       reopenCount: updated.reviewReopenCount,
+    };
+  });
+}
+
+/**
+ * Batalkan pengeluaran yang masih PENDING (R07). Staff hanya boleh membatalkan
+ * pengeluarannya sendiri; admin boleh membatalkan milik siapa pun. Hanya saat
+ * shift masih OPEN — setelah tutup gunakan review/tolak (R04).
+ */
+export async function cancelExpense(
+  id: string,
+  actor: { id: string; role: "ADMIN" | "STAFF" },
+  input: ExpenseCancelInput,
+) {
+  const reason = requireReversalReason(input.reason);
+
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .select({ shiftId: shiftExpenses.shiftId })
+      .from(shiftExpenses)
+      .where(eq(shiftExpenses.id, id))
+      .limit(1);
+    if (!row) {
+      throw new ServiceError("Pengeluaran tidak ditemukan.", 404);
+    }
+
+    const [shift] = await tx
+      .select({
+        id: shifts.id,
+        staffId: shifts.staffId,
+        status: shifts.status,
+      })
+      .from(shifts)
+      .where(eq(shifts.id, row.shiftId))
+      .for("update")
+      .limit(1);
+    if (!shift) {
+      throw new ServiceError("Shift asal pengeluaran tidak ditemukan.", 409);
+    }
+    if (actor.role !== "ADMIN" && shift.staffId !== actor.id) {
+      throw new ServiceError("Kamu hanya bisa membatalkan pengeluaran shift milikmu.", 403);
+    }
+    if (shift.status !== "OPEN") {
+      throw new ServiceError(
+        "Shift sudah ditutup. Buka kembali shift dulu sebelum membatalkan pengeluaran.",
+        409,
+      );
+    }
+
+    const [expense] = await tx
+      .select()
+      .from(shiftExpenses)
+      .where(eq(shiftExpenses.id, id))
+      .for("update")
+      .limit(1);
+    if (!expense) {
+      throw new ServiceError("Pengeluaran tidak ditemukan.", 404);
+    }
+    if (expense.status !== "PENDING") {
+      throw new ServiceError(
+        "Hanya pengeluaran yang masih menunggu persetujuan yang bisa dibatalkan.",
+        409,
+      );
+    }
+
+    const cancelledAt = new Date();
+    const [updated] = await tx
+      .update(shiftExpenses)
+      .set({
+        status: "CANCELLED",
+        cancelledAt,
+        cancelledById: actor.id,
+        cancelReason: reason,
+      })
+      .where(
+        and(
+          eq(shiftExpenses.id, id),
+          eq(shiftExpenses.status, "PENDING"),
+        ),
+      )
+      .returning({
+        id: shiftExpenses.id,
+        status: shiftExpenses.status,
+      });
+
+    if (!updated) {
+      throw new ServiceError("Pengeluaran ini baru saja diproses.", 409);
+    }
+
+    await recordAudit(
+      {
+        actorId: actor.id,
+        action: AUDIT_ACTIONS.EXPENSE_CANCEL,
+        entityType: AUDIT_ENTITY_TYPES.EXPENSE,
+        entityId: id,
+        reason,
+        before: {
+          status: expense.status,
+          amount: expense.amount,
+          description: expense.description,
+          shiftId: expense.shiftId,
+        },
+        after: {
+          status: "CANCELLED",
+          cancelledAt: cancelledAt.toISOString(),
+          cancelledById: actor.id,
+          reason,
+        },
+      },
+      tx,
+    );
+
+    return {
+      id,
+      status: "CANCELLED" as const,
+      cancelledAt: cancelledAt.toISOString(),
     };
   });
 }

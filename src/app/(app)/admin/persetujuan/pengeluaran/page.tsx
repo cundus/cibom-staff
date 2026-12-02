@@ -17,6 +17,7 @@ import {
   EXPENSE_APPROVAL_SORT_KEYS,
   listExpenseApprovals,
 } from "@/queries/expenses";
+import { CancelExpenseActions } from "./cancel-actions";
 import { ReopenExpenseReviewActions } from "./reopen-actions";
 import { ExpenseReviewActions } from "./review-actions";
 
@@ -160,11 +161,18 @@ export default async function ExpenseApprovalPage({
       header: "Keputusan",
       align: "right",
       cell: (row) => (
-        <ExpenseReviewActions
-          expenseId={row.id}
-          amount={row.amount}
-          description={row.description}
-        />
+        <div className="flex justify-end gap-1.5">
+          <CancelExpenseActions
+            expenseId={row.id}
+            description={row.description}
+            amount={row.amount}
+          />
+          <ExpenseReviewActions
+            expenseId={row.id}
+            amount={row.amount}
+            description={row.description}
+          />
+        </div>
       ),
     });
   } else {

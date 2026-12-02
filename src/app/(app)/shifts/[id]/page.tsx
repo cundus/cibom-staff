@@ -33,6 +33,7 @@ import { getShiftDetail } from "@/queries";
 import { isUuid } from "@/lib/validation";
 import { ReopenSettlementActions } from "@/app/(app)/admin/persetujuan/setoran/reopen-actions";
 import { SettlementReviewActions } from "@/app/(app)/admin/persetujuan/setoran/review-actions";
+import { CancelShiftActions } from "./cancel-shift-actions";
 import { ReopenShiftActions } from "./reopen-shift-actions";
 
 export const metadata: Metadata = {
@@ -60,6 +61,7 @@ export default async function ShiftDetailPage({
   const isAdmin = user.role === "ADMIN";
   const justClosed = query.closed === "1";
   const isClosed = shift.status === "CLOSED";
+  const isCancelled = shift.status === "CANCELLED";
   const difference = shift.cashDifference ?? 0;
   const finalObligation =
     calculateExpectedCash(
@@ -124,17 +126,27 @@ export default async function ShiftDetailPage({
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <Badge tone={isClosed ? "success" : "warning"} dot>
-              {isClosed ? "Shift selesai" : "Shift berjalan"}
+            <Badge
+              tone={isCancelled ? "danger" : isClosed ? "success" : "warning"}
+              dot
+            >
+              {isCancelled
+                ? "Shift dibatalkan"
+                : isClosed
+                  ? "Shift selesai"
+                  : "Shift berjalan"}
             </Badge>
-            {isClosed ? (
+            {isClosed || isCancelled ? (
               <span className="text-[11px] text-muted-foreground">
-                {formatDateTime(shift.closedAt ?? shift.openedAt, {
-                  day: "numeric",
-                  month: "short",
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })}
+                {formatDateTime(
+                  shift.closedAt ?? shift.cancelledAt ?? shift.openedAt,
+                  {
+                    day: "numeric",
+                    month: "short",
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  },
+                )}
               </span>
             ) : null}
           </div>
@@ -157,7 +169,7 @@ export default async function ShiftDetailPage({
         </div>
 
         <div className="no-print flex flex-wrap items-center gap-2">
-          {user.role === "STAFF" && !isClosed ? (
+          {user.role === "STAFF" && !isClosed && !isCancelled ? (
             <>
               <Link
                 href="/shift/pos"
@@ -187,6 +199,16 @@ export default async function ShiftDetailPage({
               shiftId={shift.id}
               staffName={shift.staff.name}
               closingCash={shift.closingCash ?? 0}
+            />
+          ) : null}
+          {isAdmin &&
+          !isClosed &&
+          !isCancelled &&
+          shift.transactions.length === 0 &&
+          shift.expenses.length === 0 ? (
+            <CancelShiftActions
+              shiftId={shift.id}
+              staffName={shift.staff.name}
             />
           ) : null}
         </div>
@@ -549,6 +571,11 @@ export default async function ShiftDetailPage({
                     ) : null}
                   </div>
                 </>
+              ) : isCancelled ? (
+                <div className="rounded-xl bg-berry-soft px-3 py-2.5 text-[10px] leading-relaxed text-berry">
+                  Shift dibatalkan sebelum ada transaksi atau setoran.
+                  {shift.cancelReason ? ` Alasan: ${shift.cancelReason}` : ""}
+                </div>
               ) : (
                 <div className="rounded-xl bg-sun-soft px-3 py-2.5 text-[10px] leading-relaxed text-[#81631b]">
                   Uang fisik belum dihitung. Lakukan saat menutup shift.

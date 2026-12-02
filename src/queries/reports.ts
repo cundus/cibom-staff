@@ -6,6 +6,7 @@ import {
   ilike,
   inArray,
   lte,
+  ne,
   or,
   sql,
   type SQL,
@@ -46,7 +47,11 @@ import { getStaffOptions } from "./users";
 
 function shiftFilterClauses(filters: ReportFilters) {
   const { from, to } = jakartaRange(filters.fromKey, filters.toKey);
-  const clauses: SQL[] = [gte(shifts.openedAt, from), lte(shifts.openedAt, to)];
+  const clauses: SQL[] = [
+    gte(shifts.openedAt, from),
+    lte(shifts.openedAt, to),
+    ne(shifts.status, "CANCELLED"),
+  ];
   if (filters.branchId) clauses.push(eq(shifts.branchId, filters.branchId));
   if (filters.staffId) clauses.push(eq(shifts.staffId, filters.staffId));
   return clauses;
@@ -375,7 +380,12 @@ export async function getReportFilterOptions() {
 export const REPORT_EXPENSE_SORT_KEYS = ["createdAt", "amount"] as const;
 export type ReportExpenseSortKey = (typeof REPORT_EXPENSE_SORT_KEYS)[number];
 
-export const EXPENSE_STATUSES = ["PENDING", "APPROVED", "REJECTED"] as const;
+export const EXPENSE_STATUSES = [
+  "PENDING",
+  "APPROVED",
+  "REJECTED",
+  "CANCELLED",
+] as const;
 export type ExpenseStatus = (typeof EXPENSE_STATUSES)[number];
 
 /** Filter tambahan daftar pengeluaran. `categoryId: null` = tanpa kategori. */
@@ -446,6 +456,7 @@ export async function listReportExpenses(
         limitReason: shiftExpenses.limitReason,
         status: shiftExpenses.status,
         reviewNote: shiftExpenses.reviewNote,
+        cancelReason: shiftExpenses.cancelReason,
         categoryName: expenseCategories.name,
         createdAt: shiftExpenses.createdAt,
         shiftClosedAt: shifts.closedAt,

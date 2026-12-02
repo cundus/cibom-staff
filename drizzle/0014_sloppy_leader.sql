@@ -1,0 +1,2 @@
+ALTER TABLE "shift_expenses" ADD CONSTRAINT "shift_expenses_cancel_consistent" CHECK (("shift_expenses"."status" = 'CANCELLED') = ("shift_expenses"."cancelled_at" is not null and "shift_expenses"."cancel_reason" is not null));--> statement-breakpoint
+ALTER TABLE "shifts" ADD CONSTRAINT "shifts_cancel_consistent" CHECK (("shifts"."status" = 'CANCELLED') = ("shifts"."cancelled_at" is not null and "shifts"."cancel_reason" is not null));

@@ -34,6 +34,7 @@ const STATUS_TONE = {
   PENDING: "warning",
   APPROVED: "success",
   REJECTED: "danger",
+  CANCELLED: "danger",
 } as const;
 
 const columns: DataTableColumn<ExpenseRow>[] = [
@@ -82,6 +83,11 @@ const columns: DataTableColumn<ExpenseRow>[] = [
           {expense.status === "REJECTED" && expense.reviewNote ? (
             <p className="mt-0.5 text-[9px] text-berry">Ditolak: {expense.reviewNote}</p>
           ) : null}
+          {expense.status === "CANCELLED" && expense.cancelReason ? (
+            <p className="mt-0.5 text-[9px] text-berry">
+              Dibatalkan: {expense.cancelReason}
+            </p>
+          ) : null}
         </div>
       );
     },
@@ -127,7 +133,9 @@ const columns: DataTableColumn<ExpenseRow>[] = [
       <span
         className={cn(
           "font-bold",
-          expense.status === "REJECTED" ? "text-muted-foreground line-through" : "text-berry",
+          expense.status === "REJECTED" || expense.status === "CANCELLED"
+            ? "text-muted-foreground line-through"
+            : "text-berry",
         )}
       >
         {formatRupiah(expense.amount)}
@@ -141,6 +149,7 @@ const STATUS_TABS: { label: string; value: ExpenseStatusParam | null }[] = [
   { label: "Menunggu", value: "menunggu" },
   { label: "Disetujui", value: "disetujui" },
   { label: "Ditolak", value: "ditolak" },
+  { label: "Dibatalkan", value: "dibatalkan" },
 ];
 
 function firstValue(value: string | string[] | undefined) {

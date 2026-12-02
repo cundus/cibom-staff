@@ -171,7 +171,7 @@ export default async function CloseShiftPage() {
               </div>
             </section>
 
-            <ShiftExpenses expenses={shift.expenses} />
+            <ShiftExpenses expenses={shift.expenses} shiftId={shift.id} />
 
             <section className="card overflow-hidden">
               <div className="flex items-center justify-between border-b border-line/80 px-4 py-3.5 sm:px-5">
