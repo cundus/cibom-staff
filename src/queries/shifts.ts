@@ -14,6 +14,7 @@ import { calculateExpectedCash } from "@/lib/shift-cash";
 import {
   approvedExpense,
   countedExpense,
+  countedTransaction,
   disputedQris,
   likePattern,
   salesSumColumns,
@@ -46,6 +47,9 @@ export type TransactionSummary = {
   qrisStatus: "PENDING" | "VERIFIED" | "DISPUTED" | null;
   qrisReviewNote: string | null;
   note: string | null;
+  status: "COMPLETED" | "VOID";
+  voidReason: string | null;
+  voidedAt: string | null;
   createdAt: string;
   items: {
     productName: string;
@@ -69,7 +73,7 @@ export async function getShiftTotals(
       .select({
         ...salesSumColumns,
         pendingQrisSales:
-          sql<number>`coalesce(sum(${transactions.total}) filter (where ${transactions.paymentMethod} = 'QRIS' and ${transactions.qrisStatus} = 'PENDING'), 0)`.mapWith(
+          sql<number>`coalesce(sum(${transactions.total}) filter (where ${countedTransaction} and ${transactions.paymentMethod} = 'QRIS' and ${transactions.qrisStatus} = 'PENDING'), 0)`.mapWith(
             Number,
           ),
         disputedQrisSales:
@@ -78,7 +82,7 @@ export async function getShiftTotals(
           ),
       })
       .from(transactions)
-      .where(eq(transactions.shiftId, shiftId)),
+      .where(and(eq(transactions.shiftId, shiftId), countedTransaction)),
     executor
       .select({
         totalItemsSold:
@@ -91,7 +95,7 @@ export async function getShiftTotals(
         transactions,
         eq(transactions.id, transactionItems.transactionId),
       )
-      .where(eq(transactions.shiftId, shiftId)),
+      .where(and(eq(transactions.shiftId, shiftId), countedTransaction)),
     executor
       .select({
         totalExpenses:
@@ -135,6 +139,9 @@ async function getTransactionSummaries(
       qrisStatus: transactions.qrisStatus,
       qrisReviewNote: transactions.qrisReviewNote,
       note: transactions.note,
+      status: transactions.status,
+      voidReason: transactions.voidReason,
+      voidedAt: transactions.voidedAt,
       createdAt: transactions.createdAt,
     })
     .from(transactions)
@@ -175,6 +182,7 @@ async function getTransactionSummaries(
   return rows.map((row) => ({
     ...row,
     createdAt: row.createdAt.toISOString(),
+    voidedAt: row.voidedAt?.toISOString() ?? null,
     items: itemsByTransaction.get(row.id) ?? [],
   }));
 }
@@ -515,7 +523,10 @@ export async function getOpenShiftsOverview() {
     .from(shifts)
     .innerJoin(users, eq(users.id, shifts.staffId))
     .innerJoin(branches, eq(branches.id, shifts.branchId))
-    .leftJoin(transactions, eq(transactions.shiftId, shifts.id))
+    .leftJoin(
+      transactions,
+      and(eq(transactions.shiftId, shifts.id), countedTransaction),
+    )
     .where(eq(shifts.status, "OPEN"))
     .groupBy(
       shifts.id,
@@ -599,8 +610,8 @@ export async function listSettlementApprovals(
   table: TableQuery<SettlementApprovalSortKey>,
 ) {
   const settler = sql<string | null>`(select ${users.name} from ${users} where ${users.id} = ${shifts.settledById})`;
-  const cashSales = sql<number>`(select coalesce(sum(${transactions.total}), 0) from ${transactions} where ${transactions.shiftId} = ${shifts.id} and ${transactions.paymentMethod} = 'CASH')`;
-  const pendingQrisSales = sql<number>`(select coalesce(sum(${transactions.total}), 0) from ${transactions} where ${transactions.shiftId} = ${shifts.id} and ${transactions.paymentMethod} = 'QRIS' and ${transactions.qrisStatus} = 'PENDING')`;
+  const cashSales = sql<number>`(select coalesce(sum(${transactions.total}), 0) from ${transactions} where ${transactions.shiftId} = ${shifts.id} and ${transactions.paymentMethod} = 'CASH' and ${countedTransaction})`;
+  const pendingQrisSales = sql<number>`(select coalesce(sum(${transactions.total}), 0) from ${transactions} where ${transactions.shiftId} = ${shifts.id} and ${transactions.paymentMethod} = 'QRIS' and ${transactions.qrisStatus} = 'PENDING' and ${countedTransaction})`;
   const disputedQrisSales = sql<number>`(select coalesce(sum(${transactions.total}), 0) from ${transactions} where ${transactions.shiftId} = ${shifts.id} and ${disputedQris})`;
   const totalExpenses = sql<number>`(select coalesce(sum(${shiftExpenses.amount}), 0) from ${shiftExpenses} where ${shiftExpenses.shiftId} = ${shifts.id} and ${countedExpense})`;
   const approvedExpenses = sql<number>`(select coalesce(sum(${shiftExpenses.amount}), 0) from ${shiftExpenses} where ${shiftExpenses.shiftId} = ${shifts.id} and ${approvedExpense})`;

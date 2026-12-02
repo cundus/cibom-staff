@@ -16,6 +16,11 @@ import {
 export const userRoleEnum = pgEnum("user_role", ["ADMIN", "STAFF"]);
 export const shiftStatusEnum = pgEnum("shift_status", ["OPEN", "CLOSED"]);
 export const paymentMethodEnum = pgEnum("payment_method", ["CASH", "QRIS"]);
+/** Status transaksi penjualan: VOID tidak dihitung di laporan/kas (R02). */
+export const transactionStatusEnum = pgEnum("transaction_status", [
+  "COMPLETED",
+  "VOID",
+]);
 /**
  * Status pengeluaran shift (AUDIT F01). PENDING dan APPROVED mengurangi kas
  * di laci; hanya APPROVED yang mengurangi kewajiban setor final.
@@ -350,6 +355,12 @@ export const transactions = pgTable(
     qrisReviewedAt: timestamp("qris_reviewed_at", { withTimezone: true }),
     qrisReviewNote: text("qris_review_note"),
     note: text("note"),
+    status: transactionStatusEnum("status").notNull().default("COMPLETED"),
+    voidedAt: timestamp("voided_at", { withTimezone: true }),
+    voidedById: uuid("voided_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    voidReason: text("void_reason"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -382,6 +393,10 @@ export const transactions = pgTable(
     check(
       "transactions_qris_review_consistent",
       sql`(${table.qrisStatus} is null or ${table.qrisStatus} = 'PENDING') = (${table.qrisReviewedAt} is null)`,
+    ),
+    check(
+      "transactions_void_consistent",
+      sql`(${table.status} = 'VOID') = (${table.voidedAt} is not null and ${table.voidReason} is not null)`,
     ),
   ],
 );

@@ -34,8 +34,12 @@ export type SalesMetrics = {
   totalItemsSold: number;
 };
 
+/** Transaksi yang dihitung di laporan/kas: semua kecuali yang sudah di-void (R02). */
+export const countedTransaction = sql`${transactions.status} <> 'VOID'`;
+
 export function transactionConditions(filters: DateFilter) {
   const clauses: SQL[] = [
+    countedTransaction,
     gte(transactions.createdAt, filters.from),
     lte(transactions.createdAt, filters.to),
   ];
@@ -46,16 +50,20 @@ export function transactionConditions(filters: DateFilter) {
 
 /** Kolom agregat omzet (total, tunai, QRIS, jumlah transaksi) dari tabel transaksi. */
 export const salesSumColumns = {
-  totalSales: sql<number>`coalesce(sum(${transactions.total}), 0)`.mapWith(Number),
+  totalSales:
+    sql<number>`coalesce(sum(${transactions.total}) filter (where ${countedTransaction}), 0)`.mapWith(
+      Number,
+    ),
   totalCashSales:
-    sql<number>`coalesce(sum(case when ${transactions.paymentMethod} = 'CASH' then ${transactions.total} else 0 end), 0)`.mapWith(
+    sql<number>`coalesce(sum(${transactions.total}) filter (where ${countedTransaction} and ${transactions.paymentMethod} = 'CASH'), 0)`.mapWith(
       Number,
     ),
   totalQrisSales:
-    sql<number>`coalesce(sum(case when ${transactions.paymentMethod} = 'QRIS' then ${transactions.total} else 0 end), 0)`.mapWith(
+    sql<number>`coalesce(sum(${transactions.total}) filter (where ${countedTransaction} and ${transactions.paymentMethod} = 'QRIS'), 0)`.mapWith(
       Number,
     ),
-  totalTransactions: sql<number>`count(*)`.mapWith(Number),
+  totalTransactions:
+    sql<number>`count(*) filter (where ${countedTransaction})`.mapWith(Number),
 };
 
 /** Escape `%`, `_`, dan `\` agar input pencarian aman dipakai di ILIKE. */
@@ -73,7 +81,7 @@ export const countedExpense = sql`${shiftExpenses.status} <> 'REJECTED'`;
 export const approvedExpense = sql`${shiftExpenses.status} = 'APPROVED'`;
 
 /** Transaksi QRIS tanpa nomor referensi. */
-export const missingQrisReference = sql`${transactions.paymentMethod} = 'QRIS' and coalesce(trim(${transactions.qrisReference}), '') = ''`;
+export const missingQrisReference = sql`${transactions.paymentMethod} = 'QRIS' and coalesce(trim(${transactions.qrisReference}), '') = '' and ${countedTransaction}`;
 
 /** Transaksi QRIS yang ditolak/bermasalah saat rekonsiliasi mutasi. */
-export const disputedQris = sql`${transactions.paymentMethod} = 'QRIS' and ${transactions.qrisStatus} = 'DISPUTED'`;
+export const disputedQris = sql`${transactions.paymentMethod} = 'QRIS' and ${transactions.qrisStatus} = 'DISPUTED' and ${countedTransaction}`;

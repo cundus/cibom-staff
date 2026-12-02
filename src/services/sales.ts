@@ -1,14 +1,25 @@
-import { and, eq, inArray, lte, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { db } from "@/db";
-import { shiftStock, transactionItems, transactions } from "@/db/schema";
+import {
+  shiftStock,
+  shifts,
+  transactionItems,
+  transactions,
+} from "@/db/schema";
 import { jakartaDateKey } from "@/lib/format";
-import type { qrisReviewSchema, transactionSchema } from "@/lib/validation";
+import type {
+  qrisReviewSchema,
+  transactionSchema,
+  voidSaleSchema,
+} from "@/lib/validation";
 import { lockOpenShift } from "@/queries/shifts";
+import { AUDIT_ACTIONS, AUDIT_ENTITY_TYPES, recordAudit, requireReversalReason } from "./audit";
 import { isUniqueViolation, ServiceError } from "./errors";
 
 type SaleInput = z.infer<typeof transactionSchema>;
 type QrisReviewInput = z.infer<typeof qrisReviewSchema>;
+type VoidSaleInput = z.infer<typeof voidSaleSchema>;
 
 const INVOICE_CONSTRAINT = "transactions_invoice_number_unique";
 const INVOICE_ATTEMPTS = 3;
@@ -183,6 +194,141 @@ export async function createSale(
         unitPrice: line.row.unitPrice,
         subtotal: line.subtotal,
       })),
+    };
+  });
+}
+
+/**
+ * Batalkan transaksi penjualan yang salah input (R02). Hanya untuk shift OPEN;
+ * bila shift sudah ditutup, admin harus membuka kembali shift dulu. Stok yang
+ * terjual dikembalikan dan transaksi ditandai VOID (tidak dihapus).
+ */
+export async function voidSale(
+  id: string,
+  adminId: string,
+  input: VoidSaleInput,
+) {
+  const reason = requireReversalReason(input.reason);
+
+  return db.transaction(async (tx) => {
+    const [transaction] = await tx
+      .select()
+      .from(transactions)
+      .where(eq(transactions.id, id))
+      .for("update")
+      .limit(1);
+
+    if (!transaction) {
+      throw new ServiceError("Transaksi tidak ditemukan.", 404);
+    }
+    if (transaction.status === "VOID") {
+      throw new ServiceError("Transaksi ini sudah dibatalkan.", 409);
+    }
+
+    const [shift] = await tx
+      .select({ id: shifts.id, status: shifts.status })
+      .from(shifts)
+      .where(eq(shifts.id, transaction.shiftId))
+      .for("update")
+      .limit(1);
+
+    if (!shift) {
+      throw new ServiceError("Shift asal transaksi tidak ditemukan.", 409);
+    }
+    if (shift.status !== "OPEN") {
+      throw new ServiceError(
+        "Shift sudah ditutup. Buka kembali shift dulu sebelum membatalkan transaksi.",
+        409,
+      );
+    }
+
+    const items = await tx
+      .select({
+        shiftStockId: transactionItems.shiftStockId,
+        productName: transactionItems.productName,
+        quantity: transactionItems.quantity,
+        subtotal: transactionItems.subtotal,
+      })
+      .from(transactionItems)
+      .where(eq(transactionItems.transactionId, id));
+
+    for (const item of items) {
+      const [updated] = await tx
+        .update(shiftStock)
+        .set({ soldQty: sql`${shiftStock.soldQty} - ${item.quantity}` })
+        .where(
+          and(
+            eq(shiftStock.id, item.shiftStockId),
+            gte(shiftStock.soldQty, item.quantity),
+          ),
+        )
+        .returning({ id: shiftStock.id });
+
+      if (!updated) {
+        throw new ServiceError(
+          `Stok ${item.productName} tidak konsisten. Muat ulang halaman lalu coba lagi.`,
+          409,
+        );
+      }
+    }
+
+    const voidedAt = new Date();
+    const [updated] = await tx
+      .update(transactions)
+      .set({
+        status: "VOID",
+        voidedAt,
+        voidedById: adminId,
+        voidReason: reason,
+      })
+      .where(
+        and(eq(transactions.id, id), eq(transactions.status, "COMPLETED")),
+      )
+      .returning({
+        id: transactions.id,
+        invoiceNumber: transactions.invoiceNumber,
+      });
+
+    if (!updated) {
+      throw new ServiceError("Transaksi ini baru saja dibatalkan.", 409);
+    }
+
+    await recordAudit(
+      {
+        actorId: adminId,
+        action: AUDIT_ACTIONS.SALE_VOID,
+        entityType: AUDIT_ENTITY_TYPES.TRANSACTION,
+        entityId: id,
+        reason,
+        before: {
+          status: transaction.status,
+          invoiceNumber: transaction.invoiceNumber,
+          shiftId: transaction.shiftId,
+          paymentMethod: transaction.paymentMethod,
+          total: transaction.total,
+          items,
+        },
+        after: {
+          status: "VOID",
+          invoiceNumber: transaction.invoiceNumber,
+          shiftId: transaction.shiftId,
+          paymentMethod: transaction.paymentMethod,
+          total: transaction.total,
+          voidedAt: voidedAt.toISOString(),
+          voidedById: adminId,
+          reason,
+          restoredItems: items.length,
+        },
+      },
+      tx,
+    );
+
+    return {
+      id,
+      invoiceNumber: updated.invoiceNumber,
+      status: "VOID" as const,
+      voidedAt: voidedAt.toISOString(),
+      restoredItems: items.length,
     };
   });
 }

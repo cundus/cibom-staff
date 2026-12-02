@@ -1,6 +1,6 @@
 # Audit Reversal Aksi
 
-Terakhir diperbarui: 2 Desember 2026 (R01, R03 & R06 selesai).
+Terakhir diperbarui: 2 Desember 2026 (R01, R02, R03 & R06 selesai).
 
 Dokumen ini memeriksa seluruh aksi yang mengubah data (endpoint `POST`/`PATCH`/`DELETE` dan tombol UI-nya) dan menilai apakah sudah ada jalur **reversal** — koreksi resmi setelah aksi tersimpan — bila terjadi kesalahan. Rencana eksekusinya ada di [`TASKS-REVERSAL.md`](TASKS-REVERSAL.md).
 
@@ -14,12 +14,12 @@ Dokumen ini memeriksa seluruh aksi yang mengubah data (endpoint `POST`/`PATCH`/`
 
 | Kategori | Aksi |
 | --- | --- |
-| Sudah punya reversal eksplisit | Reopen shift tutup (R03) dan reopen verifikasi setoran (R06) — admin, alasan wajib, nilai lama masuk audit log |
+| Sudah punya reversal eksplisit | Void transaksi penjualan (R02), reopen shift tutup (R03), dan reopen verifikasi setoran (R06) — admin, alasan wajib, nilai lama masuk audit log |
 | Sebagian (kompensasi finansial) | Tolak pengeluaran, tandai QRIS `DISPUTED`, snapshot tutup shift + kewajiban final dihitung ulang |
 | Tidak perlu reversal | Login/logout, cabut sesi, lihat/ekspor laporan, tambah/ubah cabang, produk, staff, kategori |
-| **Belum ada, perlu reversal** | Transaksi penjualan, pengeluaran shift, keputusan pengeluaran, keputusan QRIS, shift salah dibuka |
+| **Belum ada, perlu reversal** | Pengeluaran shift, keputusan pengeluaran, keputusan QRIS, shift salah dibuka |
 
-Sejak R01, `audit_logs` mencatat aktor, aksi, entity, alasan, serta nilai sebelum/sesudah dan bisa dilihat di *Sistem › Audit log*. Status `VOID`/`CANCELLED`/`REOPENED` belum ada; reopen shift memakai `CLOSED → OPEN` + `reopen_count`, dan reopen setoran memakai `VERIFIED → PENDING` + `settlement_reopen_count`. Enum lain tetap `PENDING/APPROVED/REJECTED` dan `PENDING/VERIFIED/DISPUTED`.
+Sejak R01, `audit_logs` mencatat aktor, aksi, entity, alasan, serta nilai sebelum/sesudah dan bisa dilihat di *Sistem › Audit log*. Transaksi punya status `COMPLETED/VOID`; reopen shift memakai `CLOSED → OPEN` + `reopen_count`, dan reopen setoran memakai `VERIFIED → PENDING` + `settlement_reopen_count`. Status `CANCELLED`/`REOPENED` belum ada, dan enum pengeluaran tetap `PENDING/APPROVED/REJECTED`, QRIS `PENDING/VERIFIED/DISPUTED`.
 
 ## 1. Auth dan sesi
 
@@ -45,7 +45,7 @@ Catatan: semuanya tidak pernah di-hard-delete, jadi tidak ada data yatim. Namun 
 | # | Aksi | Endpoint / UI | Efek data | Reversal saat ini | Status | Prioritas |
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | Buka shift | `POST /api/shifts` | Insert `shifts` + `shift_stock` (stok awal, harga snapshot) | Tidak ada. Hanya bisa ditutup; cabang/modal/stok yang salah tetap tercatat sebagai shift selesai | **Belum** | P2 |
-| 2 | Catat transaksi penjualan | `POST /api/shifts/[id]/transactions` | Insert `transactions` + `transaction_items`, tambah `sold_qty`, ubah kas/kewajiban setor | Tidak ada void/refund. Salah input produk/jumlah/pembayaran permanen | **Belum** | **P1** |
+| 2 | Catat transaksi penjualan | `POST /api/shifts/[id]/transactions` + `PATCH /api/admin/transactions/[id]/void` | Insert `transactions` + `transaction_items`, tambah `sold_qty`, ubah kas/kewajiban setor | **Sudah:** admin menandai `VOID` + alasan (shift harus `OPEN`); `sold_qty` dipulihkan, laporan/CSV/QRIS mengabaikan transaksi VOID | **Selesai (R02)** | **P1** |
 | 3 | Catat pengeluaran shift | `POST /api/shifts/[id]/expenses` | Insert `shift_expenses` (PENDING), kurangi kas laci | Staff tidak bisa edit/batalkan. Admin hanya bisa menolak; catatan tetap ada dan tidak bisa diperbaiki lalu diajukan ulang | **Belum** | P2 |
 | 4 | Tutup shift + hitung stok fisik | `POST /api/shifts/[id]/close` + `PATCH /api/admin/shifts/[id]/reopen` | Snapshot total, `closing_cash`, `cash_difference`, `physical_stock`, status `CLOSED` | **Sudah:** admin membuka kembali shift (alasan wajib, sebelum setoran `VERIFIED`); stok fisik dikosongkan dan snapshot lama masuk audit log. Tutup ulang menghitung ulang snapshot | **Selesai (R03)** | **P1** |
 
@@ -70,7 +70,7 @@ Catatan: menolak pengeluaran setelah shift tutup **tidak** mengubah snapshot `ex
 ## Yang perlu dibuat (urutan usulan)
 
 1. ~~**Reopen/koreksi shift tutup (P1).**~~ **Selesai (R03).**
-2. **Void transaksi penjualan (P1).** Tambah status `COMPLETED/VOID` + `voided_at/by/reason`, pulihkan `sold_qty`, hitung ulang total shift dan kewajiban setor. Bila shift sudah tutup/setoran sudah diverifikasi, wajib persetujuan admin dan tercatat sebagai koreksi.
+2. ~~**Void transaksi penjualan (P1).**~~ **Selesai (R02)** — status `COMPLETED/VOID`, `sold_qty` dipulihkan, laporan/CSV mengabaikan VOID, dan shift tutup harus dibuka kembali dulu (R03).
 3. **Batalkan keputusan review (P1).** Setoran **selesai (R06)**; pengeluaran dan QRIS menyusul dengan pola "buka kembali keputusan" (admin, alasan wajib) yang mengembalikan status dan menghitung ulang kewajiban setor.
 4. **Koreksi pengeluaran (P2).** Staff boleh membatalkan pengeluaran `PENDING`; admin boleh mengoreksi nominal/kategori dengan alasan, atau menolak lalu staff mencatat ulang.
 5. **Batalkan shift salah buka (P2).** Bila belum ada transaksi/pengeluaran, sediakan `CANCELLED` + alasan; jangan paksa tutup dengan angka palsu.

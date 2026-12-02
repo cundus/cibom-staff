@@ -33,6 +33,7 @@ import { soldProductKey, soldProductName } from "./sales";
 import {
   approvedExpense,
   countedExpense,
+  countedTransaction,
   disputedQris,
   likePattern,
   missingQrisReference,
@@ -185,7 +186,7 @@ export async function getActiveReportBranches(filters: ReportFilters) {
  * dari transaksi shift tersebut, dan total selisih kas shift yang sudah tutup.
  */
 export async function getShiftTotalsByBranch(filters: ReportFilters) {
-  const shiftSales = sql<number>`(select coalesce(sum(${transactions.total}), 0) from ${transactions} where ${transactions.shiftId} = ${shifts.id})`;
+  const shiftSales = sql<number>`(select coalesce(sum(${transactions.total}), 0) from ${transactions} where ${transactions.shiftId} = ${shifts.id} and ${countedTransaction})`;
   return db
     .select({
       branchId: shifts.branchId,
@@ -260,7 +261,7 @@ export async function getShiftSalesAggregates(shiftIds: string[]) {
       totalTransactions: sql<number>`count(*)`.mapWith(Number),
     })
     .from(transactions)
-    .where(inArray(transactions.shiftId, shiftIds))
+    .where(and(inArray(transactions.shiftId, shiftIds), countedTransaction))
     .groupBy(transactions.shiftId);
 }
 
@@ -307,8 +308,8 @@ export async function listReportShifts(
   }
   const where = and(...clauses);
 
-  const totalSales = sql<number>`(select coalesce(sum(${transactions.total}), 0) from ${transactions} where ${transactions.shiftId} = ${shifts.id})`;
-  const totalTransactions = sql<number>`(select count(*) from ${transactions} where ${transactions.shiftId} = ${shifts.id})`;
+  const totalSales = sql<number>`(select coalesce(sum(${transactions.total}), 0) from ${transactions} where ${transactions.shiftId} = ${shifts.id} and ${countedTransaction})`;
+  const totalTransactions = sql<number>`(select count(*) from ${transactions} where ${transactions.shiftId} = ${shifts.id} and ${countedTransaction})`;
   const netSales = sql<number>`(${totalSales} - ${shiftExpenseTotal})`;
 
   const sortExpressions: Record<ReportShiftSortKey, SQL | AnyPgColumn> = {
@@ -798,7 +799,7 @@ export async function getExpenseTotalsByStaff(filters: ReportFilters) {
  * shift tersebut, serta selisih kas shift selesai (kurang dan lebih dipisah).
  */
 export async function getShiftTotalsByStaff(filters: ReportFilters) {
-  const shiftSales = sql<number>`(select coalesce(sum(${transactions.total}), 0) from ${transactions} where ${transactions.shiftId} = ${shifts.id})`;
+  const shiftSales = sql<number>`(select coalesce(sum(${transactions.total}), 0) from ${transactions} where ${transactions.shiftId} = ${shifts.id} and ${countedTransaction})`;
   const closed = sql`${shifts.status} = 'CLOSED'`;
   return db
     .select({
@@ -820,10 +821,10 @@ export async function getShiftTotalsByStaff(filters: ReportFilters) {
 }
 
 /** Penjualan tunai live per shift (subquery kolom). */
-const shiftCashSales = sql<number>`(select coalesce(sum(${transactions.total}), 0) from ${transactions} where ${transactions.shiftId} = ${shifts.id} and ${transactions.paymentMethod} = 'CASH')`;
+const shiftCashSales = sql<number>`(select coalesce(sum(${transactions.total}), 0) from ${transactions} where ${transactions.shiftId} = ${shifts.id} and ${transactions.paymentMethod} = 'CASH' and ${countedTransaction})`;
 
 /** Penjualan QRIS yang masih menunggu rekonsiliasi per shift. */
-const shiftPendingQrisSales = sql<number>`(select coalesce(sum(${transactions.total}), 0) from ${transactions} where ${transactions.shiftId} = ${shifts.id} and ${transactions.paymentMethod} = 'QRIS' and ${transactions.qrisStatus} = 'PENDING')`;
+const shiftPendingQrisSales = sql<number>`(select coalesce(sum(${transactions.total}), 0) from ${transactions} where ${transactions.shiftId} = ${shifts.id} and ${transactions.paymentMethod} = 'QRIS' and ${transactions.qrisStatus} = 'PENDING' and ${countedTransaction})`;
 
 /** Penjualan QRIS yang bermasalah/tidak masuk mutasi per shift. */
 const shiftDisputedQrisSales = sql<number>`(select coalesce(sum(${transactions.total}), 0) from ${transactions} where ${transactions.shiftId} = ${shifts.id} and ${disputedQris})`;

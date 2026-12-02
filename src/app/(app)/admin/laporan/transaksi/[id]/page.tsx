@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import {
   ArrowLeft,
   ArrowUpRight,
+  Ban,
   Banknote,
   CalendarClock,
   QrCode,
@@ -26,6 +27,7 @@ import { isUuid } from "@/lib/validation";
 import { getTransactionDetail } from "@/queries";
 import { QRIS_STATUS_LABELS } from "@/services/reports";
 import { QrisReviewActions } from "@/app/(app)/admin/persetujuan/qris/review-actions";
+import { VoidSaleActions } from "./void-sale-actions";
 
 export const metadata: Metadata = {
   title: "Detail transaksi · Laporan",
@@ -60,7 +62,16 @@ export default async function ReportTransactionDetailPage({
           <ArrowLeft className="size-3.5" />
           Daftar transaksi
         </Link>
-        <PrintButton label="Cetak struk" />
+        <div className="flex items-center gap-2">
+          {trx.status === "COMPLETED" && trx.shiftStatus === "OPEN" ? (
+            <VoidSaleActions
+              transactionId={trx.id}
+              invoiceNumber={trx.invoiceNumber}
+              total={trx.total}
+            />
+          ) : null}
+          <PrintButton label="Cetak struk" />
+        </div>
       </div>
 
       <div>
@@ -79,6 +90,12 @@ export default async function ReportTransactionDetailPage({
             )}
             {isCash ? "Tunai" : "QRIS"}
           </Badge>
+          {trx.status === "VOID" ? (
+            <Badge tone="danger">
+              <Ban className="size-3" />
+              Dibatalkan
+            </Badge>
+          ) : null}
         </div>
         <p className="mt-1.5 text-sm text-muted-foreground">
           {formatDate(trx.createdAt, {
@@ -172,7 +189,7 @@ export default async function ReportTransactionDetailPage({
                     {trx.qrisReviewerName ? ` · ${trx.qrisReviewerName}` : ""}
                   </p>
                 ) : null}
-                {trx.qrisStatus === "PENDING" ? (
+                {trx.qrisStatus === "PENDING" && trx.status !== "VOID" ? (
                   <div className="no-print flex items-center justify-between border-t border-dashed border-line pt-2.5">
                     <span className="text-[11px] text-muted-foreground">
                       Cocokkan mutasi:
@@ -193,6 +210,17 @@ export default async function ReportTransactionDetailPage({
             <div className="flex items-start gap-2 border-t border-line/80 px-4 py-3 text-[12px] text-ink sm:px-5">
               <StickyNote className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
               <p className="break-words">{trx.note}</p>
+            </div>
+          ) : null}
+
+          {trx.status === "VOID" ? (
+            <div className="flex items-start gap-2 border-t border-line/80 bg-berry-soft px-4 py-3 text-[11px] leading-relaxed text-berry sm:px-5">
+              <Ban className="mt-0.5 size-3.5 shrink-0" />
+              <p>
+                Transaksi dibatalkan
+                {trx.voidedAt ? ` ${formatDateTime(trx.voidedAt)}` : ""}.
+                {trx.voidReason ? ` Alasan: ${trx.voidReason}` : ""}
+              </p>
             </div>
           ) : null}
         </section>

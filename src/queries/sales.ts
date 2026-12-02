@@ -10,6 +10,7 @@ import {
   users,
 } from "@/db/schema";
 import {
+  countedTransaction,
   likePattern,
   missingQrisReference,
   salesSumColumns,
@@ -186,6 +187,9 @@ export async function getTransactionDetail(id: string) {
       qrisReviewedAt: transactions.qrisReviewedAt,
       qrisReviewerName: qrisReviewer,
       note: transactions.note,
+      status: transactions.status,
+      voidReason: transactions.voidReason,
+      voidedAt: transactions.voidedAt,
       createdAt: transactions.createdAt,
       staffName: users.name,
       staffUsername: users.username,
@@ -231,6 +235,7 @@ export async function getTransactionDetail(id: string) {
   return {
     ...row,
     createdAt: row.createdAt.toISOString(),
+    voidedAt: row.voidedAt?.toISOString() ?? null,
     qrisReviewedAt: row.qrisReviewedAt?.toISOString() ?? null,
     shiftOpenedAt: row.shiftOpenedAt.toISOString(),
     shiftClosedAt: row.shiftClosedAt?.toISOString() ?? null,
@@ -285,6 +290,7 @@ export async function countPendingQris() {
     .from(transactions)
     .where(
       and(
+        countedTransaction,
         eq(transactions.paymentMethod, "QRIS"),
         eq(transactions.qrisStatus, "PENDING"),
       ),
@@ -310,6 +316,7 @@ export async function listQrisApprovals(
 ) {
   const reviewer = sql<string | null>`(select ${users.name} from ${users} where ${users.id} = ${transactions.qrisReviewedById})`;
   const clauses: SQL[] = [
+    countedTransaction,
     eq(transactions.paymentMethod, "QRIS"),
     eq(transactions.qrisStatus, status),
   ];

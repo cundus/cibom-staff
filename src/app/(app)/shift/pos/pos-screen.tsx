@@ -231,6 +231,9 @@ export function PosScreen({
       qrisStatus: sale.transaction.qrisStatus,
       qrisReviewNote: null,
       note: null,
+      status: "COMPLETED",
+      voidReason: null,
+      voidedAt: null,
       createdAt: sale.transaction.createdAt,
       items: sale.items.map((item) => ({
         productName: item.productName,

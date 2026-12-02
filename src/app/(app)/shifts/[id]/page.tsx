@@ -309,6 +309,11 @@ export default async function ShiftDetailPage({
                               · {transaction.qrisReference ? `Ref ${transaction.qrisReference}` : "Tanpa ref"}
                             </span>
                           ) : null}
+                          {transaction.status === "VOID" ? (
+                            <Badge tone="danger" className="px-1.5 py-0.5 text-[8px]">
+                              Dibatalkan
+                            </Badge>
+                          ) : null}
                         </p>
                         <div className="mt-1.5 space-y-1">
                           {transaction.items.map((item, index) => (
@@ -330,7 +335,13 @@ export default async function ShiftDetailPage({
                         </div>
                       </div>
                       <div className="shrink-0 text-right">
-                        <p className="text-[13px] font-bold text-ink">
+                        <p
+                          className={`text-[13px] font-bold ${
+                            transaction.status === "VOID"
+                              ? "text-muted-foreground line-through"
+                              : "text-ink"
+                          }`}
+                        >
                           {formatRupiah(transaction.total)}
                         </p>
                         <span
@@ -354,6 +365,11 @@ export default async function ShiftDetailPage({
                       <p className="mt-1 text-right text-[9px] text-muted-foreground">
                         Diterima {formatRupiah(transaction.cashReceived)} · kembali{" "}
                         {formatRupiah(transaction.changeAmount)}
+                      </p>
+                    ) : null}
+                    {transaction.status === "VOID" && transaction.voidReason ? (
+                      <p className="mt-1 text-right text-[9px] text-berry">
+                        Dibatalkan: {transaction.voidReason}
                       </p>
                     ) : null}
                   </div>

@@ -17,7 +17,7 @@ Turunan dari [`REVERSAL-AUDIT.md`](REVERSAL-AUDIT.md). Status: `[ ]` belum, `[~]
 | ID | Task | Prioritas | Estimasi | Tergantung | Status |
 | --- | --- | --- | --- | --- | --- |
 | R01 | Audit log & guard reversal | P1 | L | — | [x] |
-| R02 | Void transaksi penjualan | P1 | L | R01, R03 | [ ] |
+| R02 | Void transaksi penjualan | P1 | L | R01, R03 | [x] |
 | R03 | Reopen & koreksi shift tutup | P1 | L | R01 | [x] |
 | R04 | Reopen keputusan pengeluaran | P1 | M | R01, R03/R06 | [ ] |
 | R05 | Reopen keputusan QRIS | P1 | M | R01, R03/R06 | [ ] |
@@ -42,16 +42,16 @@ Urutan eksekusi yang disarankan: **R01 → R03 → R06 → R02 → R04 → R05 �
 
 ## R02 — Void transaksi penjualan
 
-- [ ] Enum `transaction_status` (`COMPLETED`, `VOID`) + kolom `voided_at`, `voided_by_id`, `void_reason`, `reversed_from_id` bila perlu; migrasi + snapshot.
-- [ ] `createSale` menulis `COMPLETED`; semua query penjualan (`getShiftTotals`, laporan, CSV, dashboard) memakai helper `countedTransaction` agar `VOID` tidak dihitung.
-- [ ] Service `voidSale(id, adminId, reason)`:
-  - [ ] hanya transaksi pada shift `OPEN`; bila shift `CLOSED`, arahkan ke R03;
-  - [ ] pulihkan `shift_stock.sold_qty` (guard tidak minus);
-  - [ ] hitung ulang total shift/kewajiban setor;
-  - [ ] simpan status `VOID` + alasan + audit log.
-- [ ] UI: tombol **Batalkan transaksi** di detail transaksi (admin), modal alasan + konfirmasi nominal; badge `Dibatalkan` di daftar/detail/struk.
-- [ ] Test: void mengembalikan stok, total & kewajiban turun, void kedua `409`, non-admin `403`, transaksi `VOID` tidak muncul di CSV/laporan.
-- [ ] **Selesai bila:** salah input produk/jumlah/pembayaran bisa dikoreksi tanpa mengubah data lama dan laporan langsung konsisten.
+- [x] Enum `transaction_status` (`COMPLETED`, `VOID`) + kolom `voided_at`, `voided_by_id`, `void_reason`; migrasi + snapshot.
+- [x] `createSale` menulis `COMPLETED`; semua query penjualan (`getShiftTotals`, item terjual, laporan, CSV, dashboard, QRIS) memakai helper `countedTransaction` agar `VOID` tidak dihitung.
+- [x] Service `voidSale(id, adminId, reason)`:
+  - [x] hanya transaksi pada shift `OPEN`; bila shift `CLOSED`, arahkan ke R03;
+  - [x] pulihkan `shift_stock.sold_qty` (guard tidak minus);
+  - [x] total shift/kewajiban setor dihitung ulang dari transaksi non-VOID;
+  - [x] simpan status `VOID` + alasan + audit log.
+- [x] UI: tombol **Batalkan transaksi** di detail transaksi (admin), modal alasan + konfirmasi nominal; badge `Dibatalkan` di detail dan daftar transaksi shift.
+- [x] Test: void mengembalikan stok & item terjual, total laporan turun, void kedua `409`, non-admin `403`, transaksi `VOID` tidak muncul di laporan/CSV.
+- [x] **Selesai bila:** salah input produk/jumlah/pembayaran bisa dikoreksi tanpa mengubah data lama dan laporan langsung konsisten.
 
 ## R03 — Reopen & koreksi shift tutup
 
