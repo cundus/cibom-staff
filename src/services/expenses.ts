@@ -1,21 +1,29 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { db } from "@/db";
-import { expenseCategories, shiftExpenses } from "@/db/schema";
+import { expenseCategories, shiftExpenses, shifts } from "@/db/schema";
 import type {
   expenseCategorySchema,
   expenseCategoryUpdateSchema,
+  expenseReviewReopenSchema,
   expenseReviewSchema,
 } from "@/lib/validation";
 import {
   expenseCategoryExists,
   isExpenseCategoryNameTaken,
 } from "@/queries/expenses";
+import {
+  AUDIT_ACTIONS,
+  AUDIT_ENTITY_TYPES,
+  recordAudit,
+  requireReversalReason,
+} from "./audit";
 import { onUniqueViolation, ServiceError } from "./errors";
 
 type CategoryInput = z.infer<typeof expenseCategorySchema>;
 type CategoryUpdateInput = z.infer<typeof expenseCategoryUpdateSchema>;
 type ReviewInput = z.infer<typeof expenseReviewSchema>;
+type ReviewReopenInput = z.infer<typeof expenseReviewReopenSchema>;
 
 const NAME_TAKEN = "Nama kategori sudah dipakai.";
 const nameTaken = () => new ServiceError(NAME_TAKEN, 409, { name: NAME_TAKEN });
@@ -109,4 +117,127 @@ export async function reviewExpense(id: string, reviewerId: string, input: Revie
       : new ServiceError("Pengeluaran tidak ditemukan.", 404);
   }
   return { ...updated, reviewedAt: updated.reviewedAt?.toISOString() ?? null };
+}
+
+/**
+ * Buka kembali keputusan pengeluaran agar bisa disetujui/ditolak ulang (R04).
+ * Hanya sebelum setoran shift diverifikasi; shift boleh sudah tutup karena
+ * kewajiban setor final dihitung ulang dari status review.
+ */
+export async function reopenExpenseReview(
+  id: string,
+  adminId: string,
+  input: ReviewReopenInput,
+) {
+  const reason = requireReversalReason(input.reason);
+
+  return db.transaction(async (tx) => {
+    const [expenseRow] = await tx
+      .select({ shiftId: shiftExpenses.shiftId })
+      .from(shiftExpenses)
+      .where(eq(shiftExpenses.id, id))
+      .limit(1);
+    if (!expenseRow) {
+      throw new ServiceError("Pengeluaran tidak ditemukan.", 404);
+    }
+
+    // Kunci shift lebih dulu agar tidak balapan dengan verifikasi setoran.
+    const [shift] = await tx
+      .select({
+        id: shifts.id,
+        settlementStatus: shifts.settlementStatus,
+      })
+      .from(shifts)
+      .where(eq(shifts.id, expenseRow.shiftId))
+      .for("update")
+      .limit(1);
+    if (!shift) {
+      throw new ServiceError("Shift asal pengeluaran tidak ditemukan.", 409);
+    }
+    if (shift.settlementStatus === "VERIFIED") {
+      throw new ServiceError(
+        "Setoran shift ini sudah diverifikasi. Buka kembali setoran terlebih dahulu.",
+        409,
+      );
+    }
+
+    const [expense] = await tx
+      .select()
+      .from(shiftExpenses)
+      .where(eq(shiftExpenses.id, id))
+      .for("update")
+      .limit(1);
+    if (!expense) {
+      throw new ServiceError("Pengeluaran tidak ditemukan.", 404);
+    }
+    if (expense.status === "PENDING") {
+      throw new ServiceError(
+        "Pengeluaran ini belum diproses, jadi belum bisa dibuka kembali.",
+        409,
+      );
+    }
+
+    const reopenedAt = new Date();
+    const [updated] = await tx
+      .update(shiftExpenses)
+      .set({
+        status: "PENDING",
+        reviewedById: null,
+        reviewedAt: null,
+        reviewNote: null,
+        reviewReopenedAt: reopenedAt,
+        reviewReopenedById: adminId,
+        reviewReopenReason: reason,
+        reviewReopenCount: sql`${shiftExpenses.reviewReopenCount} + 1`,
+      })
+      .where(
+        and(eq(shiftExpenses.id, id), ne(shiftExpenses.status, "PENDING")),
+      )
+      .returning({
+        id: shiftExpenses.id,
+        status: shiftExpenses.status,
+        reviewReopenCount: shiftExpenses.reviewReopenCount,
+      });
+
+    if (!updated) {
+      throw new ServiceError("Pengeluaran ini baru saja diproses.", 409);
+    }
+
+    await recordAudit(
+      {
+        actorId: adminId,
+        action: AUDIT_ACTIONS.EXPENSE_REVIEW_REOPEN,
+        entityType: AUDIT_ENTITY_TYPES.EXPENSE,
+        entityId: id,
+        reason,
+        before: {
+          status: expense.status,
+          amount: expense.amount,
+          description: expense.description,
+          reviewedAt: expense.reviewedAt?.toISOString() ?? null,
+          reviewedById: expense.reviewedById,
+          reviewNote: expense.reviewNote,
+          reviewReopenCount: expense.reviewReopenCount,
+        },
+        after: {
+          status: "PENDING",
+          reviewedAt: null,
+          reviewedById: null,
+          reviewNote: null,
+          reviewReopenedAt: reopenedAt.toISOString(),
+          reviewReopenedById: adminId,
+          reviewReopenCount: updated.reviewReopenCount,
+          reason,
+        },
+      },
+      tx,
+    );
+
+    return {
+      id,
+      status: "PENDING" as const,
+      reopenedAt: reopenedAt.toISOString(),
+      reopenCount: updated.reviewReopenCount,
+    };
+  });
 }

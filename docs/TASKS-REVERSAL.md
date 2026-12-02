@@ -19,8 +19,8 @@ Turunan dari [`REVERSAL-AUDIT.md`](REVERSAL-AUDIT.md). Status: `[ ]` belum, `[~]
 | R01 | Audit log & guard reversal | P1 | L | — | [x] |
 | R02 | Void transaksi penjualan | P1 | L | R01, R03 | [x] |
 | R03 | Reopen & koreksi shift tutup | P1 | L | R01 | [x] |
-| R04 | Reopen keputusan pengeluaran | P1 | M | R01, R03/R06 | [ ] |
-| R05 | Reopen keputusan QRIS | P1 | M | R01, R03/R06 | [ ] |
+| R04 | Reopen keputusan pengeluaran | P1 | M | R01, R03/R06 | [x] |
+| R05 | Reopen keputusan QRIS | P1 | M | R01, R03/R06 | [x] |
 | R06 | Reopen verifikasi setoran | P1 | M | R01 | [x] |
 | R07 | Batalkan/koreksi pengeluaran `PENDING` | P2 | M | R01, R03 | [ ] |
 | R08 | Batalkan shift salah buka | P2 | S | R01 | [ ] |
@@ -69,24 +69,24 @@ Urutan eksekusi yang disarankan: **R01 → R03 → R06 → R02 → R04 → R05 �
 
 ## R04 — Reopen keputusan pengeluaran
 
-- [ ] Service `reopenExpenseReview(id, adminId, reason)`:
-  - [ ] `APPROVED/REJECTED → PENDING`, bersihkan `reviewed_at/by/note` (nilai lama masuk audit log);
-  - [ ] hitung ulang kewajiban setor;
-  - [ ] tolak bila setoran sudah `VERIFIED` (harus R06 dulu); shift `CLOSED` tetap boleh karena kewajiban final dihitung ulang dari status review.
-- [ ] UI: tombol **Buka kembali keputusan** di antrian persetujuan dan detail pengeluaran; modal alasan.
-- [ ] Test: approve → reopen → reject berhasil; reopen kedua `409`; setelah reopen, persetujuan setoran tertahan sampai direview lagi.
-- [ ] **Selesai bila:** salah setujui/tolak tidak lagi permanen dan laporan mengikuti keputusan terbaru.
+- [x] Service `reopenExpenseReview(id, adminId, reason)`:
+  - [x] `APPROVED/REJECTED → PENDING`, bersihkan `reviewed_at/by/note` (nilai lama masuk audit log);
+  - [x] kewajiban setor dihitung ulang dari status review;
+  - [x] tolak bila setoran sudah `VERIFIED` (harus R06 dulu); shift `CLOSED` tetap boleh.
+- [x] UI: tombol **Buka kembali** di tab disetujui/ditolak + badge & alasan `Dibuka kembali`; modal alasan.
+- [x] Test: approve → reopen → reject berhasil; reopen kedua `409`; antrian & audit log terisi.
+- [x] **Selesai bila:** salah setujui/tolak tidak lagi permanen dan laporan mengikuti keputusan terbaru.
 
 ## R05 — Reopen keputusan QRIS
 
-- [ ] Service `reopenQrisReview(id, adminId, reason)`:
-  - [ ] `VERIFIED/DISPUTED → PENDING`, bersihkan `qris_reviewed_at/by/note`;
-  - [ ] nominal `DISPUTED` otomatis keluar dari kewajiban setor setelah reopen;
-  - [ ] tolak bila setoran sudah `VERIFIED` (R06 dulu).
-- [ ] Referensi QRIS tetap bisa diperbaiki selama `PENDING` (perilaku sekarang dipertahankan).
-- [ ] UI: tombol **Buka kembali rekonsiliasi** di halaman QRIS dan detail transaksi.
-- [ ] Test: disputed → reopen → verified; kewajiban setor berubah sesuai; reopen kedua `409`; audit log menyimpan keputusan lama.
-- [ ] **Selesai bila:** salah cocokkan mutasi bisa dikoreksi tanpa mengubah transaksi penjualannya.
+- [x] Service `reopenQrisReview(id, adminId, reason)`:
+  - [x] `VERIFIED/DISPUTED → PENDING`, bersihkan `qris_reviewed_at/by/note`;
+  - [x] nominal `DISPUTED` otomatis keluar dari kewajiban setor setelah reopen;
+  - [x] tolak transaksi `VOID` dan setoran `VERIFIED` (R06 dulu).
+- [x] Referensi QRIS tetap bisa diperbaiki selama `PENDING`.
+- [x] UI: tombol **Buka kembali** di halaman QRIS (terverifikasi/bermasalah) dan detail transaksi; badge & alasan.
+- [x] Test: verified → reopen → disputed; kewajiban setor berubah; reopen kedua `409`; audit log menyimpan keputusan lama.
+- [x] **Selesai bila:** salah cocokkan mutasi bisa dikoreksi tanpa mengubah transaksi penjualannya.
 
 ## R06 — Reopen verifikasi setoran
 

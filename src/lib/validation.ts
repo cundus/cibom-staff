@@ -184,6 +184,12 @@ export const settlementReopenSchema = z.object({ reason: reversalReason });
 /** Alasan wajib saat admin membatalkan (void) transaksi penjualan (R02). */
 export const voidSaleSchema = z.object({ reason: reversalReason });
 
+/** Alasan wajib saat admin membuka kembali keputusan pengeluaran (R04). */
+export const expenseReviewReopenSchema = z.object({ reason: reversalReason });
+
+/** Alasan wajib saat admin membuka kembali rekonsiliasi QRIS (R05). */
+export const qrisReviewReopenSchema = z.object({ reason: reversalReason });
+
 /** Verifikasi setoran kas aktual & serah-terima shift oleh admin (L13, AUDIT F04). */
 export const settlementReviewSchema = z.object({
   actualSettlement: z

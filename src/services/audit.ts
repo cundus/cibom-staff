@@ -7,6 +7,8 @@ export const AUDIT_ACTIONS = {
   SALE_VOID: "SALE_VOID",
   SHIFT_REOPEN: "SHIFT_REOPEN",
   SETTLEMENT_REOPEN: "SETTLEMENT_REOPEN",
+  EXPENSE_REVIEW_REOPEN: "EXPENSE_REVIEW_REOPEN",
+  QRIS_REVIEW_REOPEN: "QRIS_REVIEW_REOPEN",
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
@@ -14,6 +16,7 @@ export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
 export const AUDIT_ENTITY_TYPES = {
   SHIFT: "SHIFT",
   TRANSACTION: "TRANSACTION",
+  EXPENSE: "EXPENSE",
 } as const;
 
 export type AuditEntityType =

@@ -26,6 +26,7 @@ import {
 import { isUuid } from "@/lib/validation";
 import { getTransactionDetail } from "@/queries";
 import { QRIS_STATUS_LABELS } from "@/services/reports";
+import { ReopenQrisReviewActions } from "@/app/(app)/admin/persetujuan/qris/reopen-actions";
 import { QrisReviewActions } from "@/app/(app)/admin/persetujuan/qris/review-actions";
 import { VoidSaleActions } from "./void-sale-actions";
 
@@ -189,6 +190,12 @@ export default async function ReportTransactionDetailPage({
                     {trx.qrisReviewerName ? ` · ${trx.qrisReviewerName}` : ""}
                   </p>
                 ) : null}
+                {trx.qrisReopenCount > 0 ? (
+                  <p className="text-[10px] text-[#8a6107]">
+                    Dibuka kembali {trx.qrisReopenCount}×
+                    {trx.qrisReopenReason ? ` · ${trx.qrisReopenReason}` : ""}
+                  </p>
+                ) : null}
                 {trx.qrisStatus === "PENDING" && trx.status !== "VOID" ? (
                   <div className="no-print flex items-center justify-between border-t border-dashed border-line pt-2.5">
                     <span className="text-[11px] text-muted-foreground">
@@ -199,6 +206,17 @@ export default async function ReportTransactionDetailPage({
                       invoiceNumber={trx.invoiceNumber}
                       total={trx.total}
                       initialReference={trx.qrisReference}
+                    />
+                  </div>
+                ) : trx.status !== "VOID" ? (
+                  <div className="no-print flex items-center justify-between border-t border-dashed border-line pt-2.5">
+                    <span className="text-[11px] text-muted-foreground">
+                      Koreksi rekonsiliasi:
+                    </span>
+                    <ReopenQrisReviewActions
+                      transactionId={trx.id}
+                      invoiceNumber={trx.invoiceNumber}
+                      total={trx.total}
                     />
                   </div>
                 ) : null}

@@ -201,6 +201,8 @@ async function getShiftExpenses(shiftId: string) {
       status: shiftExpenses.status,
       reviewNote: shiftExpenses.reviewNote,
       reviewedAt: shiftExpenses.reviewedAt,
+      reviewReopenCount: shiftExpenses.reviewReopenCount,
+      reviewReopenReason: shiftExpenses.reviewReopenReason,
       createdAt: shiftExpenses.createdAt,
     })
     .from(shiftExpenses)

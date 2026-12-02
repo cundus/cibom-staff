@@ -16,6 +16,7 @@ import {
   listQrisApprovals,
   QRIS_APPROVAL_SORT_KEYS,
 } from "@/queries/sales";
+import { ReopenQrisReviewActions } from "./reopen-actions";
 import { QrisReviewActions } from "./review-actions";
 
 export const metadata: Metadata = {
@@ -56,6 +57,11 @@ function baseColumns(): DataTableColumn<Row>[] {
                 Tanpa referensi
               </Badge>
             )}
+            {row.qrisReopenCount > 0 ? (
+              <Badge tone="warning" className="px-1.5 py-0.5 text-[8px]">
+                Dibuka kembali {row.qrisReopenCount}×
+              </Badge>
+            ) : null}
           </p>
           <p className="mt-0.5 text-[9px] text-muted-foreground">
             {row.staffName} · {row.branchName}
@@ -64,6 +70,11 @@ function baseColumns(): DataTableColumn<Row>[] {
           {row.qrisReviewNote ? (
             <p className="mt-0.5 text-[9px] text-muted-foreground italic">
               “{row.qrisReviewNote}”
+            </p>
+          ) : null}
+          {row.qrisReopenReason ? (
+            <p className="mt-0.5 text-[9px] text-[#8a6107]">
+              Dibuka kembali: {row.qrisReopenReason}
             </p>
           ) : null}
         </div>
@@ -146,6 +157,19 @@ export default async function QrisApprovalPage({
           invoiceNumber={row.invoiceNumber}
           total={row.total}
           initialReference={row.qrisReference}
+        />
+      ),
+    });
+  } else {
+    columns.push({
+      id: "actions",
+      header: "Koreksi",
+      align: "right",
+      cell: (row) => (
+        <ReopenQrisReviewActions
+          transactionId={row.id}
+          invoiceNumber={row.invoiceNumber}
+          total={row.total}
         />
       ),
     });

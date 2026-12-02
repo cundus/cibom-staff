@@ -17,6 +17,7 @@ import {
   EXPENSE_APPROVAL_SORT_KEYS,
   listExpenseApprovals,
 } from "@/queries/expenses";
+import { ReopenExpenseReviewActions } from "./reopen-actions";
 import { ExpenseReviewActions } from "./review-actions";
 
 export const metadata: Metadata = {
@@ -68,6 +69,11 @@ function baseColumns(): DataTableColumn<Row>[] {
                   Jelang tutup shift
                 </Badge>
               ) : null}
+              {row.reviewReopenCount > 0 ? (
+                <Badge tone="warning" className="px-1.5 py-0.5 text-[8px]">
+                  Dibuka kembali {row.reviewReopenCount}×
+                </Badge>
+              ) : null}
             </p>
             <p className="mt-0.5 text-[9px] text-muted-foreground">
               {row.staffName} · {row.branchName}
@@ -80,6 +86,11 @@ function baseColumns(): DataTableColumn<Row>[] {
             ) : null}
             {row.reviewNote ? (
               <p className="mt-0.5 text-[9px] text-muted-foreground italic">“{row.reviewNote}”</p>
+            ) : null}
+            {row.reviewReopenReason ? (
+              <p className="mt-0.5 text-[9px] text-[#8a6107]">
+                Dibuka kembali: {row.reviewReopenReason}
+              </p>
             ) : null}
           </div>
         );
@@ -153,6 +164,19 @@ export default async function ExpenseApprovalPage({
           expenseId={row.id}
           amount={row.amount}
           description={row.description}
+        />
+      ),
+    });
+  } else {
+    columns.push({
+      id: "actions",
+      header: "Koreksi",
+      align: "right",
+      cell: (row) => (
+        <ReopenExpenseReviewActions
+          expenseId={row.id}
+          description={row.description}
+          amount={row.amount}
         />
       ),
     });

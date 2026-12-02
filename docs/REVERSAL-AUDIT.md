@@ -1,6 +1,6 @@
 # Audit Reversal Aksi
 
-Terakhir diperbarui: 2 Desember 2026 (R01, R02, R03 & R06 selesai).
+Terakhir diperbarui: 2 Desember 2026 (R01–R06 selesai).
 
 Dokumen ini memeriksa seluruh aksi yang mengubah data (endpoint `POST`/`PATCH`/`DELETE` dan tombol UI-nya) dan menilai apakah sudah ada jalur **reversal** — koreksi resmi setelah aksi tersimpan — bila terjadi kesalahan. Rencana eksekusinya ada di [`TASKS-REVERSAL.md`](TASKS-REVERSAL.md).
 
@@ -14,12 +14,12 @@ Dokumen ini memeriksa seluruh aksi yang mengubah data (endpoint `POST`/`PATCH`/`
 
 | Kategori | Aksi |
 | --- | --- |
-| Sudah punya reversal eksplisit | Void transaksi penjualan (R02), reopen shift tutup (R03), dan reopen verifikasi setoran (R06) — admin, alasan wajib, nilai lama masuk audit log |
+| Sudah punya reversal eksplisit | Void transaksi penjualan (R02), reopen shift tutup (R03), reopen keputusan pengeluaran (R04), reopen rekonsiliasi QRIS (R05), dan reopen verifikasi setoran (R06) — admin, alasan wajib, nilai lama masuk audit log |
 | Sebagian (kompensasi finansial) | Tolak pengeluaran, tandai QRIS `DISPUTED`, snapshot tutup shift + kewajiban final dihitung ulang |
 | Tidak perlu reversal | Login/logout, cabut sesi, lihat/ekspor laporan, tambah/ubah cabang, produk, staff, kategori |
-| **Belum ada, perlu reversal** | Pengeluaran shift, keputusan pengeluaran, keputusan QRIS, shift salah dibuka |
+| **Belum ada, perlu reversal** | Koreksi/batalkan pengeluaran `PENDING` (R07), shift salah dibuka (R08) |
 
-Sejak R01, `audit_logs` mencatat aktor, aksi, entity, alasan, serta nilai sebelum/sesudah dan bisa dilihat di *Sistem › Audit log*. Transaksi punya status `COMPLETED/VOID`; reopen shift memakai `CLOSED → OPEN` + `reopen_count`, dan reopen setoran memakai `VERIFIED → PENDING` + `settlement_reopen_count`. Status `CANCELLED`/`REOPENED` belum ada, dan enum pengeluaran tetap `PENDING/APPROVED/REJECTED`, QRIS `PENDING/VERIFIED/DISPUTED`.
+Sejak R01, `audit_logs` mencatat aktor, aksi, entity, alasan, serta nilai sebelum/sesudah dan bisa dilihat di *Sistem › Audit log*. Transaksi punya status `COMPLETED/VOID`; reopen shift memakai `CLOSED → OPEN` + `reopen_count`, reopen setoran memakai `VERIFIED → PENDING` + `settlement_reopen_count`. Reopen keputusan pengeluaran dan QRIS kembali ke `PENDING` dengan `*_reopen_count` dan alasan. Status `CANCELLED`/`REOPENED` belum ada; enum pengeluaran tetap `PENDING/APPROVED/REJECTED`, QRIS `PENDING/VERIFIED/DISPUTED`.
 
 ## 1. Auth dan sesi
 
@@ -55,8 +55,8 @@ Catatan: menolak pengeluaran setelah shift tutup **tidak** mengubah snapshot `ex
 
 | # | Aksi | Endpoint / UI | Efek data | Reversal saat ini | Status | Prioritas |
 | --- | --- | --- | --- | --- | --- | --- |
-| 5 | Setujui/tolak pengeluaran | `PATCH /api/admin/expenses/[id]` | `status` final, `reviewed_by`, `reviewed_at`, `review_note` | Keputusan final. Salah setujui/tolak tidak bisa dibatalkan; laporan dan kewajiban setor ikut salah | **Belum** | **P1** |
-| 6 | Rekonsiliasi QRIS | `PATCH /api/admin/transactions/[id]/qris` | `PENDING` → `VERIFIED`/`DISPUTED` final, referensi & catatan | Keputusan final. Referensi hanya bisa diubah selama masih `PENDING`; salah tandai `VERIFIED`/`DISPUTED` tidak bisa dikoreksi | **Belum** | **P1** |
+| 5 | Setujui/tolak pengeluaran | `PATCH /api/admin/expenses/[id]` + `PATCH /api/admin/expenses/[id]/reopen` | `status` final, `reviewed_by`, `reviewed_at`, `review_note` | **Sudah:** keputusan `APPROVED/REJECTED` dibuka kembali ke `PENDING` (alasan wajib, sebelum setoran `VERIFIED`); nilai lama masuk audit log | **Selesai (R04)** | **P1** |
+| 6 | Rekonsiliasi QRIS | `PATCH /api/admin/transactions/[id]/qris` + `PATCH /api/admin/transactions/[id]/qris/reopen` | `PENDING` → `VERIFIED`/`DISPUTED` final, referensi & catatan | **Sudah:** keputusan dibuka kembali ke `PENDING` (alasan wajib, transaksi tidak `VOID`, setoran belum `VERIFIED`); nilai lama masuk audit log | **Selesai (R05)** | **P1** |
 | 7 | Verifikasi setoran shift | `PATCH /api/admin/shifts/[id]/settlement` + `PATCH /api/admin/shifts/[id]/settlement/reopen` | `settlement_status = VERIFIED`, `actual_settlement`, `settled_by`, `settled_at` | **Sudah:** admin membuka kembali setoran `VERIFIED` (alasan wajib); nilai lama masuk audit log, shift kembali ke antrian verifikasi | **Selesai (R06)** | **P1** |
 
 ## 5. Read-only
@@ -71,7 +71,7 @@ Catatan: menolak pengeluaran setelah shift tutup **tidak** mengubah snapshot `ex
 
 1. ~~**Reopen/koreksi shift tutup (P1).**~~ **Selesai (R03).**
 2. ~~**Void transaksi penjualan (P1).**~~ **Selesai (R02)** — status `COMPLETED/VOID`, `sold_qty` dipulihkan, laporan/CSV mengabaikan VOID, dan shift tutup harus dibuka kembali dulu (R03).
-3. **Batalkan keputusan review (P1).** Setoran **selesai (R06)**; pengeluaran dan QRIS menyusul dengan pola "buka kembali keputusan" (admin, alasan wajib) yang mengembalikan status dan menghitung ulang kewajiban setor.
+3. ~~**Batalkan keputusan review (P1).**~~ **Selesai (R04, R05, R06)** — pengeluaran, QRIS, dan setoran bisa dibuka kembali oleh admin dengan alasan wajib dan jejak audit.
 4. **Koreksi pengeluaran (P2).** Staff boleh membatalkan pengeluaran `PENDING`; admin boleh mengoreksi nominal/kategori dengan alasan, atau menolak lalu staff mencatat ulang.
 5. **Batalkan shift salah buka (P2).** Bila belum ada transaksi/pengeluaran, sediakan `CANCELLED` + alasan; jangan paksa tutup dengan angka palsu.
 6. ~~**Audit log (P3).**~~ **Selesai (R01)** untuk aksi reversal; instrumentasi aksi lain menyusul di task masing-masing.

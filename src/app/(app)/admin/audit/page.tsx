@@ -16,11 +16,23 @@ const ACTION_LABELS: Record<string, string> = {
   SALE_VOID: "Batalkan transaksi",
   SHIFT_REOPEN: "Buka kembali shift",
   SETTLEMENT_REOPEN: "Buka kembali setoran",
+  EXPENSE_REVIEW_REOPEN: "Buka kembali pengeluaran",
+  QRIS_REVIEW_REOPEN: "Buka kembali rekonsiliasi QRIS",
 };
 
 const ENTITY_LABELS: Record<string, string> = {
   SHIFT: "Shift",
+  TRANSACTION: "Transaksi",
+  EXPENSE: "Pengeluaran",
 };
+
+function entityHref(entityType: string, entityId: string) {
+  if (entityType === "SHIFT") return `/shifts/${entityId}`;
+  if (entityType === "TRANSACTION") {
+    return `/admin/laporan/transaksi/${entityId}`;
+  }
+  return null;
+}
 
 const FIELD_LABELS: Record<string, string> = {
   status: "Status shift",
@@ -34,6 +46,14 @@ const FIELD_LABELS: Record<string, string> = {
   settlementNote: "Catatan setoran",
   voidedAt: "Waktu dibatalkan",
   restoredItems: "Item stok dikembalikan",
+  qrisStatus: "Status QRIS",
+  qrisReference: "Referensi QRIS",
+  qrisReviewedAt: "Waktu rekonsiliasi",
+  qrisReviewNote: "Catatan QRIS",
+  qrisReopenedAt: "Waktu QRIS dibuka",
+  qrisReopenCount: "Jumlah reopen QRIS",
+  reviewReopenedAt: "Waktu pengeluaran dibuka",
+  reviewReopenCount: "Jumlah reopen pengeluaran",
   settlementReopenedAt: "Waktu setoran dibuka",
   settlementReopenCount: "Jumlah reopen setoran",
   reopenedAt: "Waktu shift dibuka",
@@ -63,6 +83,10 @@ function changedFields(
       key === "settledById" ||
       key === "settlementReopenedById" ||
       key === "voidedById" ||
+      key === "qrisReviewedById" ||
+      key === "qrisReopenedById" ||
+      key === "reviewedById" ||
+      key === "reviewReopenedById" ||
       key === "reason"
     ) {
       return false;
@@ -112,6 +136,7 @@ export default async function AuditLogPage() {
           <ul className="divide-y divide-line/70">
             {rows.map((row) => {
               const fields = changedFields(row.before, row.after);
+              const href = entityHref(row.entityType, row.entityId);
               return (
                 <li key={row.id} className="px-4 py-4 sm:px-5">
                   <div className="flex flex-wrap items-start justify-between gap-2">
@@ -125,12 +150,18 @@ export default async function AuditLogPage() {
                       <p className="mt-0.5 text-[10px] text-muted-foreground">
                         {formatDateTime(row.createdAt)} ·{" "}
                         {row.actorName ?? "Sistem"} ·{" "}
-                        <Link
-                          href={`/shifts/${row.entityId}`}
-                          className="font-semibold hover:text-brand hover:underline"
-                        >
-                          {row.entityId.slice(0, 8)}
-                        </Link>
+                        {href ? (
+                          <Link
+                            href={href}
+                            className="font-semibold hover:text-brand hover:underline"
+                          >
+                            {row.entityId.slice(0, 8)}
+                          </Link>
+                        ) : (
+                          <span className="font-semibold">
+                            {row.entityId.slice(0, 8)}
+                          </span>
+                        )}
                       </p>
                     </div>
                   </div>

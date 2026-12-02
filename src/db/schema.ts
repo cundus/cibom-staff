@@ -271,6 +271,16 @@ export const shiftExpenses = pgTable(
     }),
     reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
     reviewNote: text("review_note"),
+    /** Jejak terakhir kali keputusan pengeluaran dibuka kembali (R04). */
+    reviewReopenedAt: timestamp("review_reopened_at", {
+      withTimezone: true,
+    }),
+    reviewReopenedById: uuid("review_reopened_by_id").references(
+      () => users.id,
+      { onDelete: "set null" },
+    ),
+    reviewReopenReason: text("review_reopen_reason"),
+    reviewReopenCount: integer("review_reopen_count").notNull().default(0),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -286,6 +296,10 @@ export const shiftExpenses = pgTable(
     check(
       "shift_expenses_review_consistent",
       sql`(${table.status} = 'PENDING') = (${table.reviewedAt} is null)`,
+    ),
+    check(
+      "shift_expenses_reopen_consistent",
+      sql`${table.reviewReopenCount} >= 0 and (${table.reviewReopenedAt} is null) = (${table.reviewReopenReason} is null)`,
     ),
   ],
 );
@@ -354,6 +368,13 @@ export const transactions = pgTable(
     }),
     qrisReviewedAt: timestamp("qris_reviewed_at", { withTimezone: true }),
     qrisReviewNote: text("qris_review_note"),
+    /** Jejak terakhir kali keputusan rekonsiliasi QRIS dibuka kembali (R05). */
+    qrisReopenedAt: timestamp("qris_reopened_at", { withTimezone: true }),
+    qrisReopenedById: uuid("qris_reopened_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    qrisReopenReason: text("qris_reopen_reason"),
+    qrisReopenCount: integer("qris_reopen_count").notNull().default(0),
     note: text("note"),
     status: transactionStatusEnum("status").notNull().default("COMPLETED"),
     voidedAt: timestamp("voided_at", { withTimezone: true }),
@@ -397,6 +418,10 @@ export const transactions = pgTable(
     check(
       "transactions_void_consistent",
       sql`(${table.status} = 'VOID') = (${table.voidedAt} is not null and ${table.voidReason} is not null)`,
+    ),
+    check(
+      "transactions_qris_reopen_consistent",
+      sql`${table.qrisReopenCount} >= 0 and (${table.qrisReopenedAt} is null) = (${table.qrisReopenReason} is null)`,
     ),
   ],
 );

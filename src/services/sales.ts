@@ -1,4 +1,4 @@
-import { and, eq, gte, inArray, lte, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, lte, ne, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { db } from "@/db";
 import {
@@ -9,6 +9,7 @@ import {
 } from "@/db/schema";
 import { jakartaDateKey } from "@/lib/format";
 import type {
+  qrisReviewReopenSchema,
   qrisReviewSchema,
   transactionSchema,
   voidSaleSchema,
@@ -19,6 +20,7 @@ import { isUniqueViolation, ServiceError } from "./errors";
 
 type SaleInput = z.infer<typeof transactionSchema>;
 type QrisReviewInput = z.infer<typeof qrisReviewSchema>;
+type QrisReviewReopenInput = z.infer<typeof qrisReviewReopenSchema>;
 type VoidSaleInput = z.infer<typeof voidSaleSchema>;
 
 const INVOICE_CONSTRAINT = "transactions_invoice_number_unique";
@@ -394,4 +396,139 @@ export async function reviewQrisTransaction(
     ...updated,
     qrisReviewedAt: updated.qrisReviewedAt?.toISOString() ?? null,
   };
+}
+
+/**
+ * Buka kembali keputusan rekonsiliasi QRIS agar bisa dicocokkan ulang (R05).
+ * Transaksi `VOID` tidak bisa dibuka kembali; setoran `VERIFIED` harus
+ * dibuka kembali terlebih dahulu (R06).
+ */
+export async function reopenQrisReview(
+  id: string,
+  adminId: string,
+  input: QrisReviewReopenInput,
+) {
+  const reason = requireReversalReason(input.reason);
+
+  return db.transaction(async (tx) => {
+    const [transaction] = await tx
+      .select()
+      .from(transactions)
+      .where(eq(transactions.id, id))
+      .for("update")
+      .limit(1);
+
+    if (!transaction) {
+      throw new ServiceError("Transaksi tidak ditemukan.", 404);
+    }
+    if (transaction.status === "VOID") {
+      throw new ServiceError(
+        "Transaksi ini sudah dibatalkan, rekonsiliasinya tidak perlu dibuka.",
+        409,
+      );
+    }
+    if (transaction.paymentMethod !== "QRIS") {
+      throw new ServiceError(
+        "Hanya transaksi QRIS yang punya keputusan rekonsiliasi.",
+        400,
+      );
+    }
+    if (transaction.qrisStatus === "PENDING") {
+      throw new ServiceError(
+        "Transaksi QRIS ini belum direkonsiliasi.",
+        409,
+      );
+    }
+
+    const [shift] = await tx
+      .select({
+        id: shifts.id,
+        settlementStatus: shifts.settlementStatus,
+      })
+      .from(shifts)
+      .where(eq(shifts.id, transaction.shiftId))
+      .for("update")
+      .limit(1);
+    if (!shift) {
+      throw new ServiceError("Shift asal transaksi tidak ditemukan.", 409);
+    }
+    if (shift.settlementStatus === "VERIFIED") {
+      throw new ServiceError(
+        "Setoran shift ini sudah diverifikasi. Buka kembali setoran terlebih dahulu.",
+        409,
+      );
+    }
+
+    const reopenedAt = new Date();
+    const [updated] = await tx
+      .update(transactions)
+      .set({
+        qrisStatus: "PENDING",
+        qrisReviewedById: null,
+        qrisReviewedAt: null,
+        qrisReviewNote: null,
+        qrisReopenedAt: reopenedAt,
+        qrisReopenedById: adminId,
+        qrisReopenReason: reason,
+        qrisReopenCount: sql`${transactions.qrisReopenCount} + 1`,
+      })
+      .where(
+        and(
+          eq(transactions.id, id),
+          eq(transactions.status, "COMPLETED"),
+          ne(transactions.qrisStatus, "PENDING"),
+        ),
+      )
+      .returning({
+        id: transactions.id,
+        invoiceNumber: transactions.invoiceNumber,
+        qrisStatus: transactions.qrisStatus,
+        qrisReopenCount: transactions.qrisReopenCount,
+      });
+
+    if (!updated) {
+      throw new ServiceError("Rekonsiliasi ini baru saja diproses.", 409);
+    }
+
+    await recordAudit(
+      {
+        actorId: adminId,
+        action: AUDIT_ACTIONS.QRIS_REVIEW_REOPEN,
+        entityType: AUDIT_ENTITY_TYPES.TRANSACTION,
+        entityId: id,
+        reason,
+        before: {
+          invoiceNumber: transaction.invoiceNumber,
+          shiftId: transaction.shiftId,
+          qrisStatus: transaction.qrisStatus,
+          qrisReference: transaction.qrisReference,
+          qrisReviewedAt: transaction.qrisReviewedAt?.toISOString() ?? null,
+          qrisReviewedById: transaction.qrisReviewedById,
+          qrisReviewNote: transaction.qrisReviewNote,
+          qrisReopenCount: transaction.qrisReopenCount,
+        },
+        after: {
+          invoiceNumber: transaction.invoiceNumber,
+          shiftId: transaction.shiftId,
+          qrisStatus: "PENDING",
+          qrisReviewedAt: null,
+          qrisReviewedById: null,
+          qrisReviewNote: null,
+          qrisReopenedAt: reopenedAt.toISOString(),
+          qrisReopenedById: adminId,
+          qrisReopenCount: updated.qrisReopenCount,
+          reason,
+        },
+      },
+      tx,
+    );
+
+    return {
+      id,
+      invoiceNumber: updated.invoiceNumber,
+      qrisStatus: "PENDING" as const,
+      reopenedAt: reopenedAt.toISOString(),
+      reopenCount: updated.qrisReopenCount,
+    };
+  });
 }
