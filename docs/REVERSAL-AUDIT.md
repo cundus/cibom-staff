@@ -1,0 +1,79 @@
+# Audit Reversal Aksi
+
+Terakhir diperbarui: 2 Desember 2026 (commit `8c6f928`).
+
+Dokumen ini memeriksa seluruh aksi yang mengubah data (endpoint `POST`/`PATCH`/`DELETE` dan tombol UI-nya) dan menilai apakah sudah ada jalur **reversal** — koreksi resmi setelah aksi tersimpan — bila terjadi kesalahan.
+
+**Definisi**
+
+- **Reversal** = aksi eksplisit untuk membatalkan/mengoreksi aksi sebelumnya, dengan alasan dan jejak siapa/waktu. Bukan edit langsung ke database.
+- **Sebagian** = efek finansial bisa dikompensasi lewat status lain, tetapi data aslinya tidak bisa dibatalkan/dikoreksi.
+- **Tidak perlu** = read-only, idempoten, atau efeknya bisa dipulihkan lewat aksi normal (mis. login ulang, aktifkan lagi).
+
+**Ringkasan**
+
+| Kategori | Aksi |
+| --- | --- |
+| Sudah punya reversal eksplisit | — (belum ada) |
+| Sebagian (kompensasi finansial) | Tolak pengeluaran, tandai QRIS `DISPUTED`, snapshot tutup shift + kewajiban final dihitung ulang |
+| Tidak perlu reversal | Login/logout, cabut sesi, lihat/ekspor laporan, tambah/ubah cabang, produk, staff, kategori |
+| **Belum ada, perlu reversal** | Transaksi penjualan, pengeluaran shift, tutup shift + stok fisik, keputusan pengeluaran, keputusan QRIS, verifikasi setoran, shift salah dibuka |
+
+Saat ini tidak ada tabel audit log umum dan tidak ada status `VOID`/`CANCELLED`/`REOPENED`. Enum yang tersedia hanya `OPEN/CLOSED`, `PENDING/APPROVED/REJECTED`, `PENDING/VERIFIED/DISPUTED`, dan `PENDING/VERIFIED`.
+
+## 1. Auth dan sesi
+
+| Aksi | Endpoint / UI | Efek | Reversal | Status |
+| --- | --- | --- | --- | --- |
+| Login | `POST /api/auth/login` | Buat cookie sesi, catat/bersihkan `login_attempts` | Logout | Tidak perlu |
+| Logout | `POST /api/auth/logout` | Hapus cookie sesi | Login lagi | Tidak perlu |
+| Cabut semua sesi staff | `DELETE /api/admin/staff/[id]/sessions` | Naikkan `session_version`, semua JWT lama mati | Staff login ulang | Tidak perlu |
+
+## 2. Data master
+
+| Aksi | Endpoint / UI | Efek | Reversal | Status |
+| --- | --- | --- | --- | --- |
+| Tambah/ubah cabang | `POST /api/branches`, `PATCH /api/admin/branches/[id]` | Insert/update; nonaktif via `isActive` | Ubah lagi / aktifkan lagi | Tidak perlu (soft) |
+| Tambah/ubah produk | `POST /api/products`, `PATCH /api/admin/products/[id]` | Insert/update; nonaktif via `isActive` | Ubah lagi / aktifkan lagi | Tidak perlu (soft) |
+| Tambah/ubah staff | `POST /api/admin/staff`, `PATCH /api/admin/staff/[id]` | Insert/update, reset password, nonaktif | Ubah lagi / aktifkan lagi | Tidak perlu (soft) |
+| Tambah/ubah kategori pengeluaran | `POST/PATCH /api/admin/expense-categories` | Insert/update, ubah batas nominal, nonaktif | Ubah lagi / aktifkan lagi | Tidak perlu (soft) |
+
+Catatan: semuanya tidak pernah di-hard-delete, jadi tidak ada data yatim. Namun perubahan master **menimpa nilai lama tanpa riwayat**; salah ubah harga/nama hanya bisa ditebak dari ingatan. Ini kebutuhan audit log, bukan reversal transaksi.
+
+## 3. Shift dan kasir
+
+| # | Aksi | Endpoint / UI | Efek data | Reversal saat ini | Status | Prioritas |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | Buka shift | `POST /api/shifts` | Insert `shifts` + `shift_stock` (stok awal, harga snapshot) | Tidak ada. Hanya bisa ditutup; cabang/modal/stok yang salah tetap tercatat sebagai shift selesai | **Belum** | P2 |
+| 2 | Catat transaksi penjualan | `POST /api/shifts/[id]/transactions` | Insert `transactions` + `transaction_items`, tambah `sold_qty`, ubah kas/kewajiban setor | Tidak ada void/refund. Salah input produk/jumlah/pembayaran permanen | **Belum** | **P1** |
+| 3 | Catat pengeluaran shift | `POST /api/shifts/[id]/expenses` | Insert `shift_expenses` (PENDING), kurangi kas laci | Staff tidak bisa edit/batalkan. Admin hanya bisa menolak; catatan tetap ada dan tidak bisa diperbaiki lalu diajukan ulang | **Belum** | P2 |
+| 4 | Tutup shift + hitung stok fisik | `POST /api/shifts/[id]/close` | Snapshot total, `closing_cash`, `cash_difference`, `physical_stock`, status `CLOSED` | Tidak ada reopen/edit. Salah ketik uang fisik atau stok fisik tidak bisa dikoreksi; hanya bisa diberi catatan saat verifikasi setoran | **Belum** | **P1** |
+
+Catatan: menolak pengeluaran setelah shift tutup **tidak** mengubah snapshot `expected_cash`, tetapi kewajiban setor final dihitung ulang dari status review saat laporan/verifikasi. Ini kompensasi, bukan reversal.
+
+## 4. Persetujuan admin
+
+| # | Aksi | Endpoint / UI | Efek data | Reversal saat ini | Status | Prioritas |
+| --- | --- | --- | --- | --- | --- | --- |
+| 5 | Setujui/tolak pengeluaran | `PATCH /api/admin/expenses/[id]` | `status` final, `reviewed_by`, `reviewed_at`, `review_note` | Keputusan final. Salah setujui/tolak tidak bisa dibatalkan; laporan dan kewajiban setor ikut salah | **Belum** | **P1** |
+| 6 | Rekonsiliasi QRIS | `PATCH /api/admin/transactions/[id]/qris` | `PENDING` → `VERIFIED`/`DISPUTED` final, referensi & catatan | Keputusan final. Referensi hanya bisa diubah selama masih `PENDING`; salah tandai `VERIFIED`/`DISPUTED` tidak bisa dikoreksi | **Belum** | **P1** |
+| 7 | Verifikasi setoran shift | `PATCH /api/admin/shifts/[id]/settlement` | `settlement_status = VERIFIED`, `actual_settlement`, `settled_by`, `settled_at` | Final. Nominal setoran yang salah tidak bisa diubah; verifikasi baru bisa dilakukan setelah semua review selesai (mengurangi, bukan menghilangkan, risiko) | **Belum** | **P1** |
+
+## 5. Read-only
+
+| Aksi | Endpoint / UI | Reversal |
+| --- | --- | --- |
+| Lihat laporan, detail shift/transaksi, riwayat | Halaman `(app)` | Tidak perlu |
+| Ekspor CSV laporan | `GET /api/admin/reports/export` | Tidak perlu |
+| Cetak struk / ringkasan | `PrintButton` | Tidak perlu |
+
+## Yang perlu dibuat (urutan usulan)
+
+1. **Void transaksi penjualan (P1).** Tambah status `COMPLETED/VOID` + `voided_at/by/reason`, pulihkan `sold_qty`, hitung ulang total shift dan kewajiban setor. Bila shift sudah tutup/setoran sudah diverifikasi, wajib persetujuan admin dan tercatat sebagai koreksi.
+2. **Reopen/koreksi shift tutup (P1).** Izinkan admin membuka kembali shift yang belum `VERIFIED` untuk memperbaiki `closing_cash`/stok fisik, dengan alasan; hitung ulang snapshot saat ditutup lagi.
+3. **Batalkan keputusan review (P1).** Pengeluaran, QRIS, dan setoran: sediakan "buka kembali keputusan" (admin, alasan wajib) yang mengembalikan status dan menghitung ulang kewajiban setor. Jangan biarkan edit diam-diam.
+4. **Koreksi pengeluaran (P2).** Staff boleh membatalkan pengeluaran `PENDING`; admin boleh mengoreksi nominal/kategori dengan alasan, atau menolak lalu staff mencatat ulang.
+5. **Batalkan shift salah buka (P2).** Bila belum ada transaksi/pengeluaran, sediakan `CANCELLED` + alasan; jangan paksa tutup dengan angka palsu.
+6. **Audit log (P3).** Catat semua mutasi (aktor, waktu, sebelum/sesudah, alasan) agar reversal dan perubahan master bisa ditelusuri.
+
+Pola yang disarankan: jangan hard-delete dan jangan menimpa data finansial. Gunakan status pembatalan + catatan alasan + referensi ke data asli (`reversed_from_id`), lalu hitung ulang laporan dari status tersebut. Semua reversal sebaiknya khusus `ADMIN`, alasan wajib, dan tidak menghapus jejak aksi awal.
