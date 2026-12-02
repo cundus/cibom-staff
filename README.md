@@ -140,6 +140,7 @@ Import per file (`@/queries/shifts`, `@/services/sales`) atau lewat barrel (`@/q
 | [`docs/UI-KIT.md`](docs/UI-KIT.md) | Komponen UI (CIBOM + shadcn/ui), token warna, cara menambah komponen |
 | [`docs/AUDIT-FRAUD.md`](docs/AUDIT-FRAUD.md) | Audit celah fraud dan urutan penanganannya |
 | [`docs/REVERSAL-AUDIT.md`](docs/REVERSAL-AUDIT.md) | Audit reversal/koreksi untuk setiap aksi yang mengubah data |
+| [`docs/TASKS-REVERSAL.md`](docs/TASKS-REVERSAL.md) | Task list implementasi reversal & koreksi aksi |
 
 Dokumen baru diletakkan di `docs/`. Hanya `README.md` dan `AGENTS.md` (dibuat ulang oleh `next dev`) yang tetap di root.
 

@@ -2,7 +2,7 @@
 
 Terakhir diperbarui: 2 Desember 2026 (commit `8c6f928`).
 
-Dokumen ini memeriksa seluruh aksi yang mengubah data (endpoint `POST`/`PATCH`/`DELETE` dan tombol UI-nya) dan menilai apakah sudah ada jalur **reversal** — koreksi resmi setelah aksi tersimpan — bila terjadi kesalahan.
+Dokumen ini memeriksa seluruh aksi yang mengubah data (endpoint `POST`/`PATCH`/`DELETE` dan tombol UI-nya) dan menilai apakah sudah ada jalur **reversal** — koreksi resmi setelah aksi tersimpan — bila terjadi kesalahan. Rencana eksekusinya ada di [`TASKS-REVERSAL.md`](TASKS-REVERSAL.md).
 
 **Definisi**
 
