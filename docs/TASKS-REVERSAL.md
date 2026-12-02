@@ -16,9 +16,9 @@ Turunan dari [`REVERSAL-AUDIT.md`](REVERSAL-AUDIT.md). Status: `[ ]` belum, `[~]
 
 | ID | Task | Prioritas | Estimasi | Tergantung | Status |
 | --- | --- | --- | --- | --- | --- |
-| R01 | Audit log & guard reversal | P1 | L | — | [ ] |
+| R01 | Audit log & guard reversal | P1 | L | — | [x] |
 | R02 | Void transaksi penjualan | P1 | L | R01, R03 | [ ] |
-| R03 | Reopen & koreksi shift tutup | P1 | L | R01 | [ ] |
+| R03 | Reopen & koreksi shift tutup | P1 | L | R01 | [x] |
 | R04 | Reopen keputusan pengeluaran | P1 | M | R01, R03/R06 | [ ] |
 | R05 | Reopen keputusan QRIS | P1 | M | R01, R03/R06 | [ ] |
 | R06 | Reopen verifikasi setoran | P1 | M | R01 | [ ] |
@@ -33,12 +33,12 @@ Urutan eksekusi yang disarankan: **R01 → R03 → R06 → R02 → R04 → R05 �
 
 ## R01 — Audit log & guard reversal
 
-- [ ] Tabel `audit_logs`: `id`, `actor_id`, `action`, `entity_type`, `entity_id`, `before` (jsonb), `after` (jsonb), `reason`, `created_at`, index `(entity_type, entity_id, created_at)`.
-- [ ] Service `recordAudit(tx, input)` yang dipanggil di dalam transaksi DB yang sama dengan mutasi.
-- [ ] Helper `assertAdmin`, `requireReason(min = 10)`, dan guard `alreadyReversed()` untuk dipakai semua service reversal.
-- [ ] Halaman admin baca-only `/admin/audit` (filter aktor/entity/tanggal) — boleh menyusul, tapi skema + penulisan log wajib selesai di task ini.
-- [ ] Test: log tertulis saat review pengeluaran; rollback mutasi ikut membatalkan log.
-- [ ] **Selesai bila:** semua reversal berikutnya punya tempat mencatat jejak dan tidak ada perubahan data tanpa aktor/waktu.
+- [x] Tabel `audit_logs`: `id`, `actor_id`, `action`, `entity_type`, `entity_id`, `before` (jsonb), `after` (jsonb), `reason`, `created_at`, index `(entity_type, entity_id, created_at)`.
+- [x] Service `recordAudit(input, tx)` yang dipanggil di dalam transaksi DB yang sama dengan mutasi.
+- [x] Helper `requireReversalReason(min = 10)` + konstanta aksi/entity untuk dipakai semua service reversal.
+- [x] Halaman admin baca-only `/admin/audit` + menu *Sistem › Audit log*.
+- [x] Test: log tertulis saat reopen shift, ikut rollback bersama mutasi, dan tampil di halaman audit.
+- [x] **Selesai bila:** semua reversal berikutnya punya tempat mencatat jejak dan tidak ada perubahan data tanpa aktor/waktu.
 
 ## R02 — Void transaksi penjualan
 
@@ -55,17 +55,17 @@ Urutan eksekusi yang disarankan: **R01 → R03 → R06 → R02 → R04 → R05 �
 
 ## R03 — Reopen & koreksi shift tutup
 
-- [ ] Status shift tambah `REOPENED` (atau `CLOSED → OPEN` dengan jejak reopen) + `reopened_at`, `reopened_by_id`, `reopen_reason`.
-- [ ] Service `reopenShift(shiftId, adminId, reason)`:
-  - [ ] hanya untuk shift `CLOSED` yang setorannya belum `VERIFIED`;
-  - [ ] tolak bila staff pemilik shift masih punya shift `OPEN` lain (partial unique index);
-  - [ ] buka kembali kunci shift, izinkan transaksi/pengeluaran/koreksi;
-  - [ ] jangan hapus snapshot lama; simpan di audit log.
-- [ ] Saat ditutup ulang: hitung ulang `expected_cash`, `cash_difference`, total penjualan, dan stok fisik; guard closing ganda.
-- [ ] Koreksi `closing_cash` dan `physical_stock` hanya lewat alur reopen → tutup ulang (bukan edit langsung).
-- [ ] UI: tombol **Buka kembali shift** (admin) dengan alasan; peringatan bahwa shift bisa menerima transaksi lagi.
-- [ ] Test: reopen menolak shift `VERIFIED`, closing ulang memperbarui snapshot, transaksi baru setelah reopen ikut terhitung, reopen ganda `409`.
-- [ ] **Selesai bila:** salah ketik uang fisik/stok fisik bisa diperbaiki tanpa merusak histori.
+- [x] Status shift memakai `CLOSED → OPEN` dengan jejak `reopened_at`, `reopened_by_id`, `reopen_reason`, `reopen_count`.
+- [x] Service `reopenShift(shiftId, adminId, reason)`:
+  - [x] hanya untuk shift `CLOSED` yang setorannya belum `VERIFIED`;
+  - [x] tolak bila staff pemilik shift masih punya shift `OPEN` lain (partial unique index);
+  - [x] buka kembali kunci shift, izinkan transaksi/pengeluaran/koreksi;
+  - [x] jangan hapus snapshot lama; simpan di audit log (termasuk snapshot stok).
+- [x] Saat ditutup ulang: hitung ulang `expected_cash`, `cash_difference`, total penjualan, dan stok fisik; guard closing ganda.
+- [x] Koreksi `closing_cash` dan `physical_stock` hanya lewat alur reopen → tutup ulang (bukan edit langsung).
+- [x] UI: tombol **Buka kembali shift** (admin) dengan alasan; peringatan bahwa shift bisa menerima transaksi lagi.
+- [x] Test: reopen menolak shift `VERIFIED`, closing ulang memperbarui snapshot, transaksi baru setelah reopen ikut terhitung, reopen ganda `409`.
+- [x] **Selesai bila:** salah ketik uang fisik/stok fisik bisa diperbaiki tanpa merusak histori.
 
 ## R04 — Reopen keputusan pengeluaran
 

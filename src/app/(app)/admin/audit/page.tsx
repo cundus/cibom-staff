@@ -1,0 +1,155 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { History, ShieldCheck } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { EmptyState } from "@/components/ui/empty-state";
+import { PageHeader } from "@/components/ui/page-header";
+import { requireAdmin } from "@/lib/auth";
+import { formatDateTime } from "@/lib/format";
+import { countAuditLogs, listRecentAuditLogs } from "@/queries";
+
+export const metadata: Metadata = {
+  title: "Audit log",
+};
+
+const ACTION_LABELS: Record<string, string> = {
+  SHIFT_REOPEN: "Buka kembali shift",
+};
+
+const ENTITY_LABELS: Record<string, string> = {
+  SHIFT: "Shift",
+};
+
+const FIELD_LABELS: Record<string, string> = {
+  status: "Status shift",
+  settlementStatus: "Status setoran",
+  closedAt: "Waktu tutup",
+  closingCash: "Kas dihitung",
+  expectedCash: "Kas seharusnya",
+  cashDifference: "Selisih kas",
+  actualSettlement: "Setoran aktual",
+  reopenedAt: "Waktu dibuka kembali",
+  reopenCount: "Jumlah reopen",
+  reason: "Alasan",
+};
+
+function formatValue(value: unknown) {
+  if (value === null || value === undefined) return "—";
+  if (typeof value === "boolean") return value ? "ya" : "tidak";
+  if (typeof value === "object") return "data tersimpan";
+  return String(value);
+}
+
+function changedFields(
+  before: Record<string, unknown>,
+  after: Record<string, unknown>,
+) {
+  const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+  return [...keys].filter((key) => {
+    if (
+      key === "stock" ||
+      key === "totals" ||
+      key === "physicalStockCleared" ||
+      key === "reopenedById" ||
+      key === "reason"
+    ) {
+      return false;
+    }
+    return JSON.stringify(before[key]) !== JSON.stringify(after[key]);
+  });
+}
+
+export default async function AuditLogPage() {
+  await requireAdmin();
+  const [rows, total] = await Promise.all([
+    listRecentAuditLogs(),
+    countAuditLogs(),
+  ]);
+
+  return (
+    <div className="space-y-5 animate-fade-up sm:space-y-6">
+      <PageHeader
+        eyebrow="Sistem"
+        title="Audit log"
+        description="Jejak aksi sensitif: siapa yang melakukan, kapan, alasannya, dan nilai sebelum/sesudah. Data tidak bisa diubah dari halaman ini."
+        actions={
+          <Badge tone="neutral" className="px-2.5 py-1 text-[10px]">
+            <ShieldCheck className="size-3.5" />
+            {total} aktivitas
+          </Badge>
+        }
+      />
+
+      <section className="card overflow-hidden">
+        <div className="flex items-center gap-2 border-b border-line/80 px-4 py-3.5 sm:px-5">
+          <History className="size-4 text-brand" />
+          <h2 className="font-display text-base font-bold text-ink">
+            {Math.min(rows.length, 100)} aktivitas terbaru
+          </h2>
+        </div>
+
+        {rows.length === 0 ? (
+          <div className="p-4 sm:p-5">
+            <EmptyState
+              icon={<History className="size-5" />}
+              title="Belum ada aktivitas"
+              description="Audit log terisi saat admin melakukan reversal seperti membuka kembali shift."
+            />
+          </div>
+        ) : (
+          <ul className="divide-y divide-line/70">
+            {rows.map((row) => {
+              const fields = changedFields(row.before, row.after);
+              return (
+                <li key={row.id} className="px-4 py-4 sm:px-5">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="flex flex-wrap items-center gap-1.5 text-[13px] font-bold text-ink">
+                        {ACTION_LABELS[row.action] ?? row.action}
+                        <Badge tone="warning" className="px-1.5 py-0.5 text-[8px]">
+                          {ENTITY_LABELS[row.entityType] ?? row.entityType}
+                        </Badge>
+                      </p>
+                      <p className="mt-0.5 text-[10px] text-muted-foreground">
+                        {formatDateTime(row.createdAt)} ·{" "}
+                        {row.actorName ?? "Sistem"} ·{" "}
+                        <Link
+                          href={`/shifts/${row.entityId}`}
+                          className="font-semibold hover:text-brand hover:underline"
+                        >
+                          {row.entityId.slice(0, 8)}
+                        </Link>
+                      </p>
+                    </div>
+                  </div>
+
+                  <p className="mt-2 rounded-xl bg-[#f8f1e8] px-3 py-2 text-[11px] leading-relaxed text-[#6f5b4c]">
+                    <span className="font-semibold text-ink">Alasan:</span>{" "}
+                    {row.reason}
+                  </p>
+
+                  {fields.length > 0 ? (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {fields.slice(0, 6).map((field) => (
+                        <span
+                          key={field}
+                          className="rounded-lg border border-line/80 bg-white px-2 py-1 text-[9px] text-muted-foreground"
+                        >
+                          <span className="font-semibold text-ink">
+                            {FIELD_LABELS[field] ?? field}
+                          </span>
+                          : {formatValue(row.before[field])} →{" "}
+                          {formatValue(row.after[field])}
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+}

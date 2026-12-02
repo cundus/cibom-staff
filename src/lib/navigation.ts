@@ -12,6 +12,7 @@ import {
   LayoutDashboard,
   QrCode,
   ReceiptText,
+  ShieldCheck,
   ShoppingBasket,
   Store,
   Tags,
@@ -246,6 +247,19 @@ export const navGroups: NavGroup[] = [
         href: "/admin/kategori-pengeluaran",
         label: "Kategori pengeluaran",
         icon: Tags,
+        roles: ["ADMIN"],
+      },
+    ],
+  },
+
+  {
+    id: "sistem",
+    label: "Sistem",
+    items: [
+      {
+        href: "/admin/audit",
+        label: "Audit log",
+        icon: ShieldCheck,
         roles: ["ADMIN"],
       },
     ],

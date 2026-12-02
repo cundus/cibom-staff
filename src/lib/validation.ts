@@ -169,6 +169,15 @@ export const closeShiftSchema = z.object({
   notes: z.string().trim().max(500, "Catatan maksimal 500 karakter").optional(),
 });
 
+/** Alasan wajib saat admin membuka kembali shift yang sudah ditutup (R03). */
+export const shiftReopenSchema = z.object({
+  reason: z
+    .string()
+    .trim()
+    .min(10, "Alasan minimal 10 karakter")
+    .max(300, "Alasan maksimal 300 karakter"),
+});
+
 /** Verifikasi setoran kas aktual & serah-terima shift oleh admin (L13, AUDIT F04). */
 export const settlementReviewSchema = z.object({
   actualSettlement: z

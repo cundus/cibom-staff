@@ -313,6 +313,9 @@ export type ShiftDetail = {
   notes: string | null;
   openedAt: string;
   closedAt: string | null;
+  reopenedAt: string | null;
+  reopenReason: string | null;
+  reopenCount: number;
   branch: { id: string; name: string; address: string | null };
   staff: { id: string; name: string; username: string };
   totals: ShiftTotals;
@@ -393,6 +396,9 @@ export async function getShiftDetail(
     notes: row.shift.notes,
     openedAt: row.shift.openedAt.toISOString(),
     closedAt: row.shift.closedAt?.toISOString() ?? null,
+    reopenedAt: row.shift.reopenedAt?.toISOString() ?? null,
+    reopenReason: row.shift.reopenReason,
+    reopenCount: row.shift.reopenCount,
     branch: {
       id: row.branch.id,
       name: row.branch.name,

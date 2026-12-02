@@ -32,6 +32,7 @@ import {
 import { getShiftDetail } from "@/queries";
 import { isUuid } from "@/lib/validation";
 import { SettlementReviewActions } from "@/app/(app)/admin/persetujuan/setoran/review-actions";
+import { ReopenShiftActions } from "./reopen-shift-actions";
 
 export const metadata: Metadata = {
   title: "Ringkasan shift",
@@ -179,6 +180,13 @@ export default async function ShiftDetailPage({
               Buka shift baru
               <ArrowRight className="size-3.5" />
             </Link>
+          ) : null}
+          {isAdmin && isClosed && shift.settlementStatus === "PENDING" ? (
+            <ReopenShiftActions
+              shiftId={shift.id}
+              staffName={shift.staff.name}
+              closingCash={shift.closingCash ?? 0}
+            />
           ) : null}
         </div>
       </div>
@@ -618,6 +626,14 @@ export default async function ShiftDetailPage({
                   {remainingStock} pcs
                 </span>
               </div>
+              {shift.reopenCount > 0 ? (
+                <div className="rounded-xl bg-sun-soft px-2.5 py-2 text-[10px] leading-relaxed text-[#8a6107]">
+                  <span className="font-semibold">
+                    Dibuka kembali {shift.reopenCount}×
+                  </span>
+                  {shift.reopenReason ? ` · ${shift.reopenReason}` : ""}
+                </div>
+              ) : null}
             </div>
           </section>
         </div>

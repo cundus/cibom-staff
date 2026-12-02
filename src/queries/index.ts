@@ -14,3 +14,4 @@ export * from "./branches";
 export * from "./products";
 export * from "./expenses";
 export * from "./users";
+export * from "./audit";

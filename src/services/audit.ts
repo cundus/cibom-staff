@@ -1,0 +1,66 @@
+import { db, type DbExecutor } from "@/db";
+import { auditLogs } from "@/db/schema";
+import { ServiceError } from "./errors";
+
+/** Aksi yang dicatat di audit log. Tambahkan entri baru saat reversal dibuat. */
+export const AUDIT_ACTIONS = {
+  SHIFT_REOPEN: "SHIFT_REOPEN",
+} as const;
+
+export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];
+
+export const AUDIT_ENTITY_TYPES = {
+  SHIFT: "SHIFT",
+} as const;
+
+export type AuditEntityType =
+  (typeof AUDIT_ENTITY_TYPES)[keyof typeof AUDIT_ENTITY_TYPES];
+
+/** Alasan reversal minimal 10 karakter, agar koreksi tidak tanpa penjelasan. */
+export const MIN_REVERSAL_REASON = 10;
+
+/** Validasi ulang alasan di service (form/route juga memvalidasi lewat Zod). */
+export function requireReversalReason(reason: string) {
+  const trimmed = reason.trim();
+  if (trimmed.length < MIN_REVERSAL_REASON) {
+    throw new ServiceError(
+      `Alasan minimal ${MIN_REVERSAL_REASON} karakter.`,
+      400,
+      { reason: `Tulis alasan minimal ${MIN_REVERSAL_REASON} karakter` },
+    );
+  }
+  return trimmed;
+}
+
+export type AuditInput = {
+  actorId: string;
+  action: AuditAction;
+  entityType: AuditEntityType;
+  entityId: string;
+  reason: string;
+  before: Record<string, unknown>;
+  after: Record<string, unknown>;
+};
+
+/**
+ * Tulis satu baris audit. Panggil dengan `tx` yang sama dengan mutasinya agar
+ * log ikut rollback bila mutasi gagal.
+ */
+export async function recordAudit(
+  input: AuditInput,
+  executor: DbExecutor = db,
+) {
+  const [row] = await executor
+    .insert(auditLogs)
+    .values({
+      actorId: input.actorId,
+      action: input.action,
+      entityType: input.entityType,
+      entityId: input.entityId,
+      reason: input.reason,
+      before: input.before,
+      after: input.after,
+    })
+    .returning({ id: auditLogs.id, createdAt: auditLogs.createdAt });
+  return row;
+}

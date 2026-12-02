@@ -4,6 +4,7 @@ import {
   check,
   index,
   integer,
+  jsonb,
   pgEnum,
   pgTable,
   text,
@@ -155,6 +156,13 @@ export const shifts = pgTable(
       .notNull()
       .defaultNow(),
     closedAt: timestamp("closed_at", { withTimezone: true }),
+    /** Jejak terakhir kali admin membuka kembali shift yang sudah ditutup (R03). */
+    reopenedAt: timestamp("reopened_at", { withTimezone: true }),
+    reopenedById: uuid("reopened_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    reopenReason: text("reopen_reason"),
+    reopenCount: integer("reopen_count").notNull().default(0),
   },
   (table) => [
     uniqueIndex("shifts_one_open_per_staff")
@@ -182,6 +190,10 @@ export const shifts = pgTable(
     check(
       "shifts_settlement_verified_consistent",
       sql`(${table.settlementStatus} = 'VERIFIED') = (${table.settledAt} is not null and ${table.actualSettlement} is not null)`,
+    ),
+    check(
+      "shifts_reopen_consistent",
+      sql`${table.reopenCount} >= 0 and (${table.reopenedAt} is null) = (${table.reopenReason} is null)`,
     ),
   ],
 );
@@ -403,6 +415,38 @@ export const loginAttempts = pgTable(
   },
   (table) => [
     index("login_attempts_key_time_idx").on(table.key, table.attemptedAt),
+  ],
+);
+
+/**
+ * Jejak audit untuk aksi sensitif (reversal, keputusan admin). `entityId`
+ * sengaja tanpa foreign key karena menunjuk ke tabel berbeda-beda.
+ */
+export const auditLogs = pgTable(
+  "audit_logs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    actorId: uuid("actor_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    action: text("action").notNull(),
+    entityType: text("entity_type").notNull(),
+    entityId: uuid("entity_id").notNull(),
+    reason: text("reason").notNull(),
+    before: jsonb("before").$type<Record<string, unknown>>().notNull(),
+    after: jsonb("after").$type<Record<string, unknown>>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("audit_logs_entity_idx").on(
+      table.entityType,
+      table.entityId,
+      table.createdAt,
+    ),
+    index("audit_logs_actor_idx").on(table.actorId, table.createdAt),
+    index("audit_logs_created_at_idx").on(table.createdAt),
   ],
 );
 

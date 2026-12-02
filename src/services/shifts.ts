@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { db } from "@/db";
 import {
@@ -16,15 +16,18 @@ import type {
   openShiftSchema,
   settlementReviewSchema,
   shiftExpenseSchema,
+  shiftReopenSchema,
 } from "@/lib/validation";
 import { getActiveExpenseCategory } from "@/queries/expenses";
 import { getShiftTotals, lockOpenShift } from "@/queries/shifts";
+import { AUDIT_ACTIONS, AUDIT_ENTITY_TYPES, recordAudit, requireReversalReason } from "./audit";
 import { isUniqueViolation, ServiceError } from "./errors";
 
 type OpenShiftInput = z.infer<typeof openShiftSchema>;
 type CloseShiftInput = z.infer<typeof closeShiftSchema>;
 type SettlementReviewInput = z.infer<typeof settlementReviewSchema>;
 type ShiftExpenseInput = z.infer<typeof shiftExpenseSchema>;
+type ShiftReopenInput = z.infer<typeof shiftReopenSchema>;
 
 const ALREADY_OPEN =
   "Kamu masih punya shift yang berjalan. Tutup dulu sebelum membuka shift baru.";
@@ -194,6 +197,171 @@ export async function closeShift(
       cashDifference,
     };
   });
+}
+
+/**
+ * Buka kembali shift yang sudah ditutup agar admin bisa mengoreksi uang fisik,
+ * stok fisik, atau transaksi yang salah (R03). Hanya boleh sebelum setoran
+ * diverifikasi. Snapshot lama disimpan di audit log; hitungan stok fisik
+ * dikosongkan supaya wajib dihitung ulang saat menutup kembali.
+ */
+export async function reopenShift(
+  shiftId: string,
+  adminId: string,
+  input: ShiftReopenInput,
+) {
+  const reason = requireReversalReason(input.reason);
+
+  try {
+    return await db.transaction(async (tx) => {
+      const [shift] = await tx
+        .select()
+        .from(shifts)
+        .where(eq(shifts.id, shiftId))
+        .for("update")
+        .limit(1);
+
+      if (!shift) {
+        throw new ServiceError("Shift tidak ditemukan.", 404);
+      }
+      if (shift.status !== "CLOSED") {
+        throw new ServiceError(
+          "Shift ini masih berjalan atau sudah dibuka kembali.",
+          409,
+        );
+      }
+      if (shift.settlementStatus === "VERIFIED") {
+        throw new ServiceError(
+          "Setoran shift ini sudah diverifikasi dan tidak bisa dibuka kembali.",
+          409,
+        );
+      }
+
+      const [otherOpen] = await tx
+        .select({ id: shifts.id })
+        .from(shifts)
+        .where(
+          and(
+            eq(shifts.staffId, shift.staffId),
+            eq(shifts.status, "OPEN"),
+            ne(shifts.id, shiftId),
+          ),
+        )
+        .limit(1);
+      if (otherOpen) {
+        throw new ServiceError(
+          "Staff ini sudah punya shift berjalan lain. Tutup shift tersebut dulu.",
+          409,
+        );
+      }
+
+      const stockBefore = await tx
+        .select({
+          id: shiftStock.id,
+          productName: shiftStock.productName,
+          openingStock: shiftStock.openingStock,
+          soldQty: shiftStock.soldQty,
+          physicalStock: shiftStock.physicalStock,
+        })
+        .from(shiftStock)
+        .where(eq(shiftStock.shiftId, shiftId));
+
+      const reopenedAt = new Date();
+      const [updated] = await tx
+        .update(shifts)
+        .set({
+          status: "OPEN",
+          settlementStatus: null,
+          settledById: null,
+          settledAt: null,
+          actualSettlement: null,
+          settlementNote: null,
+          closedAt: null,
+          closingCash: null,
+          expectedCash: null,
+          cashDifference: null,
+          reopenedAt,
+          reopenedById: adminId,
+          reopenReason: reason,
+          reopenCount: sql`${shifts.reopenCount} + 1`,
+        })
+        .where(and(eq(shifts.id, shiftId), eq(shifts.status, "CLOSED")))
+        .returning({
+          id: shifts.id,
+          reopenCount: shifts.reopenCount,
+        });
+
+      if (!updated) {
+        throw new ServiceError("Shift ini baru saja dibuka kembali.", 409);
+      }
+
+      await tx
+        .update(shiftStock)
+        .set({ physicalStock: null })
+        .where(eq(shiftStock.shiftId, shiftId));
+
+      await recordAudit(
+        {
+          actorId: adminId,
+          action: AUDIT_ACTIONS.SHIFT_REOPEN,
+          entityType: AUDIT_ENTITY_TYPES.SHIFT,
+          entityId: shiftId,
+          reason,
+          before: {
+            status: shift.status,
+            settlementStatus: shift.settlementStatus,
+            closedAt: shift.closedAt?.toISOString() ?? null,
+            closingCash: shift.closingCash,
+            expectedCash: shift.expectedCash,
+            cashDifference: shift.cashDifference,
+            actualSettlement: shift.actualSettlement,
+            settlementNote: shift.settlementNote,
+            settledAt: shift.settledAt?.toISOString() ?? null,
+            settledById: shift.settledById,
+            reopenCount: shift.reopenCount,
+            totals: {
+              totalSales: shift.totalSales,
+              totalCashSales: shift.totalCashSales,
+              totalQrisSales: shift.totalQrisSales,
+              totalTransactions: shift.totalTransactions,
+              totalItemsSold: shift.totalItemsSold,
+            },
+            stock: stockBefore,
+          },
+          after: {
+            status: "OPEN",
+            settlementStatus: null,
+            closedAt: null,
+            closingCash: null,
+            expectedCash: null,
+            cashDifference: null,
+            reopenedAt: reopenedAt.toISOString(),
+            reopenedById: adminId,
+            reopenCount: updated.reopenCount,
+            physicalStockCleared: true,
+            reason,
+          },
+        },
+        tx,
+      );
+
+      return {
+        shiftId,
+        reopenedAt: reopenedAt.toISOString(),
+        reopenCount: updated.reopenCount,
+      };
+    });
+  } catch (error) {
+    // Balapan dengan staff yang membuka shift baru: index satu-shift-OPEN
+    // menangkapnya, jadi ubah jadi pesan 409 yang bisa dipahami admin.
+    if (isUniqueViolation(error, "shifts_one_open_per_staff")) {
+      throw new ServiceError(
+        "Staff ini baru saja membuka shift lain. Tutup shift tersebut dulu.",
+        409,
+      );
+    }
+    throw error;
+  }
 }
 
 /**
