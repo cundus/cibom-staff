@@ -12,7 +12,11 @@ import { likePattern, type TableQuery } from "./shared";
 /** Kategori aktif untuk pilihan staff saat mencatat pengeluaran. */
 export async function getActiveExpenseCategoryOptions() {
   return db
-    .select({ id: expenseCategories.id, name: expenseCategories.name })
+    .select({
+      id: expenseCategories.id,
+      name: expenseCategories.name,
+      maxAmount: expenseCategories.maxAmount,
+    })
     .from(expenseCategories)
     .where(eq(expenseCategories.isActive, true))
     .orderBy(asc(expenseCategories.sortOrder), asc(expenseCategories.name));
@@ -28,6 +32,7 @@ export async function getExpenseCategoryList() {
     .select({
       id: expenseCategories.id,
       name: expenseCategories.name,
+      maxAmount: expenseCategories.maxAmount,
       isActive: expenseCategories.isActive,
       sortOrder: expenseCategories.sortOrder,
       createdAt: expenseCategories.createdAt,
@@ -42,14 +47,23 @@ export type ExpenseCategoryRow = Awaited<
   ReturnType<typeof getExpenseCategoryList>
 >[number];
 
-/** Kategori aktif dengan id ini ada? */
-export async function isActiveExpenseCategory(id: string) {
+/** Ambil kategori aktif beserta batas nominalnya; `null` bila tidak ada/nonaktif. */
+export async function getActiveExpenseCategory(id: string) {
   const [row] = await db
-    .select({ id: expenseCategories.id })
+    .select({
+      id: expenseCategories.id,
+      name: expenseCategories.name,
+      maxAmount: expenseCategories.maxAmount,
+    })
     .from(expenseCategories)
     .where(and(eq(expenseCategories.id, id), eq(expenseCategories.isActive, true)))
     .limit(1);
-  return Boolean(row);
+  return row ?? null;
+}
+
+/** Kategori aktif dengan id ini ada? */
+export async function isActiveExpenseCategory(id: string) {
+  return Boolean(await getActiveExpenseCategory(id));
 }
 
 export async function expenseCategoryExists(id: string) {
@@ -78,10 +92,16 @@ export async function countPendingExpenses() {
     .select({
       count: sql<number>`count(*)`.mapWith(Number),
       amount: sql<number>`coalesce(sum(${shiftExpenses.amount}), 0)`.mapWith(Number),
+      aboveLimitCount:
+        sql<number>`count(*) filter (where ${shiftExpenses.isAboveLimit})`.mapWith(Number),
     })
     .from(shiftExpenses)
     .where(eq(shiftExpenses.status, "PENDING"));
-  return { count: row?.count ?? 0, amount: row?.amount ?? 0 };
+  return {
+    count: row?.count ?? 0,
+    amount: row?.amount ?? 0,
+    aboveLimitCount: row?.aboveLimitCount ?? 0,
+  };
 }
 
 export const EXPENSE_APPROVAL_SORT_KEYS = ["createdAt", "amount"] as const;
@@ -96,12 +116,14 @@ export async function listExpenseApprovals(
   table: TableQuery<ExpenseApprovalSortKey>,
 ) {
   const reviewer = sql<string | null>`(select ${users.name} from ${users} where ${users.id} = ${shiftExpenses.reviewedById})`;
+  const shiftExpenseCount = sql<number>`(select count(*) from ${shiftExpenses} se2 where se2.shift_id = ${shiftExpenses.shiftId} and se2.status <> 'REJECTED')`;
   const clauses: SQL[] = [eq(shiftExpenses.status, status)];
   if (table.q) {
     const pattern = likePattern(table.q);
     clauses.push(
       or(
         ilike(shiftExpenses.description, pattern),
+        ilike(shiftExpenses.limitReason, pattern),
         ilike(expenseCategories.name, pattern),
         ilike(users.name, pattern),
         ilike(branches.name, pattern),
@@ -119,6 +141,8 @@ export async function listExpenseApprovals(
         shiftId: shiftExpenses.shiftId,
         description: shiftExpenses.description,
         amount: shiftExpenses.amount,
+        isAboveLimit: shiftExpenses.isAboveLimit,
+        limitReason: shiftExpenses.limitReason,
         status: shiftExpenses.status,
         categoryName: expenseCategories.name,
         reviewNote: shiftExpenses.reviewNote,
@@ -126,6 +150,8 @@ export async function listExpenseApprovals(
         reviewerName: reviewer,
         createdAt: shiftExpenses.createdAt,
         shiftStatus: shifts.status,
+        shiftClosedAt: shifts.closedAt,
+        shiftExpenseCount: shiftExpenseCount.mapWith(Number),
         staffName: users.name,
         branchName: branches.name,
       })
@@ -159,6 +185,7 @@ export async function listExpenseApprovals(
       ...row,
       createdAt: row.createdAt.toISOString(),
       reviewedAt: row.reviewedAt?.toISOString() ?? null,
+      shiftClosedAt: row.shiftClosedAt?.toISOString() ?? null,
     })),
     total: summary?.count ?? 0,
     totalAmount: summary?.amount ?? 0,

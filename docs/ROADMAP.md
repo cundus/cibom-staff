@@ -1,6 +1,6 @@
 # Roadmap CIBOM Staff
 
-Terakhir diperbarui: 1 Desember 2026.
+Terakhir diperbarui: 2 Desember 2026.
 
 Dokumen ini berisi rencana pelengkapan fitur dan struktur navigasi yang dituju. Urutan fase mengikuti risiko bisnis: tutup celah kerugian dulu (lihat [`AUDIT-FRAUD.md`](AUDIT-FRAUD.md)), baru tambah kapabilitas baru.
 
@@ -29,8 +29,8 @@ Semua menu didefinisikan di `src/lib/navigation.ts` (`navGroups`). Setiap item m
 | --- | --- | --- |
 | Staff | Ruang jualan | Beranda, Jualan, Riwayat shift |
 | Staff | Kinerja* | Jadwal*, Target & komisi* |
-| Admin/Supervisor | Pantau | Ringkasan, Shift berjalan*, Laporan penjualan (sub-menu tambahan: Stok & sisa*, Kinerja staff*, Kas & setoran*, Rekap bulanan*) |
-| Admin/Supervisor | Persetujuan* | Pengeluaran*, Setoran*, Pengajuan master* |
+| Admin/Supervisor | Pantau | Ringkasan, Shift berjalan*, Laporan penjualan |
+| Admin/Supervisor | Persetujuan | Pengeluaran, Rekonsiliasi QRIS, Setoran shift, Pengajuan master* |
 | Admin | Inventori* | Stok pusat*, Distribusi*, Retur & waste* |
 | Admin | Data master | Produk, Kategori*, Cabang, Staff |
 | Admin | Sistem* | Audit log*, Pengaturan* |
@@ -46,7 +46,7 @@ Sumber: [`AUDIT-FRAUD.md`](AUDIT-FRAUD.md). Ini prioritas tertinggi karena celah
 - [ ] **Persetujuan pengeluaran** (F01). Status `PENDING/APPROVED/REJECTED`, foto bukti, dan batas nominal. Hanya pengeluaran yang disetujui mengurangi kewajiban setor. → menu *Persetujuan › Pengeluaran*.
   - [x] Status `PENDING/APPROVED/REJECTED`, kategori terkelola, halaman *Persetujuan › Pengeluaran*, dan selisih final terhadap kewajiban setor (LAPORAN-TRACKER L11).
   - [ ] Foto bukti (L15, ditunda: butuh penyimpanan file).
-  - [ ] Batas nominal dan notifikasi pengeluaran berulang (L16).
+  - [x] Batas nominal per kategori (wajib alasan tambahan bila terlampaui) dan penanda pengeluaran berulang / menjelang tutup shift (LAPORAN-TRACKER L16).
 - [ ] **Bukti QRIS** (F03). Wajib nomor referensi atau foto bukti per transaksi QRIS, ditambah rekonsiliasi dengan mutasi rekening.
   - [x] Nomor referensi QRIS (ditandai bila kosong), antrian rekonsiliasi mutasi `PENDING/VERIFIED/DISPUTED`, ekspor CSV mutasi QRIS, dan QRIS bermasalah menambah kewajiban setor final (LAPORAN-TRACKER L12).
   - [ ] Foto bukti QRIS (L15, ditunda: butuh penyimpanan file).
@@ -77,7 +77,7 @@ Hasil review fitur laporan (1 Desember 2026). Laporan yang ada sudah cukup untuk
 
 - [x] **Tahap 1, perbaikan laporan yang ada** (L01–L05): pengelompokan produk per ID, cabang tanpa penjualan tetap tampil, keterangan dasar tanggal, filter riwayat shift, dan perbandingan dengan periode sebelumnya.
 - [x] **Tahap 2, laporan baru dari data yang sudah ada** (L06–L10): *Stok & sisa*, *Kinerja staff*, *Kas & setoran*, *Rekap bulanan*, dan pola jam ramai. Tidak perlu perubahan skema.
-- [ ] **Tahap 3, butuh perubahan skema** (L11–L13): kategori pengeluaran (bersama F01), referensi QRIS (F03), dan setoran aktual (F04). Dikerjakan bersama Fase 1.
+- [x] **Tahap 3, butuh perubahan skema** (L11–L13, L16): kategori & batas nominal pengeluaran (bersama F01), referensi & rekonsiliasi QRIS (F03), serta setoran aktual & stok fisik (F04). Sisa L15 (foto bukti) ditunda menunggu penyimpanan file.
 - [x] **Optimasi** (L14): index tambahan untuk filter staff dan pengeluaran.
 
 ## Fase 3 — Inventori

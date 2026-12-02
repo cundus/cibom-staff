@@ -69,6 +69,7 @@ export const GET = withRouteErrors(async function GET(request: Request) {
         expense: parseExpenseListFilter({
           status: url.searchParams.get("status"),
           kategori: url.searchParams.get("kategori"),
+          anomali: url.searchParams.get("anomali"),
         }),
       },
     );

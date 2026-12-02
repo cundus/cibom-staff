@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ClipboardCheck } from "lucide-react";
+import { ClipboardCheck, TriangleAlert } from "lucide-react";
 import { DataTable, type DataTableColumn } from "@/components/data-table";
 import { Badge } from "@/components/ui/badge";
 import { PageHeader } from "@/components/ui/page-header";
@@ -10,6 +10,7 @@ import {
   tableHref,
   type RawSearchParams,
 } from "@/lib/data-table";
+import { detectExpenseAnomalies } from "@/lib/expense-rules";
 import { formatDateTime, formatRupiah } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import {
@@ -37,23 +38,52 @@ function baseColumns(): DataTableColumn<Row>[] {
     {
       id: "description",
       header: "Pengeluaran",
-      cell: (row) => (
-        <div className="min-w-0">
-          <p className="flex flex-wrap items-center gap-1.5 font-semibold">
-            <span className="break-words">{row.description}</span>
-            <Badge tone="neutral" className="px-1.5 py-0.5 text-[8px]">
-              {row.categoryName ?? "Tanpa kategori"}
-            </Badge>
-          </p>
-          <p className="mt-0.5 text-[9px] text-muted-foreground">
-            {row.staffName} · {row.branchName}
-            {row.shiftStatus === "CLOSED" ? " · shift sudah ditutup" : " · shift berjalan"}
-          </p>
-          {row.reviewNote ? (
-            <p className="mt-0.5 text-[9px] text-muted-foreground italic">“{row.reviewNote}”</p>
-          ) : null}
-        </div>
-      ),
+      cell: (row) => {
+        const flags = detectExpenseAnomalies({
+          isAboveLimit: row.isAboveLimit,
+          shiftExpenseCount: row.shiftExpenseCount,
+          createdAt: row.createdAt,
+          shiftClosedAt: row.shiftClosedAt,
+        });
+        return (
+          <div className="min-w-0">
+            <p className="flex flex-wrap items-center gap-1.5 font-semibold">
+              <span className="break-words">{row.description}</span>
+              <Badge tone="neutral" className="px-1.5 py-0.5 text-[8px]">
+                {row.categoryName ?? "Tanpa kategori"}
+              </Badge>
+              {flags.includes("ABOVE_LIMIT") ? (
+                <Badge tone="warning" className="px-1.5 py-0.5 text-[8px]">
+                  <TriangleAlert className="size-2.5" />
+                  Di atas batas
+                </Badge>
+              ) : null}
+              {flags.includes("REPEATED") ? (
+                <Badge tone="warning" className="px-1.5 py-0.5 text-[8px]">
+                  Berulang ({row.shiftExpenseCount}×)
+                </Badge>
+              ) : null}
+              {flags.includes("NEAR_CLOSE") ? (
+                <Badge tone="danger" className="px-1.5 py-0.5 text-[8px]">
+                  Jelang tutup shift
+                </Badge>
+              ) : null}
+            </p>
+            <p className="mt-0.5 text-[9px] text-muted-foreground">
+              {row.staffName} · {row.branchName}
+              {row.shiftStatus === "CLOSED" ? " · shift sudah ditutup" : " · shift berjalan"}
+            </p>
+            {row.limitReason ? (
+              <p className="mt-0.5 text-[9px] text-[#8a6107]">
+                Alasan nominal besar: “{row.limitReason}”
+              </p>
+            ) : null}
+            {row.reviewNote ? (
+              <p className="mt-0.5 text-[9px] text-muted-foreground italic">“{row.reviewNote}”</p>
+            ) : null}
+          </div>
+        );
+      },
     },
     {
       id: "createdAt",

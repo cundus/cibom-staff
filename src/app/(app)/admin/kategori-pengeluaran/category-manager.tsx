@@ -9,17 +9,35 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Field, Input } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
+import { MoneyInput } from "@/components/ui/money-input";
 import { apiRequest } from "@/lib/client-api";
-import { cn } from "@/lib/format";
+import { DEFAULT_EXPENSE_LIMIT } from "@/lib/expense-rules";
+import { cn, formatRupiah } from "@/lib/format";
 import type { ExpenseCategoryRow } from "@/queries";
 
-type CategoryForm = { name: string; sortOrder: string; isActive: boolean };
-
-type CategoryResponse = {
-  category: { id: string; name: string; isActive: boolean; sortOrder: number };
+type CategoryForm = {
+  name: string;
+  maxAmount: number;
+  sortOrder: string;
+  isActive: boolean;
 };
 
-const emptyForm: CategoryForm = { name: "", sortOrder: "", isActive: true };
+type CategoryResponse = {
+  category: {
+    id: string;
+    name: string;
+    maxAmount: number | null;
+    isActive: boolean;
+    sortOrder: number;
+  };
+};
+
+const emptyForm: CategoryForm = {
+  name: "",
+  maxAmount: 0,
+  sortOrder: "",
+  isActive: true,
+};
 
 function sortCategories(rows: ExpenseCategoryRow[]) {
   return [...rows].sort(
@@ -53,6 +71,7 @@ export function ExpenseCategoryManager({
     setEditing(category);
     setForm({
       name: category.name,
+      maxAmount: category.maxAmount ?? 0,
       sortOrder: String(category.sortOrder),
       isActive: category.isActive,
     });
@@ -68,7 +87,11 @@ export function ExpenseCategoryManager({
     setFields({});
 
     const sortOrder = form.sortOrder.trim() === "" ? undefined : Number(form.sortOrder);
-    const payload: Record<string, unknown> = { name: form.name, sortOrder };
+    const payload: Record<string, unknown> = {
+      name: form.name,
+      maxAmount: form.maxAmount > 0 ? form.maxAmount : null,
+      sortOrder,
+    };
     if (editing) payload.isActive = form.isActive;
 
     const result = editing
@@ -150,7 +173,10 @@ export function ExpenseCategoryManager({
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[13px] font-bold text-ink">{category.name}</p>
                   <p className="mt-0.5 text-[10px] text-muted-foreground">
-                    Urutan {category.sortOrder} · dipakai {category.expenseCount} kali
+                    Urutan {category.sortOrder} · batas wajar{" "}
+                    {formatRupiah(category.maxAmount ?? DEFAULT_EXPENSE_LIMIT)}
+                    {category.maxAmount === null ? " (bawaan)" : ""} · dipakai{" "}
+                    {category.expenseCount} kali
                   </p>
                 </div>
                 <Badge tone={category.isActive ? "success" : "danger"} dot className="shrink-0">
@@ -217,6 +243,19 @@ export function ExpenseCategoryManager({
               placeholder="mis. Bahan baku"
               autoFocus
               maxLength={40}
+            />
+          </Field>
+          <Field
+            label="Batas nominal wajar per pengeluaran"
+            htmlFor="category-max"
+            optional
+            hint={`Isi Rp 0 untuk memakai batas bawaan (${formatRupiah(DEFAULT_EXPENSE_LIMIT)}). Pengeluaran di atas batas ini wajib disertai alasan tambahan.`}
+            error={fields.maxAmount}
+          >
+            <MoneyInput
+              id="category-max"
+              value={form.maxAmount}
+              onValueChange={(value) => setForm((c) => ({ ...c, maxAmount: value }))}
             />
           </Field>
           <Field label="Urutan" htmlFor="category-order" optional error={fields.sortOrder}>

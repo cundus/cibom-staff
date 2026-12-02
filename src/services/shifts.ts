@@ -3,12 +3,13 @@ import type { z } from "zod";
 import { db } from "@/db";
 import {
   branches,
-  expenseCategories,
   products,
   shiftExpenses,
   shiftStock,
   shifts,
 } from "@/db/schema";
+import { effectiveExpenseLimit } from "@/lib/expense-rules";
+import { formatRupiah } from "@/lib/format";
 import { calculateExpectedCash } from "@/lib/shift-cash";
 import type {
   closeShiftSchema,
@@ -16,7 +17,7 @@ import type {
   settlementReviewSchema,
   shiftExpenseSchema,
 } from "@/lib/validation";
-import { isActiveExpenseCategory } from "@/queries/expenses";
+import { getActiveExpenseCategory } from "@/queries/expenses";
 import { getShiftTotals, lockOpenShift } from "@/queries/shifts";
 import { isUniqueViolation, ServiceError } from "./errors";
 
@@ -211,10 +212,20 @@ export async function addShiftExpense(
     if (!shift) {
       throw new ServiceError("Shift tidak ditemukan atau sudah ditutup.", 409);
     }
-    if (!(await isActiveExpenseCategory(input.categoryId))) {
+    const category = await getActiveExpenseCategory(input.categoryId);
+    if (!category) {
       throw new ServiceError("Kategori tidak tersedia. Muat ulang halaman.", 400, {
         categoryId: "Pilih kategori lain",
       });
+    }
+    const limit = effectiveExpenseLimit(category.maxAmount);
+    const isAboveLimit = input.amount > limit;
+    if (isAboveLimit && (!input.limitReason || input.limitReason.length < 5)) {
+      throw new ServiceError(
+        `Pengeluaran di atas batas wajar ${formatRupiah(limit)} wajib disertai alasan tambahan (min. 5 karakter).`,
+        400,
+        { limitReason: "Tulis alasan pengeluaran besar" },
+      );
     }
     const [created] = await tx
       .insert(shiftExpenses)
@@ -223,20 +234,19 @@ export async function addShiftExpense(
         categoryId: input.categoryId,
         description: input.description,
         amount: input.amount,
+        isAboveLimit,
+        limitReason: isAboveLimit ? (input.limitReason ?? null) : null,
       })
       .returning();
-    const [category] = await tx
-      .select({ name: expenseCategories.name })
-      .from(expenseCategories)
-      .where(eq(expenseCategories.id, input.categoryId))
-      .limit(1);
     return {
       id: created.id,
       shiftId: created.shiftId,
       categoryId: created.categoryId,
-      categoryName: category?.name ?? null,
+      categoryName: category.name,
       description: created.description,
       amount: created.amount,
+      isAboveLimit: created.isAboveLimit,
+      limitReason: created.limitReason,
       status: created.status,
       reviewNote: created.reviewNote,
       reviewedAt: null,

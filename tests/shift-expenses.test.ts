@@ -61,7 +61,7 @@ test("expenses persist, enforce ownership and update the final shift cash", asyn
     }
     await pool.query("INSERT INTO branches (id, name) VALUES ($1::uuid, $1::text)", [branchId]);
     await pool.query("INSERT INTO shifts (id, staff_id, branch_id, opening_cash) VALUES ($1, $2, $3, 100000)", [shiftId, staffId, branchId]);
-    await pool.query("INSERT INTO expense_categories (id, name, is_active) VALUES ($1::uuid, $1::text, true), ($2::uuid, $2::text, false)", [categoryId, inactiveCategoryId]);
+    await pool.query("INSERT INTO expense_categories (id, name, is_active, max_amount) VALUES ($1::uuid, $1::text, true, 10000), ($2::uuid, $2::text, false, null)", [categoryId, inactiveCategoryId]);
     const owner = await cookie(staffId);
     const admin = await cookie(adminId);
     const expense = { categoryId, description: "Beli es batu", amount: 20_000 };
@@ -70,14 +70,34 @@ test("expenses persist, enforce ownership and update the final shift cash", asyn
     assert.equal((await post("expenses", expense, await cookie(otherId))).status, 409);
     assert.equal((await post("expenses", { ...expense, amount: -1 }, owner)).status, 400);
     assert.equal((await post("expenses", { ...expense, categoryId: inactiveCategoryId }, owner)).status, 400);
-    const created: { id: string; status: string; categoryName: string }[] = [];
-    for (const amount of [20_000, 5_000]) {
+    const overLimit = await post("expenses", expense, owner);
+    assert.equal(overLimit.status, 400, "expense above the category limit needs a reason");
+    assert.ok((await overLimit.json()).fields?.limitReason);
+    const created: {
+      id: string;
+      status: string;
+      categoryName: string;
+      isAboveLimit: boolean;
+      limitReason: string | null;
+    }[] = [];
+    const first = await post(
+      "expenses",
+      { ...expense, limitReason: "Stok es habis mendadak" },
+      owner,
+    );
+    assert.equal(first.status, 201);
+    created.push((await first.json()).expense);
+    for (const amount of [5_000]) {
       const response = await post("expenses", { ...expense, amount }, owner);
       assert.equal(response.status, 201);
       created.push((await response.json()).expense);
     }
     assert.ok(created.every((row) => row.status === "PENDING" && row.categoryName === categoryId));
     const [big, small] = created;
+    assert.equal(big.isAboveLimit, true);
+    assert.equal(big.limitReason, "Stok es habis mendadak");
+    assert.equal(small.isAboveLimit, false);
+    assert.equal(small.limitReason, null);
     assert.equal((await review(big.id, { decision: "APPROVED" }, owner)).status, 403);
     assert.equal((await review(big.id, { decision: "REJECTED" }, admin)).status, 400);
     assert.equal((await review(big.id, { decision: "APPROVED" }, admin)).status, 200);

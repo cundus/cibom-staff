@@ -99,7 +99,11 @@ export default async function AdminDashboardPage() {
             >
               <span>
                 <span className="font-bold">{pendingExpenses.count} pengeluaran</span>{" "}
-                senilai {formatRupiah(pendingExpenses.amount)} menunggu persetujuan.
+                senilai {formatRupiah(pendingExpenses.amount)} menunggu persetujuan
+                {pendingExpenses.aboveLimitCount > 0
+                  ? ` (${pendingExpenses.aboveLimitCount} di atas batas)`
+                  : ""}
+                .
               </span>
               <span className="shrink-0 font-semibold">Proses →</span>
             </Link>

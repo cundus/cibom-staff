@@ -192,6 +192,8 @@ export const expenseCategories = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     name: text("name").notNull(),
+    /** Batas wajar sekali pengeluaran di kategori ini (L16, AUDIT F01); `null` = pakai batas bawaan. */
+    maxAmount: integer("max_amount"),
     isActive: boolean("is_active").notNull().default(true),
     sortOrder: integer("sort_order").notNull().default(0),
     createdById: uuid("created_by_id").references(() => users.id, {
@@ -206,6 +208,10 @@ export const expenseCategories = pgTable(
   },
   (table) => [
     uniqueIndex("expense_categories_name_unique").on(sql`lower(${table.name})`),
+    check(
+      "expense_categories_max_amount_positive",
+      sql`${table.maxAmount} is null or ${table.maxAmount} > 0`,
+    ),
   ],
 );
 
@@ -222,6 +228,10 @@ export const shiftExpenses = pgTable(
     }),
     description: text("description").notNull(),
     amount: integer("amount").notNull(),
+    /** Alasan tambahan wajib saat nominal melewati batas wajar kategori/sistem (L16). */
+    limitReason: text("limit_reason"),
+    /** Ditandai bila nominal melewati batas wajar saat dicatat (L16). */
+    isAboveLimit: boolean("is_above_limit").notNull().default(false),
     status: expenseStatusEnum("status").notNull().default("PENDING"),
     reviewedById: uuid("reviewed_by_id").references(() => users.id, {
       onDelete: "set null",

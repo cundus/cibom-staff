@@ -112,10 +112,23 @@ export const shiftExpenseSchema = z.object({
     .int("Nominal harus bilangan bulat")
     .min(1, "Pengeluaran harus lebih dari Rp 0")
     .max(500_000_000),
+  limitReason: z
+    .string()
+    .trim()
+    .max(200, "Alasan maksimal 200 karakter")
+    .optional()
+    .transform((value) => (value ? value : undefined)),
 });
 
 export const expenseCategorySchema = z.object({
   name: z.string().trim().min(2, "Nama kategori minimal 2 karakter").max(40),
+  maxAmount: z
+    .number()
+    .int("Batas nominal harus bilangan bulat")
+    .min(1_000, "Batas nominal minimal Rp 1.000")
+    .max(500_000_000)
+    .nullable()
+    .optional(),
   sortOrder: z.number().int().min(0).max(999).optional(),
 });
 

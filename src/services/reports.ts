@@ -1,4 +1,5 @@
 import { fillDailySeries } from "@/lib/daily-series";
+import { detectExpenseAnomalies } from "@/lib/expense-rules";
 import { calculateExpectedCash } from "@/lib/shift-cash";
 import { formatDateTime, jakartaRange } from "@/lib/format";
 import { isUuid } from "@/lib/validation";
@@ -81,9 +82,11 @@ export type ExpenseStatusParam = keyof typeof EXPENSE_STATUS_PARAMS;
 export function parseExpenseListFilter(raw: {
   status?: string | null;
   kategori?: string | null;
+  anomali?: string | null;
 }): ReportExpenseListFilter & {
   statusParam?: ExpenseStatusParam;
   categoryParam?: string;
+  flaggedParam?: "1";
 } {
   const statusParam =
     raw.status && raw.status in EXPENSE_STATUS_PARAMS
@@ -91,6 +94,7 @@ export function parseExpenseListFilter(raw: {
       : undefined;
   const categoryParam =
     raw.kategori === "tanpa" || isUuid(raw.kategori) ? raw.kategori : undefined;
+  const flaggedOnly = raw.anomali === "1";
   return {
     statusParam,
     status: statusParam ? EXPENSE_STATUS_PARAMS[statusParam] : undefined,
@@ -101,6 +105,8 @@ export function parseExpenseListFilter(raw: {
         : categoryParam === "tanpa"
           ? null
           : categoryParam,
+    flaggedOnly,
+    flaggedParam: flaggedOnly ? "1" : undefined,
   };
 }
 
@@ -943,9 +949,34 @@ export async function buildReportCsv(
         allRows("createdAt"),
       );
       if (rows.length > MAX_EXPORT_ROWS) tooManyRows();
+      const flagLabels = {
+        ABOVE_LIMIT: "Di atas batas",
+        REPEATED: "Berulang di shift",
+        NEAR_CLOSE: "Jelang tutup shift",
+      } as const;
       return csvFile(type, filters,
-        ["Waktu", "Cabang", "Staff", "Kategori", "Keterangan", "Jumlah", "Status", "Catatan admin", "Shift"],
-        rows.map((r) => [formatDateTime(r.createdAt), r.branchName, r.staffName, r.categoryName ?? "", r.description, r.amount, EXPENSE_STATUS_LABELS[r.status], r.reviewNote ?? "", r.shiftId]));
+        ["Waktu", "Cabang", "Staff", "Kategori", "Keterangan", "Jumlah", "Peringatan", "Alasan nominal besar", "Status", "Catatan admin", "Shift"],
+        rows.map((r) => {
+          const flags = detectExpenseAnomalies({
+            isAboveLimit: r.isAboveLimit,
+            shiftExpenseCount: r.shiftExpenseCount,
+            createdAt: r.createdAt,
+            shiftClosedAt: r.shiftClosedAt,
+          }).map((f) => flagLabels[f]).join("; ");
+          return [
+            formatDateTime(r.createdAt),
+            r.branchName,
+            r.staffName,
+            r.categoryName ?? "",
+            r.description,
+            r.amount,
+            flags,
+            r.limitReason ?? "",
+            EXPENSE_STATUS_LABELS[r.status],
+            r.reviewNote ?? "",
+            r.shiftId,
+          ];
+        }));
     }
 
     case "produk": {

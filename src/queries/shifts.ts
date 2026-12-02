@@ -188,6 +188,8 @@ async function getShiftExpenses(shiftId: string) {
       categoryName: expenseCategories.name,
       description: shiftExpenses.description,
       amount: shiftExpenses.amount,
+      isAboveLimit: shiftExpenses.isAboveLimit,
+      limitReason: shiftExpenses.limitReason,
       status: shiftExpenses.status,
       reviewNote: shiftExpenses.reviewNote,
       reviewedAt: shiftExpenses.reviewedAt,

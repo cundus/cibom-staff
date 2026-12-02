@@ -57,6 +57,13 @@
       "when": 1796180502614,
       "tag": "0007_shift_settlement",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796181301609,
+      "tag": "0008_expense_limits_and_alerts",
+      "breakpoints": true
     }
   ]
 }

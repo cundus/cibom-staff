@@ -481,21 +481,21 @@ async function main() {
     seed: 63,
   });
 
-  // Kategori awal sama dengan migrasi 0005 (TRUNCATE users CASCADE ikut
-  // mengosongkan tabel ini karena created_by_id).
+  // Kategori awal beserta batas wajar (L11, L16).
   const categories = await db
     .insert(expenseCategories)
     .values(
       [
-        ["Bahan baku", 1],
-        ["Kemasan", 2],
-        ["Es & air", 3],
-        ["Transport", 4],
-        ["Kebersihan", 5],
-        ["Lainnya", 99],
-      ].map(([name, sortOrder]) => ({
+        ["Bahan baku", 1, 100_000],
+        ["Kemasan", 2, 50_000],
+        ["Es & air", 3, 30_000],
+        ["Transport", 4, 50_000],
+        ["Kebersihan", 5, 30_000],
+        ["Lainnya", 99, 50_000],
+      ].map(([name, sortOrder, maxAmount]) => ({
         name: name as string,
         sortOrder: sortOrder as number,
+        maxAmount: maxAmount as number,
         createdById: admin.id,
       })),
     )
@@ -531,6 +531,15 @@ async function main() {
       description: "Plastik kresek dan sedotan",
       amount: 18_500,
       createdAt: new Date(Date.now() - 45 * 60 * 1000),
+    },
+    {
+      shiftId: activeShift.id,
+      categoryId: categoryId("Es & air"),
+      description: "Beli galon & es batu tambahan akhir pekan",
+      amount: 45_000,
+      isAboveLimit: true,
+      limitReason: "Pesanan minuman ramai sehingga stok es habis total",
+      createdAt: new Date(Date.now() - 15 * 60 * 1000),
     },
   ]);
 

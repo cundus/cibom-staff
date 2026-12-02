@@ -23,6 +23,10 @@ import {
   transactions,
   users,
 } from "@/db/schema";
+import {
+  NEAR_CLOSE_WINDOW_MINUTES,
+  REPEAT_EXPENSE_SHIFT_THRESHOLD,
+} from "@/lib/expense-rules";
 import { jakartaRange } from "@/lib/format";
 import { getAllBranchOptions } from "./branches";
 import { soldProductKey, soldProductName } from "./sales";
@@ -377,11 +381,13 @@ export type ExpenseStatus = (typeof EXPENSE_STATUSES)[number];
 export type ReportExpenseListFilter = {
   status?: ExpenseStatus;
   categoryId?: string | null;
+  flaggedOnly?: boolean;
 };
 
 /**
  * Pengeluaran dalam rentang filter (berdasarkan waktu pencatatan) dengan
- * pencarian keterangan/kategori/staff/cabang, filter status & kategori,
+ * pencarian keterangan/kategori/staff/cabang, filter status, kategori, dan
+ * anomali (di atas batas, berulang, atau menjelang tutup shift — L16),
  * sorting, dan pagination di database. `totalAmount` tidak menghitung yang
  * ditolak.
  */
@@ -389,6 +395,9 @@ export async function listReportExpenses(
   filters: ReportFilters & ReportExpenseListFilter,
   table: TableQuery<ReportExpenseSortKey>,
 ) {
+  const shiftExpenseCount = sql<number>`(select count(*) from ${shiftExpenses} se2 where se2.shift_id = ${shiftExpenses.shiftId} and se2.status <> 'REJECTED')`;
+  const nearCloseExpr = sql`${shifts.closedAt} is not null and ${shifts.closedAt} >= ${shiftExpenses.createdAt} and ${shifts.closedAt} - ${shiftExpenses.createdAt} <= interval '${sql.raw(String(NEAR_CLOSE_WINDOW_MINUTES))} minutes'`;
+
   const clauses = expenseFilterClauses(filters, { includeRejected: true });
   if (filters.status) clauses.push(eq(shiftExpenses.status, filters.status));
   if (filters.categoryId !== undefined) {
@@ -398,11 +407,21 @@ export async function listReportExpenses(
         : eq(shiftExpenses.categoryId, filters.categoryId),
     );
   }
+  if (filters.flaggedOnly) {
+    clauses.push(
+      or(
+        eq(shiftExpenses.isAboveLimit, true),
+        sql`${shiftExpenseCount} >= ${REPEAT_EXPENSE_SHIFT_THRESHOLD}`,
+        nearCloseExpr,
+      ) as SQL,
+    );
+  }
   if (table.q) {
     const pattern = likePattern(table.q);
     clauses.push(
       or(
         ilike(shiftExpenses.description, pattern),
+        ilike(shiftExpenses.limitReason, pattern),
         ilike(expenseCategories.name, pattern),
         ilike(users.name, pattern),
         ilike(branches.name, pattern),
@@ -422,10 +441,14 @@ export async function listReportExpenses(
         shiftId: shiftExpenses.shiftId,
         description: shiftExpenses.description,
         amount: shiftExpenses.amount,
+        isAboveLimit: shiftExpenses.isAboveLimit,
+        limitReason: shiftExpenses.limitReason,
         status: shiftExpenses.status,
         reviewNote: shiftExpenses.reviewNote,
         categoryName: expenseCategories.name,
         createdAt: shiftExpenses.createdAt,
+        shiftClosedAt: shifts.closedAt,
+        shiftExpenseCount: shiftExpenseCount.mapWith(Number),
         branchName: branches.name,
         staffName: users.name,
       })
@@ -456,7 +479,11 @@ export async function listReportExpenses(
   ]);
 
   return {
-    rows: rows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString() })),
+    rows: rows.map((row) => ({
+      ...row,
+      createdAt: row.createdAt.toISOString(),
+      shiftClosedAt: row.shiftClosedAt?.toISOString() ?? null,
+    })),
     total: summary?.count ?? 0,
     totalAmount: summary?.amount ?? 0,
   };

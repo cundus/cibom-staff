@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Tags, Wallet } from "lucide-react";
+import { Tags, TriangleAlert, Wallet } from "lucide-react";
 import { DataTable, type DataTableColumn } from "@/components/data-table";
 import { ReportDetailPage } from "@/components/report-page";
 import { Badge } from "@/components/ui/badge";
@@ -10,6 +10,7 @@ import {
   tableHref,
   type RawSearchParams,
 } from "@/lib/data-table";
+import { detectExpenseAnomalies } from "@/lib/expense-rules";
 import { formatDateTime, formatRupiah } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { listReportExpenses, REPORT_EXPENSE_SORT_KEYS } from "@/queries";
@@ -39,22 +40,51 @@ const columns: DataTableColumn<ExpenseRow>[] = [
   {
     id: "description",
     header: "Keterangan",
-    cell: (expense) => (
-      <div className="min-w-0">
-        <p className="font-semibold break-words">{expense.description}</p>
-        <p className="mt-0.5 flex flex-wrap items-center gap-1 text-[9px] text-muted-foreground">
-          <Badge tone="neutral" className="px-1.5 py-0.5 text-[8px]">
-            {expense.categoryName ?? "Tanpa kategori"}
-          </Badge>
-          <span className="md:hidden">
-            {expense.branchName} · {expense.staffName}
-          </span>
-        </p>
-        {expense.status === "REJECTED" && expense.reviewNote ? (
-          <p className="mt-0.5 text-[9px] text-berry">Ditolak: {expense.reviewNote}</p>
-        ) : null}
-      </div>
-    ),
+    cell: (expense) => {
+      const flags = detectExpenseAnomalies({
+        isAboveLimit: expense.isAboveLimit,
+        shiftExpenseCount: expense.shiftExpenseCount,
+        createdAt: expense.createdAt,
+        shiftClosedAt: expense.shiftClosedAt,
+      });
+      return (
+        <div className="min-w-0">
+          <p className="font-semibold break-words">{expense.description}</p>
+          <p className="mt-0.5 flex flex-wrap items-center gap-1 text-[9px] text-muted-foreground">
+            <Badge tone="neutral" className="px-1.5 py-0.5 text-[8px]">
+              {expense.categoryName ?? "Tanpa kategori"}
+            </Badge>
+            {flags.includes("ABOVE_LIMIT") ? (
+              <Badge tone="warning" className="px-1.5 py-0.5 text-[8px]">
+                <TriangleAlert className="size-2.5" />
+                Di atas batas
+              </Badge>
+            ) : null}
+            {flags.includes("REPEATED") ? (
+              <Badge tone="warning" className="px-1.5 py-0.5 text-[8px]">
+                Berulang ({expense.shiftExpenseCount}×)
+              </Badge>
+            ) : null}
+            {flags.includes("NEAR_CLOSE") ? (
+              <Badge tone="danger" className="px-1.5 py-0.5 text-[8px]">
+                Jelang tutup
+              </Badge>
+            ) : null}
+            <span className="md:hidden">
+              {expense.branchName} · {expense.staffName}
+            </span>
+          </p>
+          {expense.limitReason ? (
+            <p className="mt-0.5 text-[9px] text-[#8a6107]">
+              Alasan nominal besar: {expense.limitReason}
+            </p>
+          ) : null}
+          {expense.status === "REJECTED" && expense.reviewNote ? (
+            <p className="mt-0.5 text-[9px] text-berry">Ditolak: {expense.reviewNote}</p>
+          ) : null}
+        </div>
+      );
+    },
   },
   {
     id: "createdAt",
@@ -132,6 +162,7 @@ export default async function ReportExpensesPage({
   const expenseFilter = parseExpenseListFilter({
     status: firstValue(params.status),
     kategori: firstValue(params.kategori),
+    anomali: firstValue(params.anomali),
   });
   const [{ rows, total, totalAmount }, categories] = await Promise.all([
     listReportExpenses({ ...context.filters, ...expenseFilter }, state),
@@ -156,6 +187,7 @@ export default async function ReportExpensesPage({
       extraParams={{
         status: expenseFilter.statusParam,
         kategori: expenseFilter.categoryParam,
+        anomali: expenseFilter.flaggedParam,
       }}
     >
       <section className="card p-4 sm:p-5">
@@ -258,6 +290,19 @@ export default async function ReportExpensesPage({
                 );
               })}
             </div>
+            <Link
+              href={filterHref({ anomali: expenseFilter.flaggedOnly ? null : "1" })}
+              scroll={false}
+              aria-current={expenseFilter.flaggedOnly ? "true" : undefined}
+              className={cn(
+                "rounded-full border px-2.5 py-1 text-[10px] font-semibold transition",
+                expenseFilter.flaggedOnly
+                  ? "border-espresso bg-espresso text-white"
+                  : "border-line bg-white text-muted-foreground hover:text-ink",
+              )}
+            >
+              Perlu perhatian
+            </Link>
             {selectedCategory ? (
               <Link
                 href={filterHref({ kategori: null })}

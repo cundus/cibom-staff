@@ -23,6 +23,7 @@ const nameTaken = () => new ServiceError(NAME_TAKEN, 409, { name: NAME_TAKEN });
 const categoryColumns = {
   id: expenseCategories.id,
   name: expenseCategories.name,
+  maxAmount: expenseCategories.maxAmount,
   isActive: expenseCategories.isActive,
   sortOrder: expenseCategories.sortOrder,
 };
@@ -34,7 +35,12 @@ export async function createExpenseCategory(input: CategoryInput, createdById: s
     () =>
       db
         .insert(expenseCategories)
-        .values({ name: input.name, sortOrder: input.sortOrder ?? 0, createdById })
+        .values({
+          name: input.name,
+          maxAmount: input.maxAmount ?? null,
+          sortOrder: input.sortOrder ?? 0,
+          createdById,
+        })
         .returning(categoryColumns),
     nameTaken,
   );
@@ -56,6 +62,7 @@ export async function updateExpenseCategory(id: string, input: CategoryUpdateInp
         .update(expenseCategories)
         .set({
           name: input.name,
+          maxAmount: input.maxAmount ?? null,
           sortOrder: input.sortOrder ?? 0,
           isActive: input.isActive,
           updatedAt: new Date(),

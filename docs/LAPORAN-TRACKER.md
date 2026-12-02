@@ -1,6 +1,6 @@
 # Tracker Kelengkapan Laporan
 
-Terakhir diperbarui: 1 Desember 2026.
+Terakhir diperbarui: 2 Desember 2026.
 
 Dokumen ini memantau pekerjaan kelengkapan fitur laporan admin (`/admin/laporan`). Ringkasannya ada di [`ROADMAP.md`](ROADMAP.md) bagian *Kelengkapan laporan*. Perbarui kolom **Status** di tabel ringkasan dan isi **Log progres** setiap ada tugas yang dimulai atau selesai.
 
@@ -25,7 +25,7 @@ Status: `Belum` · `Dikerjakan` · `Review` · `Selesai` · `Ditunda`
 | L13 | Setoran aktual vs kas wajib setor | 3 | Sedang | Selesai | Bersama F04 |
 | L14 | Index tambahan untuk filter laporan | Optimasi | Rendah | Selesai | |
 | L15 | Foto bukti pengeluaran dan QRIS | 3 | Sedang | Ditunda | Butuh penyimpanan file |
-| L16 | Batas nominal dan notifikasi pengeluaran berulang | 3 | Rendah | Belum | Sisa F01 |
+| L16 | Batas nominal dan notifikasi pengeluaran berulang | 3 | Rendah | Selesai | Sisa F01 |
 
 ## Kondisi awal (hasil review)
 
@@ -138,6 +138,7 @@ Keputusan (1 Des 2026): dikerjakan bertahap mulai L11 + F01; kategori pengeluara
 ### L16. Batas nominal dan notifikasi pengeluaran berulang
 
 - **Rencana:** sisa perbaikan F01 dari audit, mis. pengeluaran di atas batas tertentu ditandai khusus atau butuh alasan tambahan, dan peringatan untuk pola pengeluaran berulang menjelang tutup shift.
+- **Dikerjakan:** kolom `max_amount` di `expense_categories` (dikelola admin di *Data master › Kategori pengeluaran*, cadangan bawaan Rp 50.000) serta `is_above_limit` dan `limit_reason` di `shift_expenses` (migrasi `0008_expense_limits_and_alerts.sql`). Pengeluaran di atas batas wajar wajib disertai alasan tambahan saat dicatat staff. Sistem menandai anomali di antrian persetujuan & laporan *Pengeluaran* (filter *Perlu perhatian* `anomali=1` + CSV): di atas batas nominal, berulang dalam satu shift (≥3×), dan dicatat dalam 30 menit menjelang tutup shift.
 
 ### L13. Setoran aktual vs kas wajib setor
 
@@ -176,3 +177,4 @@ Keputusan (1 Des 2026): dikerjakan bertahap mulai L11 + F01; kategori pengeluara
 | 1 Des 2026 | — | Perbaikan ikutan: test membuat JWT tanpa klaim `ver` sejak T06 sehingga selalu 401 (sekarang `ver: 0`); seed ikut mengosongkan `expense_categories` lewat `TRUNCATE users CASCADE`, sekarang kategori awal diisi ulang plus 2 contoh pengeluaran pending di shift aktif. |
 | 2 Des 2026 | L12 | Referensi QRIS & rekonsiliasi F03: input referensi opsional di POS, status `PENDING/VERIFIED/DISPUTED`, halaman *Persetujuan › Rekonsiliasi QRIS*, endpoint `PATCH /api/admin/transactions/[id]/qris`, kewajiban setor final memperhitungkan QRIS bermasalah, ringkasan + filter tanpa referensi + ekspor CSV `qris` di laporan *Pembayaran*, migrasi `0006_qris_reconciliation.sql`. |
 | 2 Des 2026 | L13 | Serah-terima stok fisik & verifikasi setoran F04: hitung stok fisik tiap produk saat tutup shift, status setoran `PENDING/VERIFIED`, halaman *Persetujuan › Setoran shift*, endpoint `PATCH /api/admin/shifts/[id]/settlement` (wajib catatan bila selisih, ditahan selama masih ada pengeluaran/QRIS pending), kolom setoran aktual di *Kas & setoran* dan selisih fisik di *Stok & sisa* + CSV, migrasi `0007_shift_settlement.sql`. |
+| 2 Des 2026 | L16 | Batas nominal wajar per kategori pengeluaran (`expense_categories.max_amount`), alasan tambahan wajib bila di atas batas (`is_above_limit`, `limit_reason`), deteksi & penanda pengeluaran berulang (≥3× per shift) serta menjelang tutup shift (≤30 menit), filter *Perlu perhatian* (`anomali=1`) di laporan *Pengeluaran* + CSV, migrasi `0008_expense_limits_and_alerts.sql`. |
