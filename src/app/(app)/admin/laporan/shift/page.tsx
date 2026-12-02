@@ -3,6 +3,7 @@ import Link from "next/link";
 import { CalendarRange, Scale } from "lucide-react";
 import { DataTable, type DataTableColumn } from "@/components/data-table";
 import { Avatar } from "@/components/ui/avatar";
+import { ReversalBadge } from "@/components/reversal-badge";
 import { Badge } from "@/components/ui/badge";
 import { ReportDetailPage } from "@/components/report-page";
 import { requireAdmin } from "@/lib/auth";
@@ -44,6 +45,13 @@ const columns: DataTableColumn<ShiftRow>[] = [
           >
             {shift.status === "OPEN" ? "Aktif" : "Selesai"}
           </Badge>
+          {shift.reopenCount > 0 ? (
+            <ReversalBadge
+              kind="reopened"
+              count={shift.reopenCount}
+              className="px-1.5 py-0.5 text-[8px]"
+            />
+          ) : null}
         </p>
         <p className="mt-0.5 text-[9px] text-muted-foreground">
           {formatTime(shift.openedAt)}

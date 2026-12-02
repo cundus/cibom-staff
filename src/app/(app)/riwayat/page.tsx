@@ -13,6 +13,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { EmptyState } from "@/components/ui/empty-state";
+import { ReversalBadge } from "@/components/reversal-badge";
 import { Badge } from "@/components/ui/badge";
 import { buttonClass } from "@/components/ui/button";
 import { requireStaff } from "@/lib/auth";
@@ -205,6 +206,13 @@ export default async function HistoryPage() {
                           >
                             {difference === 0 ? "Kas pas" : "Ada selisih"}
                           </Badge>
+                          {shift.reopenCount > 0 ? (
+                            <ReversalBadge
+                              kind="reopened"
+                              count={shift.reopenCount}
+                              className="px-1.5 py-0.5 text-[8px]"
+                            />
+                          ) : null}
                         </div>
                         <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-muted-foreground">
                           <span className="flex items-center gap-1">

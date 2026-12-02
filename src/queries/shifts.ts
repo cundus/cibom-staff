@@ -467,6 +467,7 @@ export async function getStaffShiftHistory(staffId: string, limit = 30) {
       totalQrisSales: shifts.totalQrisSales,
       totalTransactions: shifts.totalTransactions,
       totalItemsSold: shifts.totalItemsSold,
+      reopenCount: shifts.reopenCount,
       branchName: branches.name,
     })
     .from(shifts)

@@ -21,6 +21,7 @@ import {
   ReportMobileNav,
 } from "@/components/report-page";
 import { Avatar } from "@/components/ui/avatar";
+import { ReversalBadge } from "@/components/reversal-badge";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PeriodChange } from "@/components/ui/period-change";
@@ -357,6 +358,13 @@ export default async function ReportsPage({
                             >
                               {shift.status === "OPEN" ? "Aktif" : "Selesai"}
                             </Badge>
+                            {shift.reopenCount > 0 ? (
+                              <ReversalBadge
+                                kind="reopened"
+                                count={shift.reopenCount}
+                                className="px-1.5 py-0.5 text-[8px]"
+                              />
+                            ) : null}
                           </p>
                           <p className="mt-0.5 text-[9px] text-muted-foreground">
                             {formatTime(shift.openedAt)}
@@ -532,19 +540,30 @@ export default async function ReportsPage({
                       <div className="min-w-0">
                         <p className="break-words text-xs font-semibold text-ink">
                           {expense.description}
-                          {expense.status !== "APPROVED" ? (
+                          {expense.status === "CANCELLED" ? (
+                            <ReversalBadge
+                              kind="cancelled"
+                              className="ml-1.5 px-1.5 py-0.5 align-middle text-[8px]"
+                            />
+                          ) : expense.status !== "APPROVED" ? (
                             <Badge
-                              tone={expense.status === "PENDING" ? "warning" : "danger"}
+                              tone={
+                                expense.status === "PENDING"
+                                  ? "warning"
+                                  : "danger"
+                              }
                               className="ml-1.5 px-1.5 py-0.5 align-middle text-[8px]"
                             >
-                              {expense.status === "PENDING" ? "Menunggu" : "Ditolak"}
+                              {expense.status === "PENDING"
+                                ? "Menunggu"
+                                : "Ditolak"}
                             </Badge>
                           ) : null}
                         </p>
                         <p className="mt-1 break-words text-[10px] text-muted-foreground">{expense.branchName} · {expense.staffName}</p>
                         <p className="mt-0.5 text-[10px] text-muted-foreground">{formatDateTime(expense.createdAt)}</p>
                       </div>
-                      <span className={`shrink-0 text-xs font-bold ${expense.status === "REJECTED" ? "text-muted-foreground line-through" : "text-berry"}`}>{formatRupiah(expense.amount)}</span>
+                      <span className={`shrink-0 text-xs font-bold ${expense.status === "REJECTED" || expense.status === "CANCELLED" ? "text-muted-foreground line-through" : "text-berry"}`}>{formatRupiah(expense.amount)}</span>
                     </Link>
                   ))}
                 </div>

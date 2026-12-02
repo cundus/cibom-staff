@@ -199,6 +199,7 @@ export async function getTransactionDetail(id: string) {
       branchName: branches.name,
       shiftId: shifts.id,
       shiftStatus: shifts.status,
+      shiftSettlementStatus: shifts.settlementStatus,
       shiftOpenedAt: shifts.openedAt,
       shiftClosedAt: shifts.closedAt,
     })
@@ -357,6 +358,7 @@ export async function listQrisApprovals(
         reviewerName: reviewer,
         createdAt: transactions.createdAt,
         shiftStatus: shifts.status,
+        settlementStatus: shifts.settlementStatus,
         staffName: users.name,
         branchName: branches.name,
       })

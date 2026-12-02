@@ -16,6 +16,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { ShiftExpenses } from "@/components/shift-expenses";
+import { ReversalBadge } from "@/components/reversal-badge";
 import { calculateExpectedCash } from "@/lib/shift-cash";
 import { PrintButton } from "@/components/print-button";
 import { Avatar } from "@/components/ui/avatar";
@@ -332,9 +333,10 @@ export default async function ShiftDetailPage({
                             </span>
                           ) : null}
                           {transaction.status === "VOID" ? (
-                            <Badge tone="danger" className="px-1.5 py-0.5 text-[8px]">
-                              Dibatalkan
-                            </Badge>
+                            <ReversalBadge
+                              kind="cancelled"
+                              className="px-1.5 py-0.5 text-[8px]"
+                            />
                           ) : null}
                         </p>
                         <div className="mt-1.5 space-y-1">
@@ -503,12 +505,20 @@ export default async function ShiftDetailPage({
                       </Badge>
                     </div>
                     {shift.settlementReopenCount > 0 ? (
-                      <p className="text-[10px] leading-relaxed text-[#8a6107]">
-                        Dibuka kembali {shift.settlementReopenCount}×
-                        {shift.settlementReopenReason
-                          ? ` · ${shift.settlementReopenReason}`
-                          : ""}
-                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5 text-[10px] leading-relaxed text-[#8a6107]">
+                        <ReversalBadge
+                          kind={
+                            shift.settlementStatus === "VERIFIED"
+                              ? "reopened"
+                              : "awaiting-review"
+                          }
+                          count={shift.settlementReopenCount}
+                          className="px-1.5 py-0.5 text-[8px]"
+                        />
+                        {shift.settlementReopenReason ? (
+                          <span>{shift.settlementReopenReason}</span>
+                        ) : null}
+                      </div>
                     ) : null}
                     <div className="flex items-center justify-between text-[11px]">
                       <span className="text-muted-foreground">Kewajiban setor final</span>
@@ -689,11 +699,13 @@ export default async function ShiftDetailPage({
                 </span>
               </div>
               {shift.reopenCount > 0 ? (
-                <div className="rounded-xl bg-sun-soft px-2.5 py-2 text-[10px] leading-relaxed text-[#8a6107]">
-                  <span className="font-semibold">
-                    Dibuka kembali {shift.reopenCount}×
-                  </span>
-                  {shift.reopenReason ? ` · ${shift.reopenReason}` : ""}
+                <div className="flex flex-wrap items-center gap-1.5 rounded-xl bg-sun-soft px-2.5 py-2 text-[10px] leading-relaxed text-[#8a6107]">
+                  <ReversalBadge
+                    kind="reopened"
+                    count={shift.reopenCount}
+                    className="px-1.5 py-0.5 text-[8px]"
+                  />
+                  {shift.reopenReason ? <span>{shift.reopenReason}</span> : null}
                 </div>
               ) : null}
             </div>

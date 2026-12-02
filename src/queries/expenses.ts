@@ -154,6 +154,7 @@ export async function listExpenseApprovals(
         createdAt: shiftExpenses.createdAt,
         shiftStatus: shifts.status,
         shiftClosedAt: shifts.closedAt,
+        settlementStatus: shifts.settlementStatus,
         shiftExpenseCount: shiftExpenseCount.mapWith(Number),
         staffName: users.name,
         branchName: branches.name,

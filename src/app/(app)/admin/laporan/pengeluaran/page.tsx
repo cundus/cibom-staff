@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Tags, TriangleAlert, Wallet } from "lucide-react";
 import { DataTable, type DataTableColumn } from "@/components/data-table";
 import { ReportDetailPage } from "@/components/report-page";
+import { ReversalBadge } from "@/components/reversal-badge";
 import { Badge } from "@/components/ui/badge";
 import { requireAdmin } from "@/lib/auth";
 import {
@@ -71,6 +72,17 @@ const columns: DataTableColumn<ExpenseRow>[] = [
                 Jelang tutup
               </Badge>
             ) : null}
+            {expense.reviewReopenCount > 0 ? (
+              <ReversalBadge
+                kind={
+                  expense.status === "PENDING"
+                    ? "awaiting-review"
+                    : "reopened"
+                }
+                count={expense.reviewReopenCount}
+                className="px-1.5 py-0.5 text-[8px]"
+              />
+            ) : null}
             <span className="md:hidden">
               {expense.branchName} · {expense.staffName}
             </span>
@@ -86,6 +98,11 @@ const columns: DataTableColumn<ExpenseRow>[] = [
           {expense.status === "CANCELLED" && expense.cancelReason ? (
             <p className="mt-0.5 text-[9px] text-berry">
               Dibatalkan: {expense.cancelReason}
+            </p>
+          ) : null}
+          {expense.reviewReopenReason ? (
+            <p className="mt-0.5 text-[9px] text-[#8a6107]">
+              Dibuka kembali: {expense.reviewReopenReason}
             </p>
           ) : null}
         </div>

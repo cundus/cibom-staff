@@ -12,6 +12,7 @@ import {
   StickyNote,
 } from "lucide-react";
 import { PrintButton } from "@/components/print-button";
+import { ReversalBadge } from "@/components/reversal-badge";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { buttonClass } from "@/components/ui/button";
@@ -92,10 +93,7 @@ export default async function ReportTransactionDetailPage({
             {isCash ? "Tunai" : "QRIS"}
           </Badge>
           {trx.status === "VOID" ? (
-            <Badge tone="danger">
-              <Ban className="size-3" />
-              Dibatalkan
-            </Badge>
+            <ReversalBadge kind="cancelled" />
           ) : null}
         </div>
         <p className="mt-1.5 text-sm text-muted-foreground">
@@ -191,10 +189,20 @@ export default async function ReportTransactionDetailPage({
                   </p>
                 ) : null}
                 {trx.qrisReopenCount > 0 ? (
-                  <p className="text-[10px] text-[#8a6107]">
-                    Dibuka kembali {trx.qrisReopenCount}×
-                    {trx.qrisReopenReason ? ` · ${trx.qrisReopenReason}` : ""}
-                  </p>
+                  <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-[#8a6107]">
+                    <ReversalBadge
+                      kind={
+                        trx.qrisStatus === "PENDING"
+                          ? "awaiting-review"
+                          : "reopened"
+                      }
+                      count={trx.qrisReopenCount}
+                      className="px-1.5 py-0.5 text-[8px]"
+                    />
+                    {trx.qrisReopenReason ? (
+                      <span>{trx.qrisReopenReason}</span>
+                    ) : null}
+                  </div>
                 ) : null}
                 {trx.qrisStatus === "PENDING" && trx.status !== "VOID" ? (
                   <div className="no-print flex items-center justify-between border-t border-dashed border-line pt-2.5">
@@ -213,11 +221,21 @@ export default async function ReportTransactionDetailPage({
                     <span className="text-[11px] text-muted-foreground">
                       Koreksi rekonsiliasi:
                     </span>
-                    <ReopenQrisReviewActions
-                      transactionId={trx.id}
-                      invoiceNumber={trx.invoiceNumber}
-                      total={trx.total}
-                    />
+                    {trx.shiftSettlementStatus === "VERIFIED" ? (
+                      <Link
+                        href="/admin/persetujuan/setoran?status=terverifikasi"
+                        className="text-[10px] font-semibold text-muted-foreground underline hover:text-ink"
+                        title="Buka kembali setoran terlebih dahulu"
+                      >
+                        Setoran terverifikasi
+                      </Link>
+                    ) : (
+                      <ReopenQrisReviewActions
+                        transactionId={trx.id}
+                        invoiceNumber={trx.invoiceNumber}
+                        total={trx.total}
+                      />
+                    )}
                   </div>
                 ) : null}
               </div>

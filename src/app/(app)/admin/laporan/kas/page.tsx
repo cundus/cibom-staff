@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Banknote, Calculator, Coins, Scale, TriangleAlert } from "lucide-react";
 import { DataTable, type DataTableColumn } from "@/components/data-table";
 import { ReportDetailPage } from "@/components/report-page";
+import { ReversalBadge } from "@/components/reversal-badge";
 import { Badge } from "@/components/ui/badge";
 import { StatCard } from "@/components/ui/stat-card";
 import { requireAdmin } from "@/lib/auth";
@@ -58,6 +59,13 @@ const shiftColumns: DataTableColumn<ShiftRow>[] = [
           >
             {shift.status === "OPEN" ? "Aktif" : "Selesai"}
           </Badge>
+          {shift.reopenCount > 0 ? (
+            <ReversalBadge
+              kind="reopened"
+              count={shift.reopenCount}
+              className="px-1.5 py-0.5 text-[8px]"
+            />
+          ) : null}
         </p>
         <p className="mt-0.5 truncate text-[9px] text-muted-foreground">
           {formatTime(shift.openedAt)} · {shift.staffName} · {shift.branchName}

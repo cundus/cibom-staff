@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { QrCode, TriangleAlert } from "lucide-react";
 import { DataTable, type DataTableColumn } from "@/components/data-table";
+import { ReversalBadge } from "@/components/reversal-badge";
 import { Badge } from "@/components/ui/badge";
 import { PageHeader } from "@/components/ui/page-header";
 import { requireAdmin } from "@/lib/auth";
@@ -58,9 +59,11 @@ function baseColumns(): DataTableColumn<Row>[] {
               </Badge>
             )}
             {row.qrisReopenCount > 0 ? (
-              <Badge tone="warning" className="px-1.5 py-0.5 text-[8px]">
-                Dibuka kembali {row.qrisReopenCount}×
-              </Badge>
+              <ReversalBadge
+                kind={row.qrisStatus === "PENDING" ? "awaiting-review" : "reopened"}
+                count={row.qrisReopenCount}
+                className="px-1.5 py-0.5 text-[8px]"
+              />
             ) : null}
           </p>
           <p className="mt-0.5 text-[9px] text-muted-foreground">
@@ -165,13 +168,22 @@ export default async function QrisApprovalPage({
       id: "actions",
       header: "Koreksi",
       align: "right",
-      cell: (row) => (
-        <ReopenQrisReviewActions
-          transactionId={row.id}
-          invoiceNumber={row.invoiceNumber}
-          total={row.total}
-        />
-      ),
+      cell: (row) =>
+        row.settlementStatus === "VERIFIED" ? (
+          <Link
+            href="/admin/persetujuan/setoran?status=terverifikasi"
+            className="text-[9px] font-semibold text-muted-foreground underline hover:text-ink"
+            title="Buka kembali setoran terlebih dahulu sebelum mengoreksi rekonsiliasi"
+          >
+            Setoran terverifikasi
+          </Link>
+        ) : (
+          <ReopenQrisReviewActions
+            transactionId={row.id}
+            invoiceNumber={row.invoiceNumber}
+            total={row.total}
+          />
+        ),
     });
   }
 

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ClipboardCheck, TriangleAlert } from "lucide-react";
 import { DataTable, type DataTableColumn } from "@/components/data-table";
+import { ReversalBadge } from "@/components/reversal-badge";
 import { Badge } from "@/components/ui/badge";
 import { PageHeader } from "@/components/ui/page-header";
 import { requireAdmin } from "@/lib/auth";
@@ -71,9 +72,11 @@ function baseColumns(): DataTableColumn<Row>[] {
                 </Badge>
               ) : null}
               {row.reviewReopenCount > 0 ? (
-                <Badge tone="warning" className="px-1.5 py-0.5 text-[8px]">
-                  Dibuka kembali {row.reviewReopenCount}×
-                </Badge>
+                <ReversalBadge
+                  kind={row.status === "PENDING" ? "awaiting-review" : "reopened"}
+                  count={row.reviewReopenCount}
+                  className="px-1.5 py-0.5 text-[8px]"
+                />
               ) : null}
             </p>
             <p className="mt-0.5 text-[9px] text-muted-foreground">
@@ -180,13 +183,22 @@ export default async function ExpenseApprovalPage({
       id: "actions",
       header: "Koreksi",
       align: "right",
-      cell: (row) => (
-        <ReopenExpenseReviewActions
-          expenseId={row.id}
-          description={row.description}
-          amount={row.amount}
-        />
-      ),
+      cell: (row) =>
+        row.settlementStatus === "VERIFIED" ? (
+          <Link
+            href="/admin/persetujuan/setoran?status=terverifikasi"
+            className="text-[9px] font-semibold text-muted-foreground underline hover:text-ink"
+            title="Buka kembali setoran terlebih dahulu sebelum mengoreksi review"
+          >
+            Setoran terverifikasi
+          </Link>
+        ) : (
+          <ReopenExpenseReviewActions
+            expenseId={row.id}
+            description={row.description}
+            amount={row.amount}
+          />
+        ),
     });
   }
 

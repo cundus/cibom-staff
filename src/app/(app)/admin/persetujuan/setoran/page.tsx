@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Coins, TriangleAlert } from "lucide-react";
 import { DataTable, type DataTableColumn } from "@/components/data-table";
+import { ReversalBadge } from "@/components/reversal-badge";
 import { Badge } from "@/components/ui/badge";
 import { PageHeader } from "@/components/ui/page-header";
 import { requireAdmin } from "@/lib/auth";
@@ -53,9 +54,13 @@ function baseColumns(status: "PENDING" | "VERIFIED"): DataTableColumn<Row>[] {
               </Badge>
             ) : null}
             {row.settlementReopenCount > 0 ? (
-              <Badge tone="warning" className="px-1.5 py-0.5 text-[8px]">
-                Dibuka kembali {row.settlementReopenCount}×
-              </Badge>
+              <ReversalBadge
+                kind={
+                  status === "VERIFIED" ? "reopened" : "awaiting-review"
+                }
+                count={row.settlementReopenCount}
+                className="px-1.5 py-0.5 text-[8px]"
+              />
             ) : null}
           </p>
           <p className="mt-0.5 text-[9px] text-muted-foreground">

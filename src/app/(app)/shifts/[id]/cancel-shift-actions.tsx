@@ -1,13 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
-import { Ban, TriangleAlert } from "lucide-react";
-import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
-import { Field, Textarea } from "@/components/ui/field";
-import { Modal } from "@/components/ui/modal";
-import { apiRequest } from "@/lib/client-api";
+import { Ban } from "lucide-react";
+import { ReversalAction } from "@/components/reversal-dialog";
 
 /**
  * Batalkan shift yang salah dibuka sebelum ada transaksi/pengeluaran (R08).
@@ -20,111 +14,25 @@ export function CancelShiftActions({
   shiftId: string;
   staffName: string;
 }) {
-  const router = useRouter();
-  const [open, setOpen] = useState(false);
-  const [reason, setReason] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function submit() {
-    if (saving) return;
-    const trimmed = reason.trim();
-    if (trimmed.length < 10) {
-      setError("Tulis alasan minimal 10 karakter.");
-      return;
-    }
-    setSaving(true);
-    setError(null);
-    const result = await apiRequest(`/api/admin/shifts/${shiftId}/cancel`, {
-      method: "PATCH",
-      json: { reason: trimmed },
-    });
-    setSaving(false);
-    if (!result.ok) {
-      setError(result.fields?.reason ?? result.error);
-      return;
-    }
-    setOpen(false);
-    setReason("");
-    toast.success("Shift dibatalkan dan tidak dihitung di laporan.");
-    router.refresh();
-  }
-
   return (
-    <>
-      <Button
-        type="button"
-        variant="danger"
-        size="sm"
-        onClick={() => {
-          setReason("");
-          setError(null);
-          setOpen(true);
-        }}
-      >
-        <Ban className="size-3.5" />
-        Batalkan shift
-      </Button>
-
-      <Modal
-        open={open}
-        onClose={() => {
-          if (!saving) setOpen(false);
-        }}
-        title="Batalkan shift"
-        description={`Shift ${staffName} akan dibatalkan. Shift tetap tersimpan sebagai riwayat.`}
-        size="sm"
-        footer={
-          <div className="flex gap-2">
-            <Button
-              variant="secondary"
-              className="flex-1"
-              onClick={() => setOpen(false)}
-              disabled={saving}
-            >
-              Batal
-            </Button>
-            <Button
-              variant="danger"
-              className="flex-1"
-              onClick={submit}
-              loading={saving}
-              disabled={saving}
-            >
-              Batalkan shift
-            </Button>
-          </div>
-        }
-      >
-        <div className="space-y-3">
-          <div className="flex items-start gap-2 rounded-xl bg-berry-soft px-3 py-2.5 text-[11px] leading-relaxed text-berry">
-            <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
-            <span>
-              Hanya bisa jika belum ada transaksi atau pengeluaran. Stok awal
-              diabaikan dan staff bisa langsung membuka shift baru.
-            </span>
-          </div>
-          <Field label="Alasan pembatalan" htmlFor="shift-cancel-reason" required>
-            <Textarea
-              id="shift-cancel-reason"
-              value={reason}
-              onChange={(event) => {
-                setReason(event.target.value);
-                setError(null);
-              }}
-              maxLength={300}
-              placeholder="mis. Salah pilih cabang / modal awal"
-              className="min-h-[72px]"
-              autoFocus
-            />
-          </Field>
-          {error ? (
-            <p role="alert" className="text-[11px] font-semibold text-berry">
-              {error}
-            </p>
-          ) : null}
-        </div>
-      </Modal>
-    </>
+    <ReversalAction
+      triggerLabel="Batalkan shift"
+      triggerIcon={<Ban className="size-3.5" />}
+      triggerVariant="danger"
+      title="Batalkan shift"
+      description={`Shift ${staffName} akan dibatalkan. Shift tetap tersimpan sebagai riwayat.`}
+      impact={[
+        { label: "Status shift", value: "OPEN → CANCELLED" },
+        { label: "Laporan", value: "Tidak dihitung" },
+      ]}
+      warning="Hanya bisa jika belum ada transaksi atau pengeluaran. Stok awal diabaikan dan staff bisa langsung membuka shift baru."
+      warningTone="danger"
+      reasonLabel="Alasan pembatalan"
+      reasonPlaceholder="mis. Salah pilih cabang / modal awal"
+      confirmLabel="Batalkan shift"
+      actionTone="danger"
+      endpoint={`/api/admin/shifts/${shiftId}/cancel`}
+      successMessage="Shift dibatalkan dan tidak dihitung di laporan."
+    />
   );
 }

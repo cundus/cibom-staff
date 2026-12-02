@@ -108,3 +108,10 @@ Urutan pengerjaan mengikuti prioritas: **P1** dulu, lalu **P2**, lalu **P3**.
 
 - Setiap tugas yang selesai dicentang dan, bila perlu, `AUDIT-FRAUD.md` atau `ROADMAP.md` ikut diperbarui.
 - Nomor baris memakai tanda ± karena bisa bergeser. Cari nama fungsinya jika tidak cocok.
+
+### Catatan desain reversal (R09–R10)
+
+- **Satu dialog untuk semua koreksi.** `src/components/reversal-dialog.tsx` menangani validasi alasan (min. 10 karakter), ringkasan dampak nominal/status, konfirmasi, serta pemetaan error `401/404/409` menjadi pesan yang menyarankan muat ulang. Komponen ini dipakai R02–R08, termasuk pembatalan pengeluaran staff di POS/tutup shift.
+- **Badge status tunggal.** `src/components/reversal-badge.tsx` menjadi sumber label `Dibatalkan`, `Dibuka kembali`, dan `Menunggu review ulang` agar daftar, detail, dan laporan tidak berbeda istilah.
+- **Koreksi setelah setoran final.** Query antrian pengeluaran/QRIS sekarang membawa `settlementStatus`; tombol reopen disembunyikan bila setoran `VERIFIED` dan diganti tautan ke halaman setoran (R06). Ini mencegah admin mendapat `409` yang tidak perlu.
+- **Test invariant.** `tests/reversal-invariants.test.ts` menjaga agar laporan/CSV tidak menghitung `VOID`/`CANCELLED`, kewajiban setor konsisten setelah kombinasi reversal, dan setiap reversal menghasilkan tepat satu audit log.

@@ -24,8 +24,8 @@ Turunan dari [`REVERSAL-AUDIT.md`](REVERSAL-AUDIT.md). Status: `[ ]` belum, `[~]
 | R06 | Reopen verifikasi setoran | P1 | M | R01 | [x] |
 | R07 | Batalkan/koreksi pengeluaran `PENDING` | P2 | M | R01, R03 | [x] |
 | R08 | Batalkan shift salah buka | P2 | S | R01 | [x] |
-| R09 | UI reversal bersama & penanda status | P1 | M | R02–R08 | [ ] |
-| R10 | Test regresi & dokumentasi | P1 | M | R02–R09 | [ ] |
+| R09 | UI reversal bersama & penanda status | P1 | M | R02–R08 | [x] |
+| R10 | Test regresi & dokumentasi | P1 | M | R02–R09 | [x] |
 
 Urutan eksekusi yang disarankan: **R01 → R03 → R06 → R02 → R04 → R05 → R07 → R08 → R09 → R10**.
 
@@ -120,19 +120,19 @@ Urutan eksekusi yang disarankan: **R01 → R03 → R06 → R02 → R04 → R05 �
 
 ## R09 — UI reversal bersama & penanda status
 
-- [ ] Komponen `ReversalDialog` (alasan wajib, ringkasan dampak nominal, konfirmasi) dipakai R02–R08.
-- [ ] Badge status konsisten: `Dibatalkan`, `Dibuka kembali`, `Menunggu review ulang` di daftar/detail/laporan.
-- [ ] Pastikan tombol reversal tidak muncul untuk role staff (kecuali R07 milik sendiri) dan untuk data yang sudah final.
-- [ ] Empty/error state jelas saat reversal ditolak (`403/409`) dengan pesan yang bisa ditindaklanjuti.
+- [x] Komponen `ReversalDialog` (alasan wajib, ringkasan dampak nominal, konfirmasi) dipakai R02–R08.
+- [x] Badge status konsisten: `Dibatalkan`, `Dibuka kembali`, `Menunggu review ulang` di daftar/detail/laporan.
+- [x] Pastikan tombol reversal tidak muncul untuk role staff (kecuali R07 milik sendiri) dan untuk data yang sudah final.
+- [x] Empty/error state jelas saat reversal ditolak (`403/409`) dengan pesan yang bisa ditindaklanjuti.
 
 ## R10 — Test regresi & dokumentasi
 
-- [ ] Test integrasi per task (service + route + halaman) memakai pola `tests/*.test.ts` yang ada.
-- [ ] Test invariant lintas fitur:
-  - [ ] total laporan = penjualan `COMPLETED` − pengeluaran `APPROVED` (bukan `CANCELLED`/`REJECTED`);
-  - [ ] kewajiban setor final konsisten setelah kombinasi void/reopen;
-  - [ ] tidak ada data `VOID`/`CANCELLED` yang ikut CSV;
-  - [ ] setiap reversal menghasilkan tepat satu audit log.
-- [ ] Perbarui `docs/REVERSAL-AUDIT.md` (status per aksi) dan catat keputusan desain di `docs/TECH-FIXES.md` bila ada perubahan alur.
-- [ ] Jalankan `pnpm typecheck`, `pnpm lint`, `pnpm build`, dan seluruh test.
-- [ ] **Selesai bila:** semua task di atas tercentang dan tidak ada regresi pada fitur L11–L16.
+- [x] Test integrasi per task (service + route + halaman) memakai pola `tests/*.test.ts` yang ada.
+- [x] Test invariant lintas fitur:
+  - [x] total laporan = penjualan `COMPLETED` − pengeluaran `APPROVED` (bukan `CANCELLED`/`REJECTED`);
+  - [x] kewajiban setor final konsisten setelah kombinasi void/reopen;
+  - [x] tidak ada data `VOID`/`CANCELLED` yang ikut CSV;
+  - [x] setiap reversal menghasilkan tepat satu audit log.
+- [x] Perbarui `docs/REVERSAL-AUDIT.md` (status per aksi) dan catat keputusan desain di `docs/TECH-FIXES.md` bila ada perubahan alur.
+- [x] Jalankan `pnpm typecheck`, `pnpm lint`, `pnpm build`, dan seluruh test.
+- [x] **Selesai bila:** semua task di atas tercentang dan tidak ada regresi pada fitur L11–L16.

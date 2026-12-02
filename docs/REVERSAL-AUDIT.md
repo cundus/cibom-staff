@@ -1,6 +1,6 @@
 # Audit Reversal Aksi
 
-Terakhir diperbarui: 2 Desember 2026 (R01–R08 selesai).
+Terakhir diperbarui: 2 Desember 2026 (R01–R10 selesai).
 
 Dokumen ini memeriksa seluruh aksi yang mengubah data (endpoint `POST`/`PATCH`/`DELETE` dan tombol UI-nya) dan menilai apakah sudah ada jalur **reversal** — koreksi resmi setelah aksi tersimpan — bila terjadi kesalahan. Rencana eksekusinya ada di [`TASKS-REVERSAL.md`](TASKS-REVERSAL.md).
 
@@ -20,6 +20,8 @@ Dokumen ini memeriksa seluruh aksi yang mengubah data (endpoint `POST`/`PATCH`/`
 | **Belum ada, perlu reversal** | — (semua aksi inti sudah punya jalur koreksi) |
 
 Sejak R01, `audit_logs` mencatat aktor, aksi, entity, alasan, serta nilai sebelum/sesudah dan bisa dilihat di *Sistem › Audit log*. Transaksi punya status `COMPLETED/VOID`; shift dan pengeluaran punya status `CANCELLED` untuk pembatalan dengan alasan. Reopen shift memakai `CLOSED → OPEN` + `reopen_count`, reopen setoran memakai `VERIFIED → PENDING` + `settlement_reopen_count`. Reopen keputusan pengeluaran dan QRIS kembali ke `PENDING` dengan `*_reopen_count` dan alasan. Status `REOPENED` belum ada; enum QRIS tetap `PENDING/VERIFIED/DISPUTED`.
+
+Sejak R09, semua tombol reversal memakai komponen bersama `ReversalDialog` (`src/components/reversal-dialog.tsx`): alasan wajib minimal 10 karakter, ringkasan dampak nominal/status, konfirmasi, serta pesan `403/409` yang menyarankan memuat ulang halaman. Penanda status memakai `ReversalBadge` (`src/components/reversal-badge.tsx`) dengan label konsisten **Dibatalkan**, **Dibuka kembali**, dan **Menunggu review ulang** di detail shift, detail transaksi, antrian persetujuan, riwayat, dan laporan. Tombol koreksi yang bergantung pada setoran disembunyikan bila setoran sudah `VERIFIED` dan diarahkan ke halaman *Setoran shift* (R06).
 
 ## 1. Auth dan sesi
 
@@ -77,3 +79,10 @@ Catatan: menolak pengeluaran setelah shift tutup **tidak** mengubah snapshot `ex
 6. ~~**Audit log (P3).**~~ **Selesai (R01)** dan dipakai semua reversal R02–R08.
 
 Pola yang disarankan: jangan hard-delete dan jangan menimpa data finansial. Gunakan status pembatalan + catatan alasan + referensi ke data asli (`reversed_from_id`), lalu hitung ulang laporan dari status tersebut. Semua reversal sebaiknya khusus `ADMIN`, alasan wajib, dan tidak menghapus jejak aksi awal.
+
+## 6. Verifikasi akhir R09–R10
+
+- UI: `ReversalDialog` dipakai R02–R08 (termasuk pembatalan pengeluaran staff di POS/tutup shift); `ReversalBadge` dipakai di daftar dan detail.
+- Guard: tombol koreksi hanya untuk admin, kecuali pembatalan pengeluaran `PENDING` milik staff sendiri. Tombol yang bergantung pada setoran disembunyikan setelah setoran `VERIFIED`.
+- Test: `tests/reversal-invariants.test.ts` memeriksa laporan/CSV mengabaikan `VOID`/`CANCELLED`, kewajiban setor tetap konsisten setelah kombinasi void + reopen shift + reopen setoran + reopen review, dan setiap reversal menulis tepat satu audit log.
+- Perintah yang dijalankan: `pnpm typecheck`, `pnpm lint`, `pnpm build`, dan seluruh test `tests/*.test.ts`.
