@@ -229,6 +229,11 @@ export default async function CloseShiftPage() {
               <CloseShiftForm
                 shiftId={shift.id}
                 expectedCash={shift.expectedCash}
+                stock={shift.stock.map((item) => ({
+                  id: item.id,
+                  productName: item.productName,
+                  remaining: item.remaining,
+                }))}
               />
             </div>
           </aside>

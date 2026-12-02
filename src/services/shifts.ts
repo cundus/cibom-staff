@@ -13,6 +13,7 @@ import { calculateExpectedCash } from "@/lib/shift-cash";
 import type {
   closeShiftSchema,
   openShiftSchema,
+  settlementReviewSchema,
   shiftExpenseSchema,
 } from "@/lib/validation";
 import { isActiveExpenseCategory } from "@/queries/expenses";
@@ -21,6 +22,7 @@ import { isUniqueViolation, ServiceError } from "./errors";
 
 type OpenShiftInput = z.infer<typeof openShiftSchema>;
 type CloseShiftInput = z.infer<typeof closeShiftSchema>;
+type SettlementReviewInput = z.infer<typeof settlementReviewSchema>;
 type ShiftExpenseInput = z.infer<typeof shiftExpenseSchema>;
 
 const ALREADY_OPEN =
@@ -135,6 +137,30 @@ export async function closeShift(
     );
     const cashDifference = input.closingCash - expectedCash;
 
+    if (input.stockCounts && input.stockCounts.length > 0) {
+      const existingStock = await tx
+        .select({ id: shiftStock.id })
+        .from(shiftStock)
+        .where(eq(shiftStock.shiftId, shiftId));
+      const validIds = new Set(existingStock.map((s) => s.id));
+      const seenIds = new Set<string>();
+      for (const item of input.stockCounts) {
+        if (!validIds.has(item.shiftStockId) || seenIds.has(item.shiftStockId)) {
+          throw new ServiceError("Daftar stok fisik tidak sesuai dengan shift ini.", 400);
+        }
+        seenIds.add(item.shiftStockId);
+      }
+      if (seenIds.size !== existingStock.length) {
+        throw new ServiceError("Lengkapi hitung fisik untuk semua produk di shift ini.", 400);
+      }
+      for (const item of input.stockCounts) {
+        await tx
+          .update(shiftStock)
+          .set({ physicalStock: item.physicalStock })
+          .where(eq(shiftStock.id, item.shiftStockId));
+      }
+    }
+
     const [updated] = await tx
       .update(shifts)
       .set({
@@ -143,6 +169,7 @@ export async function closeShift(
         closingCash: input.closingCash,
         expectedCash,
         cashDifference,
+        settlementStatus: "PENDING",
         totalSales: totals.totalSales,
         totalCashSales: totals.totalCashSales,
         totalQrisSales: totals.totalQrisSales,
@@ -214,6 +241,102 @@ export async function addShiftExpense(
       reviewNote: created.reviewNote,
       reviewedAt: null,
       createdAt: created.createdAt.toISOString(),
+    };
+  });
+}
+
+/**
+ * Verifikasi setoran kas aktual & serah-terima shift yang sudah ditutup oleh
+ * admin (L13, AUDIT F04). Keputusan hanya bisa dilakukan setelah seluruh
+ * pengeluaran dan transaksi QRIS di shift tersebut sudah selesai direview,
+ * sehingga kewajiban setor final sudah pasti.
+ */
+export async function verifyShiftSettlement(
+  shiftId: string,
+  adminId: string,
+  input: SettlementReviewInput,
+) {
+  return db.transaction(async (tx) => {
+    const [shift] = await tx
+      .select({
+        id: shifts.id,
+        status: shifts.status,
+        openingCash: shifts.openingCash,
+        settlementStatus: shifts.settlementStatus,
+      })
+      .from(shifts)
+      .where(eq(shifts.id, shiftId))
+      .for("update")
+      .limit(1);
+
+    if (!shift) {
+      throw new ServiceError("Shift tidak ditemukan.", 404);
+    }
+    if (shift.status !== "CLOSED") {
+      throw new ServiceError("Shift masih berjalan. Tutup shift terlebih dahulu.", 409);
+    }
+    if (shift.settlementStatus === "VERIFIED") {
+      throw new ServiceError("Setoran shift ini sudah diverifikasi sebelumnya.", 409);
+    }
+
+    const totals = await getShiftTotals(shiftId, tx);
+    if (totals.pendingExpenses > 0) {
+      throw new ServiceError(
+        "Masih ada pengeluaran yang menunggu persetujuan di shift ini. Proses dulu sebelum memverifikasi setoran.",
+        409,
+      );
+    }
+    if (totals.pendingQrisSales > 0) {
+      throw new ServiceError(
+        "Masih ada transaksi QRIS yang menunggu rekonsiliasi di shift ini. Cocokkan mutasi dulu sebelum memverifikasi setoran.",
+        409,
+      );
+    }
+
+    const finalObligation =
+      calculateExpectedCash(
+        shift.openingCash,
+        totals.totalCashSales,
+        totals.approvedExpenses,
+      ) + totals.disputedQrisSales;
+
+    if (input.actualSettlement !== finalObligation && !input.note?.trim()) {
+      throw new ServiceError(
+        "Tulis catatan untuk menjelaskan selisih antara setoran aktual dan kewajiban setor.",
+        400,
+        { note: "Wajib diisi bila setoran tidak pas" },
+      );
+    }
+
+    const [updated] = await tx
+      .update(shifts)
+      .set({
+        actualSettlement: input.actualSettlement,
+        settlementStatus: "VERIFIED",
+        settledById: adminId,
+        settledAt: new Date(),
+        settlementNote: input.note?.trim() || null,
+      })
+      .where(
+        and(eq(shifts.id, shiftId), eq(shifts.settlementStatus, "PENDING")),
+      )
+      .returning({
+        id: shifts.id,
+        actualSettlement: shifts.actualSettlement,
+        settlementStatus: shifts.settlementStatus,
+        settlementNote: shifts.settlementNote,
+        settledAt: shifts.settledAt,
+      });
+
+    if (!updated) {
+      throw new ServiceError("Setoran shift ini baru saja diproses.", 409);
+    }
+
+    return {
+      ...updated,
+      finalObligation,
+      settlementDifference: input.actualSettlement - finalObligation,
+      settledAt: updated.settledAt?.toISOString() ?? null,
     };
   });
 }

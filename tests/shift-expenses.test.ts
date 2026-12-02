@@ -113,6 +113,11 @@ test("expenses persist, enforce ownership and update the final shift cash", asyn
     assert.ok(html.includes("Beli es batu"));
     assert.ok(html.includes("Pengeluaran tunai"));
     assert.ok(html.includes("Ada pengeluaran yang ditolak"));
+    assert.equal((await fetch(`${base}/api/admin/shifts/${shiftId}/settlement`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Cookie: admin },
+      body: JSON.stringify({ actualSettlement: 120_000, note: "Kurang Rp 10.000 dari pengeluaran ditolak" }),
+    })).status, 200);
   } finally {
     await pool.query("DELETE FROM shift_expenses WHERE shift_id = $1", [shiftId]);
     await pool.query("DELETE FROM expense_categories WHERE id = ANY($1::uuid[])", [[categoryId, inactiveCategoryId]]);

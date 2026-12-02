@@ -42,39 +42,6 @@ function Difference({ value }: { value: number | null }) {
   );
 }
 
-function FinalCell({
-  closed,
-  pendingExpenses,
-  pendingQrisSales,
-  finalObligation,
-  finalDifference,
-}: {
-  closed: boolean;
-  pendingExpenses: number;
-  pendingQrisSales: number;
-  finalObligation: number;
-  finalDifference: number | null;
-}) {
-  if (!closed) return <span className="text-muted-foreground">—</span>;
-  const totalPending = pendingExpenses + pendingQrisSales;
-  if (totalPending > 0) {
-    return (
-      <span className="text-[10px] text-[#8a6107]">
-        {formatRupiah(totalPending)}
-        <span className="block text-[9px]">menunggu cek</span>
-      </span>
-    );
-  }
-  return (
-    <>
-      <Difference value={finalDifference} />
-      <span className="block text-[9px] text-muted-foreground">
-        wajib {formatRupiah(finalObligation)}
-      </span>
-    </>
-  );
-}
-
 const shiftColumns: DataTableColumn<ShiftRow>[] = [
   {
     id: "openedAt",
@@ -173,18 +140,53 @@ const shiftColumns: DataTableColumn<ShiftRow>[] = [
   },
   {
     id: "finalDifference",
-    header: "Selisih final",
+    header: "Setoran & wajib",
+    sortKey: "actualSettlement",
+    sortFirst: "desc",
     align: "right",
-    hideBelow: "md",
-    cell: (shift) => (
-      <FinalCell
-        closed={shift.status === "CLOSED"}
-        pendingExpenses={shift.pendingExpenses}
-        pendingQrisSales={shift.pendingQrisSales}
-        finalObligation={shift.finalObligation}
-        finalDifference={shift.finalDifference}
-      />
-    ),
+    cell: (shift) => {
+      if (shift.status !== "CLOSED") {
+        return <span className="text-muted-foreground">—</span>;
+      }
+      const totalPending = shift.pendingExpenses + shift.pendingQrisSales;
+      if (totalPending > 0) {
+        return (
+          <span className="text-[10px] text-[#8a6107]">
+            {formatRupiah(totalPending)}
+            <span className="block text-[9px]">menunggu cek</span>
+          </span>
+        );
+      }
+      if (shift.settlementStatus !== "VERIFIED") {
+        return (
+          <>
+            <Badge tone="warning" className="px-1.5 py-0.5 text-[8px]">
+              Menunggu setor
+            </Badge>
+            <span className="mt-0.5 block text-[9px] text-muted-foreground">
+              wajib {formatRupiah(shift.finalObligation)}
+            </span>
+          </>
+        );
+      }
+      return (
+        <>
+          <span className="font-bold">
+            {formatRupiah(shift.actualSettlement ?? 0)}
+          </span>
+          <span
+            className={cn(
+              "block text-[9px] font-semibold",
+              (shift.settlementDifference ?? 0) === 0 ? "text-leaf" : "text-berry",
+            )}
+          >
+            {(shift.settlementDifference ?? 0) === 0
+              ? "Pas sesuai wajib"
+              : `Selisih ${formatRupiah(shift.settlementDifference ?? 0)}`}
+          </span>
+        </>
+      );
+    },
   },
 ];
 
@@ -282,18 +284,48 @@ function summaryColumns(view: "hari" | "cabang"): DataTableColumn<SummaryRow>[] 
     },
     {
       id: "finalDifference",
-      header: "Selisih final",
+      header: "Setoran aktual",
       align: "right",
       hideBelow: "md",
-      cell: (row) => (
-        <FinalCell
-          closed={row.closedCount > 0}
-          pendingExpenses={row.pendingExpenses}
-          pendingQrisSales={row.pendingQrisSales}
-          finalObligation={row.finalObligation}
-          finalDifference={row.finalDifference}
-        />
-      ),
+      cell: (row) => {
+        if (row.closedCount === 0) {
+          return <span className="text-muted-foreground">—</span>;
+        }
+        const totalPending = row.pendingExpenses + row.pendingQrisSales;
+        if (totalPending > 0) {
+          return (
+            <span className="text-[10px] text-[#8a6107]">
+              {formatRupiah(totalPending)}
+              <span className="block text-[9px]">menunggu cek</span>
+            </span>
+          );
+        }
+        if (row.verifiedSettlementCount < row.closedCount) {
+          return (
+            <span className="text-[10px] text-[#8a6107]">
+              {row.verifiedSettlementCount}/{row.closedCount} setor
+              <span className="block text-[9px]">
+                wajib {formatRupiah(row.finalObligation)}
+              </span>
+            </span>
+          );
+        }
+        return (
+          <>
+            <span className="font-bold">{formatRupiah(row.actualSettlement)}</span>
+            <span
+              className={cn(
+                "block text-[9px] font-semibold",
+                (row.settlementDifference ?? 0) === 0 ? "text-leaf" : "text-berry",
+              )}
+            >
+              {(row.settlementDifference ?? 0) === 0
+                ? "Pas"
+                : `Selisih ${formatRupiah(row.settlementDifference ?? 0)}`}
+            </span>
+          </>
+        );
+      },
     },
   ];
 }
@@ -323,12 +355,23 @@ export default async function ReportCashPage({
   const totals = branchSummary.reduce(
     (sum, row) => ({
       closedCount: sum.closedCount + row.closedCount,
+      verifiedSettlementCount:
+        sum.verifiedSettlementCount + row.verifiedSettlementCount,
       activeCount: sum.activeCount + (row.shiftCount - row.closedCount),
-      expectedCash: sum.expectedCash + row.expectedCash,
+      finalObligation: sum.finalObligation + row.finalObligation,
       closingCash: sum.closingCash + row.closingCash,
+      actualSettlement: sum.actualSettlement + row.actualSettlement,
       cashDifference: sum.cashDifference + row.cashDifference,
     }),
-    { closedCount: 0, activeCount: 0, expectedCash: 0, closingCash: 0, cashDifference: 0 },
+    {
+      closedCount: 0,
+      verifiedSettlementCount: 0,
+      activeCount: 0,
+      finalObligation: 0,
+      closingCash: 0,
+      actualSettlement: 0,
+      cashDifference: 0,
+    },
   );
 
   const tabs = (keys: TableParamKeys) => (
@@ -442,24 +485,28 @@ export default async function ReportCashPage({
     >
       <div className="grid grid-cols-2 gap-2.5 sm:gap-4 xl:grid-cols-4">
         <StatCard
-          label="Kas seharusnya"
-          value={formatRupiah(totals.expectedCash)}
+          label="Kewajiban setor"
+          value={formatRupiah(totals.finalObligation)}
           icon={<Calculator className="size-4" />}
           hint={`${totals.closedCount} shift ditutup`}
         />
         <StatCard
-          label="Kas dihitung"
+          label="Kas dihitung staff"
           value={formatRupiah(totals.closingCash)}
           icon={<Banknote className="size-4" />}
           accent="leaf"
-          hint="Hitungan staff saat tutup shift"
+          hint={`Selisih hitung ${formatRupiah(totals.cashDifference)}`}
         />
         <StatCard
-          label="Total selisih"
-          value={formatRupiah(totals.cashDifference)}
+          label="Setoran aktual"
+          value={formatRupiah(totals.actualSettlement)}
           icon={<Scale className="size-4" />}
-          accent={totals.cashDifference === 0 ? "leaf" : "sun"}
-          hint="Dihitung − seharusnya"
+          accent={
+            totals.verifiedSettlementCount === totals.closedCount
+              ? "leaf"
+              : "sun"
+          }
+          hint={`${totals.verifiedSettlementCount}/${totals.closedCount} shift terverifikasi`}
         />
         <StatCard
           label="Shift aktif"

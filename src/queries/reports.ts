@@ -670,6 +670,7 @@ export async function getReportStock(
 ) {
   const productKey = sql<string>`coalesce(${shiftStock.productId}::text, 'nama:' || lower(${shiftStock.productName}))`;
   const remaining = sql`(${shiftStock.openingStock} - ${shiftStock.soldQty})`;
+  const countedPhysical = sql`${shifts.status} = 'CLOSED' and ${shiftStock.physicalStock} is not null`;
   const columns = {
     productKey,
     productName: sql<string>`coalesce(max(${products.name}), max(${shiftStock.productName}))`,
@@ -679,6 +680,14 @@ export async function getReportStock(
     remaining: sql<number>`coalesce(sum(${remaining}), 0)`.mapWith(Number),
     remainingValue:
       sql<number>`coalesce(sum(${remaining} * ${shiftStock.unitPrice}), 0)`.mapWith(Number),
+    countedShifts:
+      sql<number>`count(distinct ${shiftStock.shiftId}) filter (where ${countedPhysical})`.mapWith(Number),
+    physicalStock:
+      sql<number>`coalesce(sum(${shiftStock.physicalStock}) filter (where ${countedPhysical}), 0)`.mapWith(Number),
+    stockDifference:
+      sql<number>`coalesce(sum(${shiftStock.physicalStock} - ${remaining}) filter (where ${countedPhysical}), 0)`.mapWith(Number),
+    stockDifferenceValue:
+      sql<number>`coalesce(sum((${shiftStock.physicalStock} - ${remaining}) * ${shiftStock.unitPrice}) filter (where ${countedPhysical}), 0)`.mapWith(Number),
     shiftCount: sql<number>`count(distinct ${shiftStock.shiftId})`.mapWith(Number),
     soldOutShifts:
       sql<number>`count(distinct ${shiftStock.shiftId}) filter (where ${shiftStock.soldQty} = ${shiftStock.openingStock})`.mapWith(Number),
@@ -800,14 +809,15 @@ export const REPORT_CASH_SORT_KEYS = [
   "expectedCash",
   "closingCash",
   "cashDifference",
+  "actualSettlement",
 ] as const;
 export type ReportCashSortKey = (typeof REPORT_CASH_SORT_KEYS)[number];
 
 /**
  * Rekonsiliasi kas per shift (dibuka dalam rentang): modal, penjualan tunai,
- * pengeluaran, kas dihitung, dan selisih tersimpan. Kas seharusnya dihitung
- * pemanggil dengan `calculateExpectedCash`; `storedExpectedCash` adalah nilai
- * yang disimpan saat tutup shift, untuk pengecekan.
+ * pengeluaran, kas dihitung, setoran aktual, dan selisih tersimpan. Kas
+ * seharusnya dihitung pemanggil dengan `calculateExpectedCash`;
+ * `storedExpectedCash` adalah nilai yang disimpan saat tutup shift.
  */
 export async function listReportCash(
   filters: ReportFilters,
@@ -830,6 +840,7 @@ export async function listReportCash(
     expectedCash: expected,
     closingCash: shifts.closingCash,
     cashDifference: shifts.cashDifference,
+    actualSettlement: shifts.actualSettlement,
   };
 
   const [rows, [{ count }]] = await Promise.all([
@@ -848,6 +859,9 @@ export async function listReportCash(
         closingCash: shifts.closingCash,
         storedExpectedCash: shifts.expectedCash,
         cashDifference: shifts.cashDifference,
+        actualSettlement: shifts.actualSettlement,
+        settlementStatus: shifts.settlementStatus,
+        settlementNote: shifts.settlementNote,
         staffName: users.name,
         branchName: branches.name,
       })
@@ -900,6 +914,9 @@ export async function getCashSummary(
       approvedExpenses: shiftApprovedExpenseTotal.as("approved_expenses"),
       closingCash: shifts.closingCash,
       cashDifference: shifts.cashDifference,
+      actualSettlement: shifts.actualSettlement,
+      settlementVerified:
+        sql<boolean>`${shifts.settlementStatus} = 'VERIFIED'`.as("settlement_verified"),
     })
     .from(shifts)
     .innerJoin(branches, eq(branches.id, shifts.branchId))
@@ -916,6 +933,8 @@ export async function getCashSummary(
       label: sql<string>`max(${groupBy === "day" ? base.day : base.branchName})`,
       shiftCount: sql<number>`count(*)`.mapWith(Number),
       closedCount: sql<number>`count(*) filter (where ${base.closed})`.mapWith(Number),
+      verifiedSettlementCount:
+        sql<number>`count(*) filter (where ${base.closed} and ${base.settlementVerified})`.mapWith(Number),
       openingCash: sumClosed(base.openingCash),
       cashSales: sumClosed(base.cashSales),
       pendingQrisSales: sumClosed(base.pendingQrisSales),
@@ -924,6 +943,8 @@ export async function getCashSummary(
       approvedExpenses: sumClosed(base.approvedExpenses),
       closingCash: sumClosed(base.closingCash),
       cashDifference: sumClosed(base.cashDifference),
+      actualSettlement:
+        sql<number>`coalesce(sum(${base.actualSettlement}) filter (where ${base.closed} and ${base.settlementVerified}), 0)`.mapWith(Number),
     })
     .from(base)
     .groupBy(key)

@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, or, sql, type SQL } from "drizzle-orm";
 import { db, type DbExecutor } from "@/db";
 import {
   branches,
@@ -15,8 +15,10 @@ import {
   approvedExpense,
   countedExpense,
   disputedQris,
+  likePattern,
   salesSumColumns,
   type SalesMetrics,
+  type TableQuery,
 } from "./shared";
 
 export type ShiftTotals = SalesMetrics & {
@@ -301,6 +303,11 @@ export type ShiftDetail = {
   closingCash: number | null;
   expectedCash: number | null;
   cashDifference: number | null;
+  actualSettlement: number | null;
+  settlementStatus: "PENDING" | "VERIFIED" | null;
+  settlementNote: string | null;
+  settledAt: string | null;
+  settlerName: string | null;
   notes: string | null;
   openedAt: string;
   closedAt: string | null;
@@ -315,6 +322,8 @@ export type ShiftDetail = {
     openingStock: number;
     soldQty: number;
     remaining: number;
+    physicalStock: number | null;
+    stockDifference: number | null;
   }[];
   transactions: TransactionSummary[];
   expenses: ShiftExpense[];
@@ -328,8 +337,14 @@ export async function getShiftDetail(
   shiftId: string,
   ownerId?: string,
 ): Promise<ShiftDetail | null> {
+  const settler = sql<string | null>`(select ${users.name} from ${users} where ${users.id} = ${shifts.settledById})`;
   const [row] = await db
-    .select({ shift: shifts, branch: branches, staff: users })
+    .select({
+      shift: shifts,
+      branch: branches,
+      staff: users,
+      settlerName: settler,
+    })
     .from(shifts)
     .innerJoin(branches, eq(branches.id, shifts.branchId))
     .innerJoin(users, eq(users.id, shifts.staffId))
@@ -368,6 +383,11 @@ export async function getShiftDetail(
       (row.shift.closingCash !== null
         ? row.shift.closingCash - totals.expectedCash
         : null),
+    actualSettlement: row.shift.actualSettlement,
+    settlementStatus: row.shift.settlementStatus,
+    settlementNote: row.shift.settlementNote,
+    settledAt: row.shift.settledAt?.toISOString() ?? null,
+    settlerName: row.settlerName,
     notes: row.shift.notes,
     openedAt: row.shift.openedAt.toISOString(),
     closedAt: row.shift.closedAt?.toISOString() ?? null,
@@ -382,15 +402,21 @@ export async function getShiftDetail(
       username: row.staff.username,
     },
     totals,
-    stock: stock.map((item) => ({
-      id: item.id,
-      productName: item.productName,
-      category: item.category,
-      unitPrice: item.unitPrice,
-      openingStock: item.openingStock,
-      soldQty: item.soldQty,
-      remaining: Math.max(0, item.openingStock - item.soldQty),
-    })),
+    stock: stock.map((item) => {
+      const remaining = Math.max(0, item.openingStock - item.soldQty);
+      return {
+        id: item.id,
+        productName: item.productName,
+        category: item.category,
+        unitPrice: item.unitPrice,
+        openingStock: item.openingStock,
+        soldQty: item.soldQty,
+        remaining,
+        physicalStock: item.physicalStock,
+        stockDifference:
+          item.physicalStock !== null ? item.physicalStock - remaining : null,
+      };
+    }),
     transactions: shiftTransactions,
     expenses,
   };
@@ -528,4 +554,127 @@ export async function lockOpenShift(
     .for("update")
     .limit(1);
   return row ?? null;
+}
+
+/** Jumlah shift yang sudah ditutup tetapi belum diverifikasi setorannya (L13). */
+export async function countPendingSettlements() {
+  const [row] = await db
+    .select({
+      count: sql<number>`count(*)`.mapWith(Number),
+      closingCash:
+        sql<number>`coalesce(sum(${shifts.closingCash}), 0)`.mapWith(Number),
+    })
+    .from(shifts)
+    .where(
+      and(eq(shifts.status, "CLOSED"), eq(shifts.settlementStatus, "PENDING")),
+    );
+  return { count: row?.count ?? 0, closingCash: row?.closingCash ?? 0 };
+}
+
+export const SETTLEMENT_APPROVAL_SORT_KEYS = ["closedAt", "closingCash"] as const;
+export type SettlementApprovalSortKey =
+  (typeof SETTLEMENT_APPROVAL_SORT_KEYS)[number];
+
+/**
+ * Antrian serah-terima & verifikasi setoran shift (L13, AUDIT F04). Default
+ * urut tutup terlama dulu saat PENDING, terbaru dulu untuk riwayat VERIFIED.
+ */
+export async function listSettlementApprovals(
+  status: "PENDING" | "VERIFIED",
+  table: TableQuery<SettlementApprovalSortKey>,
+) {
+  const settler = sql<string | null>`(select ${users.name} from ${users} where ${users.id} = ${shifts.settledById})`;
+  const cashSales = sql<number>`(select coalesce(sum(${transactions.total}), 0) from ${transactions} where ${transactions.shiftId} = ${shifts.id} and ${transactions.paymentMethod} = 'CASH')`;
+  const pendingQrisSales = sql<number>`(select coalesce(sum(${transactions.total}), 0) from ${transactions} where ${transactions.shiftId} = ${shifts.id} and ${transactions.paymentMethod} = 'QRIS' and ${transactions.qrisStatus} = 'PENDING')`;
+  const disputedQrisSales = sql<number>`(select coalesce(sum(${transactions.total}), 0) from ${transactions} where ${transactions.shiftId} = ${shifts.id} and ${disputedQris})`;
+  const totalExpenses = sql<number>`(select coalesce(sum(${shiftExpenses.amount}), 0) from ${shiftExpenses} where ${shiftExpenses.shiftId} = ${shifts.id} and ${countedExpense})`;
+  const approvedExpenses = sql<number>`(select coalesce(sum(${shiftExpenses.amount}), 0) from ${shiftExpenses} where ${shiftExpenses.shiftId} = ${shifts.id} and ${approvedExpense})`;
+  const stockVarianceItems = sql<number>`(select count(*) from ${shiftStock} where ${shiftStock.shiftId} = ${shifts.id} and ${shiftStock.physicalStock} is not null and ${shiftStock.physicalStock} <> (${shiftStock.openingStock} - ${shiftStock.soldQty}))`;
+  const uncountedStockItems = sql<number>`(select count(*) from ${shiftStock} where ${shiftStock.shiftId} = ${shifts.id} and ${shiftStock.physicalStock} is null)`;
+
+  const clauses: SQL[] = [
+    eq(shifts.status, "CLOSED"),
+    eq(shifts.settlementStatus, status),
+  ];
+  if (table.q) {
+    const pattern = likePattern(table.q);
+    clauses.push(
+      or(ilike(users.name, pattern), ilike(branches.name, pattern)) as SQL,
+    );
+  }
+  const where = and(...clauses);
+  const sortColumn =
+    table.sort === "closingCash" ? shifts.closingCash : shifts.closedAt;
+
+  const [rows, [summary]] = await Promise.all([
+    db
+      .select({
+        id: shifts.id,
+        openedAt: shifts.openedAt,
+        closedAt: shifts.closedAt,
+        openingCash: shifts.openingCash,
+        closingCash: shifts.closingCash,
+        actualSettlement: shifts.actualSettlement,
+        settlementStatus: shifts.settlementStatus,
+        settlementNote: shifts.settlementNote,
+        settledAt: shifts.settledAt,
+        settlerName: settler,
+        notes: shifts.notes,
+        cashSales: cashSales.mapWith(Number),
+        pendingQrisSales: pendingQrisSales.mapWith(Number),
+        disputedQrisSales: disputedQrisSales.mapWith(Number),
+        totalExpenses: totalExpenses.mapWith(Number),
+        approvedExpenses: approvedExpenses.mapWith(Number),
+        stockVarianceItems: stockVarianceItems.mapWith(Number),
+        uncountedStockItems: uncountedStockItems.mapWith(Number),
+        staffName: users.name,
+        branchName: branches.name,
+      })
+      .from(shifts)
+      .innerJoin(users, eq(users.id, shifts.staffId))
+      .innerJoin(branches, eq(branches.id, shifts.branchId))
+      .where(where)
+      .orderBy(
+        table.dir === "asc" ? asc(sortColumn) : desc(sortColumn),
+        desc(shifts.id),
+      )
+      .limit(table.pageSize)
+      .offset(table.offset),
+    db
+      .select({
+        count: sql<number>`count(*)`.mapWith(Number),
+        closingCash:
+          sql<number>`coalesce(sum(${shifts.closingCash}), 0)`.mapWith(Number),
+      })
+      .from(shifts)
+      .innerJoin(users, eq(users.id, shifts.staffId))
+      .innerJoin(branches, eq(branches.id, shifts.branchId))
+      .where(where),
+  ]);
+
+  return {
+    rows: rows.map((row) => {
+      const pendingExpenses = row.totalExpenses - row.approvedExpenses;
+      const finalObligation =
+        calculateExpectedCash(
+          row.openingCash,
+          row.cashSales,
+          row.approvedExpenses,
+        ) + row.disputedQrisSales;
+      return {
+        ...row,
+        pendingExpenses,
+        finalObligation,
+        settlementDifference:
+          row.actualSettlement !== null
+            ? row.actualSettlement - finalObligation
+            : null,
+        openedAt: row.openedAt.toISOString(),
+        closedAt: row.closedAt?.toISOString() ?? null,
+        settledAt: row.settledAt?.toISOString() ?? null,
+      };
+    }),
+    total: summary?.count ?? 0,
+    totalClosingCash: summary?.closingCash ?? 0,
+  };
 }

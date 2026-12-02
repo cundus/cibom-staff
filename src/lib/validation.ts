@@ -140,7 +140,30 @@ export const closeShiftSchema = z.object({
     .int("Nominal kas harus bilangan bulat")
     .min(0, "Nominal kas tidak boleh negatif")
     .max(500_000_000),
+  stockCounts: z
+    .array(
+      z.object({
+        shiftStockId: z.uuid("Item stok tidak valid"),
+        physicalStock: z
+          .number()
+          .int("Stok fisik harus bilangan bulat")
+          .min(0, "Stok fisik tidak boleh negatif")
+          .max(100_000),
+      }),
+    )
+    .max(100)
+    .optional(),
   notes: z.string().trim().max(500, "Catatan maksimal 500 karakter").optional(),
+});
+
+/** Verifikasi setoran kas aktual & serah-terima shift oleh admin (L13, AUDIT F04). */
+export const settlementReviewSchema = z.object({
+  actualSettlement: z
+    .number()
+    .int("Nominal setoran harus bilangan bulat")
+    .min(0, "Nominal setoran tidak boleh negatif")
+    .max(500_000_000),
+  note: z.string().trim().max(300, "Catatan maksimal 300 karakter").optional(),
 });
 
 export const transactionSchema = z.object({

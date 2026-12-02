@@ -33,6 +33,15 @@ export const qrisStatusEnum = pgEnum("qris_status", [
   "VERIFIED",
   "DISPUTED",
 ]);
+/**
+ * Status verifikasi setoran & serah-terima shift yang sudah ditutup (L13,
+ * AUDIT F04). `PENDING` saat baru ditutup staff; `VERIFIED` setelah admin
+ * menerima uang fisik & cek sisa stok.
+ */
+export const settlementStatusEnum = pgEnum("settlement_status", [
+  "PENDING",
+  "VERIFIED",
+]);
 
 export const users = pgTable(
   "users",
@@ -132,6 +141,15 @@ export const shifts = pgTable(
     totalQrisSales: integer("total_qris_sales").notNull().default(0),
     totalTransactions: integer("total_transactions").notNull().default(0),
     totalItemsSold: integer("total_items_sold").notNull().default(0),
+    /** Uang kas fisik yang benar-benar diterima/disetor ke admin (L13, AUDIT F04). */
+    actualSettlement: integer("actual_settlement"),
+    /** Status verifikasi setoran (`null` selama shift masih OPEN). */
+    settlementStatus: settlementStatusEnum("settlement_status"),
+    settledById: uuid("settled_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    settledAt: timestamp("settled_at", { withTimezone: true }),
+    settlementNote: text("settlement_note"),
     notes: text("notes"),
     openedAt: timestamp("opened_at", { withTimezone: true })
       .notNull()
@@ -145,10 +163,25 @@ export const shifts = pgTable(
     index("shifts_staff_idx").on(table.staffId),
     index("shifts_branch_idx").on(table.branchId),
     index("shifts_opened_at_idx").on(table.openedAt),
+    index("shifts_settlement_pending_idx")
+      .on(table.closedAt)
+      .where(sql`${table.settlementStatus} = 'PENDING'`),
     check("shifts_opening_cash_non_negative", sql`${table.openingCash} >= 0`),
     check(
       "shifts_closing_cash_non_negative",
       sql`${table.closingCash} is null or ${table.closingCash} >= 0`,
+    ),
+    check(
+      "shifts_actual_settlement_non_negative",
+      sql`${table.actualSettlement} is null or ${table.actualSettlement} >= 0`,
+    ),
+    check(
+      "shifts_settlement_status_closed_consistent",
+      sql`(${table.status} = 'CLOSED') = (${table.settlementStatus} is not null)`,
+    ),
+    check(
+      "shifts_settlement_verified_consistent",
+      sql`(${table.settlementStatus} = 'VERIFIED') = (${table.settledAt} is not null and ${table.actualSettlement} is not null)`,
     ),
   ],
 );
@@ -229,6 +262,8 @@ export const shiftStock = pgTable(
     unitPrice: integer("unit_price").notNull(),
     openingStock: integer("opening_stock").notNull(),
     soldQty: integer("sold_qty").notNull().default(0),
+    /** Hitung fisik sisa barang saat tutup shift (L13, AUDIT F04); `null` sebelum dihitung. */
+    physicalStock: integer("physical_stock"),
     sortOrder: integer("sort_order").notNull().default(0),
   },
   (table) => [
@@ -240,6 +275,10 @@ export const shiftStock = pgTable(
     check(
       "shift_stock_sold_within_opening",
       sql`${table.soldQty} >= 0 and ${table.soldQty} <= ${table.openingStock}`,
+    ),
+    check(
+      "shift_stock_physical_non_negative",
+      sql`${table.physicalStock} is null or ${table.physicalStock} >= 0`,
     ),
     check("shift_stock_unit_price_non_negative", sql`${table.unitPrice} >= 0`),
   ],

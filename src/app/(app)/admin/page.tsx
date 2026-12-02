@@ -24,6 +24,7 @@ import { fillDailySeries } from "@/lib/daily-series";
 import { getAdminDashboardData } from "@/queries/dashboard";
 import { countPendingExpenses } from "@/queries/expenses";
 import { countPendingQris } from "@/queries/sales";
+import { countPendingSettlements } from "@/queries/shifts";
 import {
   formatDate,
   formatDayLabel,
@@ -39,11 +40,13 @@ export const metadata: Metadata = {
 
 export default async function AdminDashboardPage() {
   const user = await requireAdmin();
-  const [data, pendingExpenses, pendingQris] = await Promise.all([
-    getAdminDashboardData(),
-    countPendingExpenses(),
-    countPendingQris(),
-  ]);
+  const [data, pendingExpenses, pendingQris, pendingSettlements] =
+    await Promise.all([
+      getAdminDashboardData(),
+      countPendingExpenses(),
+      countPendingQris(),
+      countPendingSettlements(),
+    ]);
   const firstWord = user.name.split(" ")[0];
   const todayKey = data.todayKey;
   const weekStartKey = data.weekStartKey;
@@ -85,8 +88,10 @@ export default async function AdminDashboardPage() {
         </div>
       </div>
 
-      {pendingExpenses.count > 0 || pendingQris.count > 0 ? (
-        <div className="grid gap-2.5 sm:grid-cols-2">
+      {pendingExpenses.count > 0 ||
+      pendingQris.count > 0 ||
+      pendingSettlements.count > 0 ? (
+        <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
           {pendingExpenses.count > 0 ? (
             <Link
               href="/admin/persetujuan/pengeluaran"
@@ -113,6 +118,18 @@ export default async function AdminDashboardPage() {
                 .
               </span>
               <span className="shrink-0 font-semibold">Cocokkan →</span>
+            </Link>
+          ) : null}
+          {pendingSettlements.count > 0 ? (
+            <Link
+              href="/admin/persetujuan/setoran"
+              className="flex items-center justify-between gap-3 rounded-2xl border border-sun/30 bg-sun-soft px-4 py-3 text-[12px] text-[#8a6107] transition hover:border-sun/60"
+            >
+              <span>
+                <span className="font-bold">{pendingSettlements.count} setoran shift</span>{" "}
+                ({formatRupiah(pendingSettlements.closingCash)}) menunggu serah-terima.
+              </span>
+              <span className="shrink-0 font-semibold">Terima →</span>
             </Link>
           ) : null}
         </div>

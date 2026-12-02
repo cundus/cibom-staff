@@ -27,6 +27,8 @@ const SORT_KEYS = [
   "openingStock",
   "soldQty",
   "remaining",
+  "physicalStock",
+  "stockDifference",
   "sellThrough",
   "remainingValue",
   "soldOutShifts",
@@ -78,7 +80,7 @@ const columns: DataTableColumn<StockRow>[] = [
   },
   {
     id: "remaining",
-    header: "Sisa",
+    header: "Sisa catatan",
     sortKey: "remaining",
     sortFirst: "desc",
     align: "right",
@@ -87,6 +89,34 @@ const columns: DataTableColumn<StockRow>[] = [
         {row.remaining}
       </span>
     ),
+  },
+  {
+    id: "physicalStock",
+    header: "Fisik & selisih",
+    sortKey: "stockDifference",
+    align: "right",
+    cell: (row) =>
+      row.countedShifts > 0 ? (
+        <>
+          <span className="font-semibold">{row.physicalStock}</span>
+          <span
+            className={cn(
+              "block text-[9px] font-semibold",
+              row.stockDifference === 0
+                ? "text-leaf"
+                : row.stockDifference < 0
+                  ? "text-berry"
+                  : "text-[#8a6107]",
+            )}
+          >
+            {row.stockDifference === 0
+              ? "Sesuai"
+              : `${row.stockDifference > 0 ? `+${row.stockDifference}` : row.stockDifference} (${formatRupiah(row.stockDifferenceValue)})`}
+          </span>
+        </>
+      ) : (
+        <span className="text-[10px] text-muted-foreground">Belum dihitung</span>
+      ),
   },
   {
     id: "sellThrough",
@@ -165,6 +195,8 @@ export default async function ReportStockPage({
       openingStock: (r) => r.openingStock,
       soldQty: (r) => r.soldQty,
       remaining: (r) => r.remaining,
+      physicalStock: (r) => (r.countedShifts > 0 ? r.physicalStock : -1),
+      stockDifference: (r) => r.stockDifference,
       sellThrough: (r) => r.sellThrough,
       remainingValue: (r) => r.remainingValue,
       soldOutShifts: (r) => r.soldOutShifts,
@@ -178,8 +210,17 @@ export default async function ReportStockPage({
       soldQty: sum.soldQty + r.soldQty,
       remaining: sum.remaining + r.remaining,
       remainingValue: sum.remainingValue + r.remainingValue,
+      stockDifference: sum.stockDifference + r.stockDifference,
+      stockDifferenceValue: sum.stockDifferenceValue + r.stockDifferenceValue,
     }),
-    { openingStock: 0, soldQty: 0, remaining: 0, remainingValue: 0 },
+    {
+      openingStock: 0,
+      soldQty: 0,
+      remaining: 0,
+      remainingValue: 0,
+      stockDifference: 0,
+      stockDifferenceValue: 0,
+    },
   );
   const overallRate = sellThroughPercent(totals.soldQty, totals.openingStock);
 
@@ -192,7 +233,7 @@ export default async function ReportStockPage({
     <ReportDetailPage
       pathname={PATHNAME}
       title="Stok & sisa"
-      description="Stok awal, terjual, dan sisa tercatat (stok awal − terjual, bukan hitung fisik) dari shift yang dibuka pada periode ini. Shift yang masih aktif ikut dengan angka terjual saat ini."
+      description="Stok awal, terjual, sisa tercatat (stok awal − terjual), dan hasil hitung fisik saat tutup shift pada periode ini."
       context={context}
       exportType="stok"
       extraParams={{ per: perBranch ? "cabang" : undefined }}
@@ -209,7 +250,7 @@ export default async function ReportStockPage({
           value={`${totals.soldQty} pcs`}
           icon={<PackageCheck className="size-4" />}
           accent="leaf"
-          hint={`Sisa ${totals.remaining} pcs`}
+          hint={`Sisa tercatat ${totals.remaining} pcs`}
         />
         <StatCard
           label="Persentase laku"
@@ -219,11 +260,19 @@ export default async function ReportStockPage({
           hint="Terjual dibagi stok awal"
         />
         <StatCard
-          label="Nilai sisa"
-          value={formatRupiah(totals.remainingValue)}
+          label="Selisih stok fisik"
+          value={
+            totals.stockDifference === 0
+              ? "0 pcs"
+              : `${totals.stockDifference > 0 ? `+${totals.stockDifference}` : totals.stockDifference} pcs`
+          }
           icon={<PackageOpen className="size-4" />}
-          accent="neutral"
-          hint="Sisa × harga jual di shift"
+          accent={totals.stockDifference === 0 ? "leaf" : "sun"}
+          hint={
+            totals.stockDifference === 0
+              ? `Nilai sisa ${formatRupiah(totals.remainingValue)}`
+              : `Nilai selisih ${formatRupiah(totals.stockDifferenceValue)}`
+          }
         />
       </div>
 

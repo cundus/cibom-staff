@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Banknote,
+  Boxes,
   CircleAlert,
   LockKeyhole,
   Scale,
@@ -11,21 +12,30 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Field, Textarea } from "@/components/ui/field";
+import { Field, Input, Textarea } from "@/components/ui/field";
 import { MoneyInput } from "@/components/ui/money-input";
 import { apiRequest } from "@/lib/client-api";
 import { cn, formatRupiah } from "@/lib/format";
 
+type StockCountItem = {
+  id: string;
+  productName: string;
+  remaining: number;
+};
+
 export function CloseShiftForm({
   shiftId,
   expectedCash,
+  stock,
 }: {
   shiftId: string;
   expectedCash: number;
+  stock: StockCountItem[];
 }) {
   const router = useRouter();
   const [closingCash, setClosingCash] = useState(0);
   const [cashTouched, setCashTouched] = useState(false);
+  const [counts, setCounts] = useState<Record<string, string>>({});
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -38,10 +48,36 @@ export function CloseShiftForm({
         ? "Kas lebih"
         : "Kas kurang";
 
+  const parsedCounts = stock.map((item) => {
+    const raw = counts[item.id];
+    const valid = raw !== undefined && raw.trim() !== "" && /^\d+$/.test(raw.trim());
+    const value = valid ? Number(raw.trim()) : null;
+    return {
+      ...item,
+      value,
+      diff: value !== null ? value - item.remaining : null,
+    };
+  });
+  const allStockCounted = parsedCounts.every((item) => item.value !== null);
+  const stockVarianceItems = parsedCounts.filter(
+    (item) => item.diff !== null && item.diff !== 0,
+  );
+
+  function fillRecordedStock() {
+    const next: Record<string, string> = {};
+    for (const item of stock) next[item.id] = String(item.remaining);
+    setCounts(next);
+    setError(null);
+  }
+
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     if (!cashTouched) {
       setError("Masukkan jumlah uang fisik terlebih dahulu.");
+      return;
+    }
+    if (!allStockCounted) {
+      setError("Hitung dan isi sisa stok fisik semua produk terlebih dahulu.");
       return;
     }
 
@@ -58,6 +94,10 @@ export function CloseShiftForm({
       method: "POST",
       json: {
         closingCash,
+        stockCounts: parsedCounts.map((item) => ({
+          shiftStockId: item.id,
+          physicalStock: item.value!,
+        })),
         notes: notes.trim() || undefined,
       },
     });
@@ -69,7 +109,7 @@ export function CloseShiftForm({
       return;
     }
 
-    toast.success("Shift berhasil ditutup.");
+    toast.success("Shift berhasil ditutup dan menunggu verifikasi setoran.");
     router.replace(`/shifts/${shiftId}?closed=1`);
     router.refresh();
   }
@@ -83,10 +123,10 @@ export function CloseShiftForm({
           </span>
           <div>
             <h2 className="font-display text-base font-bold text-ink">
-              Hitung uang fisik
+              Hitung fisik & setoran
             </h2>
             <p className="text-[10px] text-muted-foreground">
-              Masukkan semua uang cash di gerobak
+              Hitung uang di laci dan sisa barang sebelum serah-terima
             </p>
           </div>
         </div>
@@ -107,20 +147,9 @@ export function CloseShiftForm({
             }}
             size="lg"
           />
-          <div className="mt-2 flex items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setClosingCash(expectedCash);
-                setCashTouched(true);
-                setError(null);
-              }}
-              className="text-[10px] font-semibold text-brand transition hover:text-brand-dark"
-            >
-              Isi sesuai hitungan sistem ({formatRupiah(expectedCash)})
-            </button>
-            <span className="text-[10px] text-muted-foreground">Uang fisik, bukan omzet</span>
-          </div>
+          <p className="mt-1.5 text-[10px] text-muted-foreground">
+            Hitung lembar uang fisik di gerobak. Setoran akhir akan diverifikasi admin.
+          </p>
         </div>
 
         <div
@@ -196,17 +225,82 @@ export function CloseShiftForm({
           </div>
         </div>
 
+        <div className="rounded-2xl border border-line bg-[#fffaf3] p-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex items-center gap-1.5 text-[11px] font-bold text-ink">
+              <Boxes className="size-3.5 text-brand" />
+              Hitung sisa stok fisik <span className="text-brand">*</span>
+            </span>
+            <button
+              type="button"
+              onClick={fillRecordedStock}
+              className="text-[10px] font-semibold text-brand hover:underline"
+            >
+              Sesuai catatan
+            </button>
+          </div>
+          <div className="mt-2.5 max-h-[220px] space-y-2 overflow-y-auto pr-1">
+            {parsedCounts.map((item) => (
+              <div
+                key={item.id}
+                className="flex items-center justify-between gap-2 rounded-xl bg-white px-2.5 py-2 border border-line/70"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[11px] font-semibold text-ink">
+                    {item.productName}
+                  </p>
+                  <p className="text-[9px] text-muted-foreground">
+                    Catatan: {item.remaining} pcs
+                    {item.diff !== null && item.diff !== 0 ? (
+                      <span
+                        className={cn(
+                          "ml-1.5 font-semibold",
+                          item.diff < 0 ? "text-berry" : "text-[#8a6107]",
+                        )}
+                      >
+                        ({item.diff > 0 ? `+${item.diff}` : item.diff})
+                      </span>
+                    ) : null}
+                  </p>
+                </div>
+                <Input
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  max={100000}
+                  value={counts[item.id] ?? ""}
+                  onChange={(event) => {
+                    setCounts((prev) => ({
+                      ...prev,
+                      [item.id]: event.target.value,
+                    }));
+                    setError(null);
+                  }}
+                  placeholder="Fisik"
+                  aria-label={`Stok fisik ${item.productName}`}
+                  className="h-9 w-20 rounded-lg px-2 text-right text-[12px]"
+                />
+              </div>
+            ))}
+          </div>
+          {stockVarianceItems.length > 0 ? (
+            <p className="mt-2 text-[10px] text-[#8a6107]">
+              Ada selisih stok fisik pada {stockVarianceItems.length} produk. Jelaskan di catatan shift bila barang rusak/retur.
+            </p>
+          ) : null}
+        </div>
+
         <Field
           label="Catatan shift"
           htmlFor="closing-notes"
           optional
-          hint="Tulis alasan jika ada selisih kas atau kejadian penting."
+          hint="Tulis alasan jika ada selisih kas/stok atau kejadian penting."
         >
           <Textarea
             id="closing-notes"
             value={notes}
             onChange={(event) => setNotes(event.target.value)}
-            placeholder="mis. ada uang kembalian yang kurang Rp 2.000..."
+            placeholder="mis. 2 tahu rusak jatuh, kembalian kurang Rp 2.000..."
             maxLength={500}
             className="min-h-[78px]"
           />
@@ -224,16 +318,15 @@ export function CloseShiftForm({
           size="lg"
           className="w-full"
           loading={submitting}
-          disabled={!cashTouched}
+          disabled={!cashTouched || !allStockCounted}
         >
           <LockKeyhole className="size-4" />
-          Tutup shift & simpan
+          Tutup shift & ajukan setoran
         </Button>
 
         <div className="flex items-start gap-2 rounded-xl bg-[#f8f1e8] px-3 py-2.5 text-[10px] leading-relaxed text-muted-foreground">
           <Banknote className="mt-0.5 size-3.5 shrink-0 text-[#a38d79]" />
-          Setelah shift ditutup, transaksi di shift ini tidak bisa diubah. Pastikan
-          hitungan uang sudah benar.
+          Setelah shift ditutup, serahkan kas fisik dan sisa stok ke admin untuk diverifikasi.
         </div>
       </div>
     </form>

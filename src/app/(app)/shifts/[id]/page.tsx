@@ -31,6 +31,7 @@ import {
 } from "@/lib/format";
 import { getShiftDetail } from "@/queries";
 import { isUuid } from "@/lib/validation";
+import { SettlementReviewActions } from "@/app/(app)/admin/persetujuan/setoran/review-actions";
 
 export const metadata: Metadata = {
   title: "Ringkasan shift",
@@ -58,19 +59,26 @@ export default async function ShiftDetailPage({
   const justClosed = query.closed === "1";
   const isClosed = shift.status === "CLOSED";
   const difference = shift.cashDifference ?? 0;
+  const finalObligation =
+    calculateExpectedCash(
+      shift.openingCash,
+      shift.totals.totalCashSales,
+      shift.totals.approvedExpenses,
+    ) + shift.totals.disputedQrisSales;
   // Kewajiban setor final dikurangi pengeluaran disetujui & ditambah QRIS bermasalah (AUDIT F01, F03).
   const finalDifference =
     isClosed &&
     shift.closingCash !== null &&
     shift.totals.pendingExpenses === 0 &&
     shift.totals.pendingQrisSales === 0
-      ? shift.closingCash -
-        (calculateExpectedCash(
-          shift.openingCash,
-          shift.totals.totalCashSales,
-          shift.totals.approvedExpenses,
-        ) +
-          shift.totals.disputedQrisSales)
+      ? shift.closingCash - finalObligation
+      : null;
+  const settlementDifference =
+    shift.settlementStatus === "VERIFIED" &&
+    shift.actualSettlement !== null &&
+    shift.totals.pendingExpenses === 0 &&
+    shift.totals.pendingQrisSales === 0
+      ? shift.actualSettlement - finalObligation
       : null;
   const backHref = isAdmin ? "/admin/laporan" : "/riwayat";
   const backLabel = isAdmin ? "Kembali ke laporan" : "Riwayat shift";
@@ -435,6 +443,68 @@ export default async function ShiftDetailPage({
                       <span className="font-bold">{formatRupiah(finalDifference)}</span>.
                     </p>
                   ) : null}
+                  <div className="rounded-xl border border-line/80 bg-[#fffaf3] p-3 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="font-semibold text-ink">Setoran aktual</span>
+                      <Badge
+                        tone={shift.settlementStatus === "VERIFIED" ? "success" : "warning"}
+                        className="px-1.5 py-0.5 text-[8px]"
+                      >
+                        {shift.settlementStatus === "VERIFIED"
+                          ? "Terverifikasi"
+                          : "Menunggu serah-terima"}
+                      </Badge>
+                    </div>
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="text-muted-foreground">Kewajiban setor final</span>
+                      <span className="font-semibold text-ink">
+                        {formatRupiah(finalObligation)}
+                      </span>
+                    </div>
+                    {shift.settlementStatus === "VERIFIED" ? (
+                      <>
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="text-muted-foreground">Diterima admin</span>
+                          <span className="font-bold text-ink">
+                            {formatRupiah(shift.actualSettlement ?? 0)}
+                          </span>
+                        </div>
+                        {settlementDifference !== null ? (
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="text-muted-foreground">Selisih setoran</span>
+                            <span
+                              className={`font-bold ${
+                                settlementDifference === 0 ? "text-leaf" : "text-berry"
+                              }`}
+                            >
+                              {formatRupiah(settlementDifference)}
+                            </span>
+                          </div>
+                        ) : null}
+                        {shift.settlementNote ? (
+                          <p className="text-[10px] text-muted-foreground italic">
+                            “{shift.settlementNote}”
+                            {shift.settlerName ? ` · ${shift.settlerName}` : ""}
+                          </p>
+                        ) : null}
+                      </>
+                    ) : isAdmin ? (
+                      <div className="no-print flex items-center justify-between border-t border-dashed border-line pt-2">
+                        <span className="text-[10px] text-muted-foreground">
+                          Verifikasi penerimaan kas:
+                        </span>
+                        <SettlementReviewActions
+                          shiftId={shift.id}
+                          staffName={shift.staff.name}
+                          branchName={shift.branch.name}
+                          closingCash={shift.closingCash ?? 0}
+                          finalObligation={finalObligation}
+                          pendingExpenses={shift.totals.pendingExpenses}
+                          pendingQrisSales={shift.totals.pendingQrisSales}
+                        />
+                      </div>
+                    ) : null}
+                  </div>
                 </>
               ) : (
                 <div className="rounded-xl bg-sun-soft px-3 py-2.5 text-[10px] leading-relaxed text-[#81631b]">
@@ -482,17 +552,27 @@ export default async function ShiftDetailPage({
                     </p>
                     <p className="mt-0.5 text-[9px] text-muted-foreground">
                       {formatRupiah(item.unitPrice)} · {item.soldQty} terjual
+                      {item.physicalStock !== null
+                        ? ` · fisik ${item.physicalStock} pcs`
+                        : ""}
                     </p>
                   </div>
-                  <span
-                    className={`shrink-0 rounded-full px-2 py-1 text-[9px] font-bold ${
-                      item.remaining === 0
-                        ? "bg-berry-soft text-berry"
-                        : "bg-[#f5ede4] text-[#816b59]"
-                    }`}
-                  >
-                    {item.remaining === 0 ? "Habis" : `${item.remaining} sisa`}
-                  </span>
+                  <div className="shrink-0 text-right">
+                    <span
+                      className={`inline-flex rounded-full px-2 py-1 text-[9px] font-bold ${
+                        item.remaining === 0
+                          ? "bg-berry-soft text-berry"
+                          : "bg-[#f5ede4] text-[#816b59]"
+                      }`}
+                    >
+                      {item.remaining === 0 ? "Habis" : `${item.remaining} sisa`}
+                    </span>
+                    {item.stockDifference !== null && item.stockDifference !== 0 ? (
+                      <p className="mt-0.5 text-[9px] font-semibold text-berry">
+                        Selisih fisik {item.stockDifference > 0 ? `+${item.stockDifference}` : item.stockDifference}
+                      </p>
+                    ) : null}
+                  </div>
                 </div>
               ))}
             </div>

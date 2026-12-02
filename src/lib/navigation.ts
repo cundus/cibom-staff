@@ -211,6 +211,12 @@ export const navGroups: NavGroup[] = [
         icon: QrCode,
         roles: ["ADMIN"],
       },
+      {
+        href: "/admin/persetujuan/setoran",
+        label: "Setoran shift",
+        icon: Coins,
+        roles: ["ADMIN"],
+      },
     ],
   },
   {

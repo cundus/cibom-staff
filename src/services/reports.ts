@@ -555,6 +555,8 @@ export async function getCashReport(
           totalExpenses: row.totalExpenses,
           approvedExpenses: row.approvedExpenses,
           closingCash: row.closingCash,
+          actualSettlement: row.actualSettlement,
+          allSettlementsVerified: row.settlementStatus === "VERIFIED",
         }),
       };
     }),
@@ -563,8 +565,9 @@ export async function getCashReport(
 
 /**
  * Kewajiban setor final = modal + tunai + QRIS bermasalah − pengeluaran
- * disetujui, dan selisih kas dihitung terhadapnya. `finalDifference` null
- * selama shift belum ditutup atau masih ada pengeluaran/QRIS pending.
+ * disetujui. `finalDifference` membandingkan uang fisik saat tutup shift
+ * terhadap kewajiban final, sedangkan `settlementDifference` membandingkan
+ * setoran aktual yang sudah diterima & diverifikasi admin (L13, AUDIT F04).
  */
 function finalSettlement(input: {
   closed: boolean;
@@ -575,8 +578,12 @@ function finalSettlement(input: {
   totalExpenses: number;
   approvedExpenses: number;
   closingCash: number | null;
+  actualSettlement: number | null;
+  allSettlementsVerified: boolean;
 }) {
   const pendingExpenses = input.totalExpenses - input.approvedExpenses;
+  const ready =
+    input.closed && pendingExpenses === 0 && input.pendingQrisSales === 0;
   const finalObligation =
     calculateExpectedCash(
       input.openingCash,
@@ -589,11 +596,12 @@ function finalSettlement(input: {
     disputedQrisSales: input.disputedQrisSales,
     finalObligation,
     finalDifference:
-      input.closed &&
-      pendingExpenses === 0 &&
-      input.pendingQrisSales === 0 &&
-      input.closingCash !== null
+      ready && input.closingCash !== null
         ? input.closingCash - finalObligation
+        : null,
+    settlementDifference:
+      ready && input.allSettlementsVerified && input.actualSettlement !== null
+        ? input.actualSettlement - finalObligation
         : null,
   };
 }
@@ -620,6 +628,9 @@ export async function getCashSummaryReport(
       totalExpenses: row.totalExpenses,
       approvedExpenses: row.approvedExpenses,
       closingCash: row.closingCash,
+      actualSettlement: row.actualSettlement,
+      allSettlementsVerified:
+        row.closedCount > 0 && row.verifiedSettlementCount === row.closedCount,
     }),
   }));
 }
@@ -948,10 +959,13 @@ export async function buildReportCsv(
       const perBranch = options.stockPerBranch ?? false;
       const rows = await getReportStock(filters, { perBranch });
       return csvFile(type, filters,
-        ["Produk", "Kategori", ...(perBranch ? ["Cabang"] : []), "Stok awal", "Terjual", "Sisa", "Laku (%)", "Nilai sisa", "Shift habis", "Jumlah shift"],
+        ["Produk", "Kategori", ...(perBranch ? ["Cabang"] : []), "Stok awal", "Terjual", "Sisa tercatat", "Sisa fisik", "Selisih fisik", "Nilai selisih fisik", "Laku (%)", "Nilai sisa tercatat", "Shift habis", "Jumlah shift"],
         rows.map((r) => [
           r.productName, r.category, ...(perBranch ? [r.branchName] : []),
           r.openingStock, r.soldQty, r.remaining,
+          r.countedShifts > 0 ? r.physicalStock : "",
+          r.countedShifts > 0 ? r.stockDifference : "",
+          r.countedShifts > 0 ? r.stockDifferenceValue : "",
           Math.round(sellThroughPercent(r.soldQty, r.openingStock) * 10) / 10,
           r.remainingValue, r.soldOutShifts, r.shiftCount,
         ]));
@@ -973,23 +987,28 @@ export async function buildReportCsv(
         const { rows } = await getCashReport(filters, allRows("openedAt"));
         if (rows.length > MAX_EXPORT_ROWS) tooManyRows();
         return csvFile(type, filters,
-          ["Dibuka", "Ditutup", "Status", "Staff", "Cabang", "Modal", "Penjualan tunai", "Pengeluaran", "Pengeluaran pending", "Kas seharusnya", "Kas seharusnya (tersimpan)", "Kas dihitung", "Selisih", "Kewajiban setor final", "Selisih final", "Shift"],
+          ["Dibuka", "Ditutup", "Status", "Staff", "Cabang", "Modal", "Penjualan tunai", "Pengeluaran", "Pengeluaran pending", "QRIS pending", "QRIS bermasalah", "Kas seharusnya", "Kas seharusnya (tersimpan)", "Kas dihitung", "Selisih hitung", "Kewajiban setor final", "Setoran aktual", "Status setoran", "Selisih setoran", "Catatan setoran", "Shift"],
           rows.map((r) => [
             formatDateTime(r.openedAt), r.closedAt ? formatDateTime(r.closedAt) : "",
             r.status === "OPEN" ? "AKTIF" : "SELESAI", r.staffName, r.branchName,
-            r.openingCash, r.cashSales, r.totalExpenses, r.pendingExpenses, r.expectedCash,
+            r.openingCash, r.cashSales, r.totalExpenses, r.pendingExpenses, r.pendingQrisSales, r.disputedQrisSales, r.expectedCash,
             r.storedExpectedCash, r.closingCash,
             r.status === "OPEN" ? "" : (r.cashDifference ?? 0),
-            r.finalObligation, r.finalDifference, r.id,
+            r.finalObligation,
+            r.actualSettlement,
+            r.settlementStatus === "VERIFIED" ? "TERVERIFIKASI" : r.settlementStatus === "PENDING" ? "MENUNGGU" : "",
+            r.settlementDifference,
+            r.settlementNote ?? "",
+            r.id,
           ]));
       }
       const rows = await getCashSummaryReport(filters, view);
       return csvFile(type, filters,
-        [view === "hari" ? "Tanggal buka" : "Cabang", "Shift selesai", "Shift aktif", "Modal", "Penjualan tunai", "Pengeluaran", "Pengeluaran pending", "Kas seharusnya", "Kas dihitung", "Selisih", "Kewajiban setor final", "Selisih final"],
+        [view === "hari" ? "Tanggal buka" : "Cabang", "Shift selesai", "Setoran terverifikasi", "Shift aktif", "Modal", "Penjualan tunai", "Pengeluaran", "Pengeluaran pending", "Kas seharusnya", "Kas dihitung", "Selisih hitung", "Kewajiban setor final", "Setoran aktual", "Selisih setoran"],
         rows.map((r) => [
-          r.label, r.closedCount, r.shiftCount - r.closedCount, r.openingCash,
+          r.label, r.closedCount, r.verifiedSettlementCount, r.shiftCount - r.closedCount, r.openingCash,
           r.cashSales, r.totalExpenses, r.pendingExpenses, r.expectedCash, r.closingCash,
-          r.cashDifference, r.finalObligation, r.finalDifference,
+          r.cashDifference, r.finalObligation, r.actualSettlement, r.settlementDifference,
         ]));
     }
 

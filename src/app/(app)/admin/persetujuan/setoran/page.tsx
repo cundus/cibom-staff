@@ -1,0 +1,252 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { Coins, TriangleAlert } from "lucide-react";
+import { DataTable, type DataTableColumn } from "@/components/data-table";
+import { Badge } from "@/components/ui/badge";
+import { PageHeader } from "@/components/ui/page-header";
+import { requireAdmin } from "@/lib/auth";
+import {
+  parseTableParams,
+  tableHref,
+  type RawSearchParams,
+} from "@/lib/data-table";
+import { formatDateTime, formatRupiah } from "@/lib/format";
+import { cn } from "@/lib/utils";
+import {
+  listSettlementApprovals,
+  SETTLEMENT_APPROVAL_SORT_KEYS,
+} from "@/queries/shifts";
+import { SettlementReviewActions } from "./review-actions";
+
+export const metadata: Metadata = {
+  title: "Persetujuan setoran",
+};
+
+const PATHNAME = "/admin/persetujuan/setoran";
+
+const STATUS_TABS = [
+  { label: "Menunggu", value: "PENDING", param: null },
+  { label: "Terverifikasi", value: "VERIFIED", param: "terverifikasi" },
+] as const;
+
+type Row = Awaited<ReturnType<typeof listSettlementApprovals>>["rows"][number];
+
+function baseColumns(status: "PENDING" | "VERIFIED"): DataTableColumn<Row>[] {
+  return [
+    {
+      id: "shift",
+      header: "Shift & Serah-terima",
+      cell: (row) => (
+        <div className="min-w-0">
+          <p className="flex flex-wrap items-center gap-1.5 font-semibold">
+            <Link
+              href={`/shifts/${row.id}`}
+              className="hover:text-brand hover:underline"
+            >
+              {row.staffName} · {row.branchName}
+            </Link>
+            {row.stockVarianceItems > 0 ? (
+              <Badge tone="warning" className="px-1.5 py-0.5 text-[8px]">
+                <TriangleAlert className="size-2.5" />
+                {row.stockVarianceItems} selisih stok
+              </Badge>
+            ) : null}
+          </p>
+          <p className="mt-0.5 text-[9px] text-muted-foreground">
+            Ditutup {formatDateTime(row.closedAt ?? row.openedAt)}
+            {row.settledAt
+              ? ` · diterima ${formatDateTime(row.settledAt)}${row.settlerName ? ` oleh ${row.settlerName}` : ""}`
+              : ""}
+          </p>
+          {row.pendingExpenses > 0 || row.pendingQrisSales > 0 ? (
+            <p className="mt-0.5 text-[9px] text-[#8a6107]">
+              Menunggu cek:{" "}
+              {row.pendingExpenses > 0 ? (
+                <Link
+                  href="/admin/persetujuan/pengeluaran"
+                  className="font-semibold underline"
+                >
+                  pengeluaran {formatRupiah(row.pendingExpenses)}
+                </Link>
+              ) : null}
+              {row.pendingExpenses > 0 && row.pendingQrisSales > 0 ? " & " : ""}
+              {row.pendingQrisSales > 0 ? (
+                <Link
+                  href="/admin/persetujuan/qris"
+                  className="font-semibold underline"
+                >
+                  QRIS {formatRupiah(row.pendingQrisSales)}
+                </Link>
+              ) : null}
+            </p>
+          ) : null}
+          {row.settlementNote ? (
+            <p className="mt-0.5 text-[9px] text-muted-foreground italic">
+              “{row.settlementNote}”
+            </p>
+          ) : null}
+        </div>
+      ),
+    },
+    {
+      id: "finalObligation",
+      header: "Wajib setor",
+      align: "right",
+      hideBelow: "md",
+      cell: (row) => (
+        <span className="font-semibold">{formatRupiah(row.finalObligation)}</span>
+      ),
+    },
+    {
+      id: "closingCash",
+      header: status === "VERIFIED" ? "Setoran aktual" : "Kas dihitung",
+      sortKey: "closingCash",
+      sortFirst: "desc",
+      align: "right",
+      cell: (row) =>
+        status === "VERIFIED" ? (
+          <>
+            <span className="font-bold">
+              {formatRupiah(row.actualSettlement ?? 0)}
+            </span>
+            {row.settlementDifference !== null ? (
+              <span
+                className={cn(
+                  "block text-[9px] font-semibold",
+                  row.settlementDifference === 0
+                    ? "text-leaf"
+                    : "text-berry",
+                )}
+              >
+                {row.settlementDifference === 0
+                  ? "Pas"
+                  : `Selisih ${formatRupiah(row.settlementDifference)}`}
+              </span>
+            ) : null}
+          </>
+        ) : (
+          <>
+            <span className="font-bold">
+              {formatRupiah(row.closingCash ?? 0)}
+            </span>
+            <span className="block text-[9px] text-muted-foreground">
+              wajib {formatRupiah(row.finalObligation)}
+            </span>
+          </>
+        ),
+    },
+  ];
+}
+
+function firstValue(value: string | string[] | undefined) {
+  return Array.isArray(value) ? value[0] : value;
+}
+
+export default async function SettlementApprovalPage({
+  searchParams,
+}: {
+  searchParams: Promise<RawSearchParams>;
+}) {
+  await requireAdmin();
+  const params = await searchParams;
+  const rawStatus = firstValue(params.status);
+  const tab =
+    STATUS_TABS.find((t) => t.param === (rawStatus ?? null)) ?? STATUS_TABS[0];
+  const state = parseTableParams(params, {
+    sortKeys: SETTLEMENT_APPROVAL_SORT_KEYS,
+    defaultSort: {
+      key: "closedAt",
+      dir: tab.value === "PENDING" ? "asc" : "desc",
+    },
+  });
+  const { rows, total, totalClosingCash } = await listSettlementApprovals(
+    tab.value,
+    state,
+  );
+
+  const columns = baseColumns(tab.value);
+  if (tab.value === "PENDING") {
+    columns.push({
+      id: "actions",
+      header: "Verifikasi",
+      align: "right",
+      cell: (row) => (
+        <SettlementReviewActions
+          shiftId={row.id}
+          staffName={row.staffName}
+          branchName={row.branchName}
+          closingCash={row.closingCash ?? 0}
+          finalObligation={row.finalObligation}
+          pendingExpenses={row.pendingExpenses}
+          pendingQrisSales={row.pendingQrisSales}
+        />
+      ),
+    });
+  }
+
+  return (
+    <div className="space-y-5 animate-fade-up sm:space-y-6">
+      <PageHeader
+        eyebrow="Persetujuan"
+        title="Setoran shift"
+        description="Verifikasi uang kas fisik yang diserahkan staff dan periksa hasil hitung stok akhir shift. Setoran hanya dapat diverifikasi setelah semua pengeluaran dan QRIS shift selesai diperiksa."
+      />
+      <DataTable
+        title={
+          tab.value === "PENDING"
+            ? "Menunggu serah-terima setoran"
+            : "Setoran terverifikasi"
+        }
+        description={`${total} shift · kas terhitung ${formatRupiah(totalClosingCash)}`}
+        actions={
+          <div className="flex rounded-full border border-line bg-white p-0.5">
+            {STATUS_TABS.map((t) => {
+              const active = t.value === tab.value;
+              return (
+                <Link
+                  key={t.value}
+                  href={tableHref(PATHNAME, params, {
+                    status: t.param,
+                    [state.keys.page]: null,
+                    [state.keys.sort]: null,
+                    [state.keys.dir]: null,
+                  })}
+                  scroll={false}
+                  aria-current={active ? "true" : undefined}
+                  className={cn(
+                    "rounded-full px-2.5 py-1 text-[10px] font-semibold transition",
+                    active
+                      ? "bg-espresso text-white"
+                      : "text-muted-foreground hover:text-ink",
+                  )}
+                >
+                  {t.label}
+                </Link>
+              );
+            })}
+          </div>
+        }
+        columns={columns}
+        rows={rows}
+        total={total}
+        state={state}
+        pathname={PATHNAME}
+        searchParams={params}
+        getRowKey={(row) => row.id}
+        search={{ placeholder: "Cari nama staff atau cabang" }}
+        showPageSize
+        empty={{
+          icon: <Coins className="size-5" />,
+          title:
+            tab.value === "PENDING"
+              ? "Semua setoran sudah diterima"
+              : "Belum ada setoran terverifikasi",
+          description:
+            tab.value === "PENDING"
+              ? "Tidak ada shift selesai yang menunggu verifikasi setoran."
+              : "Data muncul setelah setoran shift diverifikasi.",
+        }}
+      />
+    </div>
+  );
+}

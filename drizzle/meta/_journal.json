@@ -50,6 +50,13 @@
       "when": 1796179484936,
       "tag": "0006_qris_reconciliation",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796180502614,
+      "tag": "0007_shift_settlement",
+      "breakpoints": true
     }
   ]
 }

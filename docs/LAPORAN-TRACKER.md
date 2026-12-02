@@ -22,7 +22,7 @@ Status: `Belum` · `Dikerjakan` · `Review` · `Selesai` · `Ditunda`
 | L10 | Pola jam ramai dan hari dalam seminggu | 2 | Rendah | Selesai | |
 | L11 | Kategori pengeluaran | 3 | Sedang | Selesai | Bersama F01 |
 | L12 | Referensi QRIS dan rekonsiliasi | 3 | Sedang | Selesai | Bersama F03 |
-| L13 | Setoran aktual vs kas wajib setor | 3 | Sedang | Belum | Bersama F04 |
+| L13 | Setoran aktual vs kas wajib setor | 3 | Sedang | Selesai | Bersama F04 |
 | L14 | Index tambahan untuk filter laporan | Optimasi | Rendah | Selesai | |
 | L15 | Foto bukti pengeluaran dan QRIS | 3 | Sedang | Ditunda | Butuh penyimpanan file |
 | L16 | Batas nominal dan notifikasi pengeluaran berulang | 3 | Rendah | Belum | Sisa F01 |
@@ -143,6 +143,7 @@ Keputusan (1 Des 2026): dikerjakan bertahap mulai L11 + F01; kategori pengeluara
 
 - **Rencana:** input setoran dan hitung stok fisik saat tutup shift, lalu verifikasi oleh admin. Laporan *Kas & setoran* (L08) dan *Stok & sisa* (L06) menampilkan selisih antara catatan dan fisik.
 - **Terkait:** F04.
+- **Dikerjakan:** kolom `physical_stock` di `shift_stock` serta `actual_settlement`, `settlement_status` (`PENDING/VERIFIED`), `settled_by_id`, `settled_at`, dan `settlement_note` di `shifts` (migrasi `0007_shift_settlement.sql`). Saat tutup shift, staff menghitung sisa stok fisik semua produk (tombol salin hitungan kas sistem juga dihapus sesuai AUDIT F04). Admin memverifikasi uang setoran aktual di *Persetujuan › Setoran shift* atau detail shift (`PATCH /api/admin/shifts/[id]/settlement`) setelah semua pengeluaran & QRIS shift selesai diperiksa. Laporan *Kas & setoran* menampilkan setoran aktual vs kewajiban setor final, dan *Stok & sisa* menampilkan fisik & selisih barang (ikut ke CSV).
 
 ## Optimasi
 
@@ -174,3 +175,4 @@ Keputusan (1 Des 2026): dikerjakan bertahap mulai L11 + F01; kategori pengeluara
 | 1 Des 2026 | L01–L11, L14 | Diverifikasi di DB lokal (migrasi 0004–0005 + seed): produk diganti nama tetap satu baris dengan total sama (L01); omzet per cabang dan per staff = ikhtisar (L02, L07); terjual di *Stok & sisa* = *Produk terjual* (L06); kas seharusnya = `shifts.expected_cash` untuk semua shift tutup (L08); total per jam dan per hari = omzet (L10); semua halaman laporan, persetujuan, kategori, POS, dan tutup shift ter-render 200; semua ekspor CSV jalan. `tests/*.test.ts` lolos 3/3. Status → *Selesai*. |
 | 1 Des 2026 | — | Perbaikan ikutan: test membuat JWT tanpa klaim `ver` sejak T06 sehingga selalu 401 (sekarang `ver: 0`); seed ikut mengosongkan `expense_categories` lewat `TRUNCATE users CASCADE`, sekarang kategori awal diisi ulang plus 2 contoh pengeluaran pending di shift aktif. |
 | 2 Des 2026 | L12 | Referensi QRIS & rekonsiliasi F03: input referensi opsional di POS, status `PENDING/VERIFIED/DISPUTED`, halaman *Persetujuan › Rekonsiliasi QRIS*, endpoint `PATCH /api/admin/transactions/[id]/qris`, kewajiban setor final memperhitungkan QRIS bermasalah, ringkasan + filter tanpa referensi + ekspor CSV `qris` di laporan *Pembayaran*, migrasi `0006_qris_reconciliation.sql`. |
+| 2 Des 2026 | L13 | Serah-terima stok fisik & verifikasi setoran F04: hitung stok fisik tiap produk saat tutup shift, status setoran `PENDING/VERIFIED`, halaman *Persetujuan › Setoran shift*, endpoint `PATCH /api/admin/shifts/[id]/settlement` (wajib catatan bila selisih, ditahan selama masih ada pengeluaran/QRIS pending), kolom setoran aktual di *Kas & setoran* dan selisih fisik di *Stok & sisa* + CSV, migrasi `0007_shift_settlement.sql`. |

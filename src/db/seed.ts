@@ -97,6 +97,7 @@ type SeedShiftOptions = {
   transactionCount: number;
   seed: number;
   active?: boolean;
+  pendingSettlement?: boolean;
 };
 
 async function seedShift(options: SeedShiftOptions) {
@@ -116,6 +117,7 @@ async function seedShift(options: SeedShiftOptions) {
       staffId: options.staffId,
       branchId: options.branchId,
       status: options.active ? "OPEN" : "CLOSED",
+      settlementStatus: options.active ? null : "PENDING",
       openingCash: options.openingCash,
       openedAt: options.openedAt,
       closedAt: options.closedAt,
@@ -256,12 +258,24 @@ async function seedShift(options: SeedShiftOptions) {
       -5_000,
       1_000,
     ][Math.floor(random() * 7)];
+    const closingCash = expectedCash + difference;
+    for (const row of stockRows) {
+      const recorded = Math.max(0, row.openingStock - row.soldQty);
+      const stockDelta = random() > 0.92 && recorded > 0 ? -1 : 0;
+      await db
+        .update(shiftStock)
+        .set({ physicalStock: recorded + stockDelta })
+        .where(eq(shiftStock.id, row.id));
+    }
     await db
       .update(shifts)
       .set({
-        closingCash: expectedCash + difference,
+        closingCash,
         expectedCash,
         cashDifference: difference,
+        settlementStatus: options.pendingSettlement ? "PENDING" : "VERIFIED",
+        actualSettlement: options.pendingSettlement ? null : closingCash,
+        settledAt: options.pendingSettlement ? null : (options.closedAt ?? new Date()),
         totalSales,
         totalCashSales,
         totalQrisSales,
@@ -404,6 +418,7 @@ async function main() {
     stockCount: 7,
     transactionCount: 8,
     seed: 11,
+    pendingSettlement: true,
   });
 
   await seedShift({

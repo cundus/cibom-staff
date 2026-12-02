@@ -37,7 +37,7 @@ test("report and CSV include filtered expenses, negative results and overnight s
       [otherShift, other, branch, "OPEN", "2026-11-09T00:00:00+07:00"],
       [expenseOnlyShift, staff, expenseOnlyBranch, "OPEN", "2026-11-09T00:00:00+07:00"],
     ]) {
-      await pool.query("INSERT INTO shifts (id,staff_id,branch_id,status,opening_cash,opened_at) VALUES ($1,$2,$3,$4,100000,$5)", [id, staffId, branchId, status, openedAt]);
+      await pool.query("INSERT INTO shifts (id,staff_id,branch_id,status,settlement_status,opening_cash,opened_at) VALUES ($1,$2,$3,$4,$5,100000,$6)", [id, staffId, branchId, status, status === "CLOSED" ? "PENDING" : null, openedAt]);
     }
     for (const [shiftId, staffId, method, amount] of [
       [overnightShift, staff, "CASH", 50_000],
