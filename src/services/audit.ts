@@ -5,6 +5,7 @@ import { ServiceError } from "./errors";
 /** Aksi yang dicatat di audit log. Tambahkan entri baru saat reversal dibuat. */
 export const AUDIT_ACTIONS = {
   SHIFT_REOPEN: "SHIFT_REOPEN",
+  SETTLEMENT_REOPEN: "SETTLEMENT_REOPEN",
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];

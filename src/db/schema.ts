@@ -151,6 +151,18 @@ export const shifts = pgTable(
     }),
     settledAt: timestamp("settled_at", { withTimezone: true }),
     settlementNote: text("settlement_note"),
+    /** Jejak terakhir kali admin membuka kembali setoran yang sudah diverifikasi (R06). */
+    settlementReopenedAt: timestamp("settlement_reopened_at", {
+      withTimezone: true,
+    }),
+    settlementReopenedById: uuid("settlement_reopened_by_id").references(
+      () => users.id,
+      { onDelete: "set null" },
+    ),
+    settlementReopenReason: text("settlement_reopen_reason"),
+    settlementReopenCount: integer("settlement_reopen_count")
+      .notNull()
+      .default(0),
     notes: text("notes"),
     openedAt: timestamp("opened_at", { withTimezone: true })
       .notNull()
@@ -194,6 +206,10 @@ export const shifts = pgTable(
     check(
       "shifts_reopen_consistent",
       sql`${table.reopenCount} >= 0 and (${table.reopenedAt} is null) = (${table.reopenReason} is null)`,
+    ),
+    check(
+      "shifts_settlement_reopen_consistent",
+      sql`${table.settlementReopenCount} >= 0 and (${table.settlementReopenedAt} is null) = (${table.settlementReopenReason} is null)`,
     ),
   ],
 );

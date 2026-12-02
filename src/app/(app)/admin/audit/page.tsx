@@ -14,6 +14,7 @@ export const metadata: Metadata = {
 
 const ACTION_LABELS: Record<string, string> = {
   SHIFT_REOPEN: "Buka kembali shift",
+  SETTLEMENT_REOPEN: "Buka kembali setoran",
 };
 
 const ENTITY_LABELS: Record<string, string> = {
@@ -28,8 +29,12 @@ const FIELD_LABELS: Record<string, string> = {
   expectedCash: "Kas seharusnya",
   cashDifference: "Selisih kas",
   actualSettlement: "Setoran aktual",
-  reopenedAt: "Waktu dibuka kembali",
-  reopenCount: "Jumlah reopen",
+  settledAt: "Waktu verifikasi",
+  settlementNote: "Catatan setoran",
+  settlementReopenedAt: "Waktu setoran dibuka",
+  settlementReopenCount: "Jumlah reopen setoran",
+  reopenedAt: "Waktu shift dibuka",
+  reopenCount: "Jumlah reopen shift",
   reason: "Alasan",
 };
 
@@ -51,6 +56,8 @@ function changedFields(
       key === "totals" ||
       key === "physicalStockCleared" ||
       key === "reopenedById" ||
+      key === "settledById" ||
+      key === "settlementReopenedById" ||
       key === "reason"
     ) {
       return false;

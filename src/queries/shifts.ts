@@ -310,6 +310,9 @@ export type ShiftDetail = {
   settlementNote: string | null;
   settledAt: string | null;
   settlerName: string | null;
+  settlementReopenedAt: string | null;
+  settlementReopenReason: string | null;
+  settlementReopenCount: number;
   notes: string | null;
   openedAt: string;
   closedAt: string | null;
@@ -393,6 +396,10 @@ export async function getShiftDetail(
     settlementNote: row.shift.settlementNote,
     settledAt: row.shift.settledAt?.toISOString() ?? null,
     settlerName: row.settlerName,
+    settlementReopenedAt:
+      row.shift.settlementReopenedAt?.toISOString() ?? null,
+    settlementReopenReason: row.shift.settlementReopenReason,
+    settlementReopenCount: row.shift.settlementReopenCount,
     notes: row.shift.notes,
     openedAt: row.shift.openedAt.toISOString(),
     closedAt: row.shift.closedAt?.toISOString() ?? null,
@@ -626,6 +633,9 @@ export async function listSettlementApprovals(
         settlementStatus: shifts.settlementStatus,
         settlementNote: shifts.settlementNote,
         settledAt: shifts.settledAt,
+        settlementReopenedAt: shifts.settlementReopenedAt,
+        settlementReopenCount: shifts.settlementReopenCount,
+        settlementReopenReason: shifts.settlementReopenReason,
         settlerName: settler,
         notes: shifts.notes,
         cashSales: cashSales.mapWith(Number),
@@ -680,6 +690,7 @@ export async function listSettlementApprovals(
         openedAt: row.openedAt.toISOString(),
         closedAt: row.closedAt?.toISOString() ?? null,
         settledAt: row.settledAt?.toISOString() ?? null,
+        settlementReopenedAt: row.settlementReopenedAt?.toISOString() ?? null,
       };
     }),
     total: summary?.count ?? 0,

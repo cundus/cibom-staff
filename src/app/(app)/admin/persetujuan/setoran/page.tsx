@@ -16,6 +16,7 @@ import {
   listSettlementApprovals,
   SETTLEMENT_APPROVAL_SORT_KEYS,
 } from "@/queries/shifts";
+import { ReopenSettlementActions } from "./reopen-actions";
 import { SettlementReviewActions } from "./review-actions";
 
 export const metadata: Metadata = {
@@ -51,6 +52,11 @@ function baseColumns(status: "PENDING" | "VERIFIED"): DataTableColumn<Row>[] {
                 {row.stockVarianceItems} selisih stok
               </Badge>
             ) : null}
+            {row.settlementReopenCount > 0 ? (
+              <Badge tone="warning" className="px-1.5 py-0.5 text-[8px]">
+                Dibuka kembali {row.settlementReopenCount}×
+              </Badge>
+            ) : null}
           </p>
           <p className="mt-0.5 text-[9px] text-muted-foreground">
             Ditutup {formatDateTime(row.closedAt ?? row.openedAt)}
@@ -83,6 +89,11 @@ function baseColumns(status: "PENDING" | "VERIFIED"): DataTableColumn<Row>[] {
           {row.settlementNote ? (
             <p className="mt-0.5 text-[9px] text-muted-foreground italic">
               “{row.settlementNote}”
+            </p>
+          ) : null}
+          {row.settlementReopenReason ? (
+            <p className="mt-0.5 text-[9px] text-[#8a6107]">
+              Dibuka kembali: {row.settlementReopenReason}
             </p>
           ) : null}
         </div>
@@ -179,6 +190,20 @@ export default async function SettlementApprovalPage({
           finalObligation={row.finalObligation}
           pendingExpenses={row.pendingExpenses}
           pendingQrisSales={row.pendingQrisSales}
+        />
+      ),
+    });
+  } else {
+    columns.push({
+      id: "actions",
+      header: "Koreksi",
+      align: "right",
+      cell: (row) => (
+        <ReopenSettlementActions
+          shiftId={row.id}
+          staffName={row.staffName}
+          actualSettlement={row.actualSettlement ?? 0}
+          finalObligation={row.finalObligation}
         />
       ),
     });

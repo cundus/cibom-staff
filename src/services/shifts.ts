@@ -14,6 +14,7 @@ import { calculateExpectedCash } from "@/lib/shift-cash";
 import type {
   closeShiftSchema,
   openShiftSchema,
+  settlementReopenSchema,
   settlementReviewSchema,
   shiftExpenseSchema,
   shiftReopenSchema,
@@ -28,6 +29,7 @@ type CloseShiftInput = z.infer<typeof closeShiftSchema>;
 type SettlementReviewInput = z.infer<typeof settlementReviewSchema>;
 type ShiftExpenseInput = z.infer<typeof shiftExpenseSchema>;
 type ShiftReopenInput = z.infer<typeof shiftReopenSchema>;
+type SettlementReopenInput = z.infer<typeof settlementReopenSchema>;
 
 const ALREADY_OPEN =
   "Kamu masih punya shift yang berjalan. Tutup dulu sebelum membuka shift baru.";
@@ -515,6 +517,130 @@ export async function verifyShiftSettlement(
       finalObligation,
       settlementDifference: input.actualSettlement - finalObligation,
       settledAt: updated.settledAt?.toISOString() ?? null,
+    };
+  });
+}
+
+/**
+ * Buka kembali setoran yang sudah `VERIFIED` agar nominalnya bisa dikoreksi
+ * (R06). Shift kembali ke antrian setoran; nilai lama disimpan di audit log.
+ */
+export async function reopenSettlement(
+  shiftId: string,
+  adminId: string,
+  input: SettlementReopenInput,
+) {
+  const reason = requireReversalReason(input.reason);
+
+  return db.transaction(async (tx) => {
+    const [shift] = await tx
+      .select({
+        id: shifts.id,
+        status: shifts.status,
+        settlementStatus: shifts.settlementStatus,
+        openingCash: shifts.openingCash,
+        actualSettlement: shifts.actualSettlement,
+        settledAt: shifts.settledAt,
+        settledById: shifts.settledById,
+        settlementNote: shifts.settlementNote,
+        settlementReopenCount: shifts.settlementReopenCount,
+      })
+      .from(shifts)
+      .where(eq(shifts.id, shiftId))
+      .for("update")
+      .limit(1);
+
+    if (!shift) {
+      throw new ServiceError("Shift tidak ditemukan.", 404);
+    }
+    if (shift.status !== "CLOSED") {
+      throw new ServiceError(
+        "Shift belum ditutup. Tutup shift terlebih dahulu.",
+        409,
+      );
+    }
+    if (shift.settlementStatus !== "VERIFIED") {
+      throw new ServiceError(
+        "Setoran ini belum diverifikasi, jadi belum bisa dibuka kembali.",
+        409,
+      );
+    }
+
+    const totals = await getShiftTotals(shiftId, tx);
+    const finalObligation =
+      calculateExpectedCash(
+        shift.openingCash,
+        totals.totalCashSales,
+        totals.approvedExpenses,
+      ) + totals.disputedQrisSales;
+
+    const reopenedAt = new Date();
+    const [updated] = await tx
+      .update(shifts)
+      .set({
+        settlementStatus: "PENDING",
+        settledById: null,
+        settledAt: null,
+        actualSettlement: null,
+        settlementNote: null,
+        settlementReopenedAt: reopenedAt,
+        settlementReopenedById: adminId,
+        settlementReopenReason: reason,
+        settlementReopenCount: sql`${shifts.settlementReopenCount} + 1`,
+      })
+      .where(
+        and(
+          eq(shifts.id, shiftId),
+          eq(shifts.settlementStatus, "VERIFIED"),
+        ),
+      )
+      .returning({
+        id: shifts.id,
+        settlementReopenCount: shifts.settlementReopenCount,
+      });
+
+    if (!updated) {
+      throw new ServiceError("Setoran ini baru saja dibuka kembali.", 409);
+    }
+
+    await recordAudit(
+      {
+        actorId: adminId,
+        action: AUDIT_ACTIONS.SETTLEMENT_REOPEN,
+        entityType: AUDIT_ENTITY_TYPES.SHIFT,
+        entityId: shiftId,
+        reason,
+        before: {
+          settlementStatus: shift.settlementStatus,
+          actualSettlement: shift.actualSettlement,
+          settledAt: shift.settledAt?.toISOString() ?? null,
+          settledById: shift.settledById,
+          settlementNote: shift.settlementNote,
+          settlementReopenCount: shift.settlementReopenCount,
+          finalObligation,
+        },
+        after: {
+          settlementStatus: "PENDING",
+          actualSettlement: null,
+          settledAt: null,
+          settledById: null,
+          settlementNote: null,
+          settlementReopenedAt: reopenedAt.toISOString(),
+          settlementReopenedById: adminId,
+          settlementReopenCount: updated.settlementReopenCount,
+          finalObligation,
+          reason,
+        },
+      },
+      tx,
+    );
+
+    return {
+      shiftId,
+      settlementStatus: "PENDING" as const,
+      finalObligation,
+      reopenedAt: reopenedAt.toISOString(),
+      reopenCount: updated.settlementReopenCount,
     };
   });
 }

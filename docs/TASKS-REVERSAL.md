@@ -21,7 +21,7 @@ Turunan dari [`REVERSAL-AUDIT.md`](REVERSAL-AUDIT.md). Status: `[ ]` belum, `[~]
 | R03 | Reopen & koreksi shift tutup | P1 | L | R01 | [x] |
 | R04 | Reopen keputusan pengeluaran | P1 | M | R01, R03/R06 | [ ] |
 | R05 | Reopen keputusan QRIS | P1 | M | R01, R03/R06 | [ ] |
-| R06 | Reopen verifikasi setoran | P1 | M | R01 | [ ] |
+| R06 | Reopen verifikasi setoran | P1 | M | R01 | [x] |
 | R07 | Batalkan/koreksi pengeluaran `PENDING` | P2 | M | R01, R03 | [ ] |
 | R08 | Batalkan shift salah buka | P2 | S | R01 | [ ] |
 | R09 | UI reversal bersama & penanda status | P1 | M | R02–R08 | [ ] |
@@ -90,14 +90,14 @@ Urutan eksekusi yang disarankan: **R01 → R03 → R06 → R02 → R04 → R05 �
 
 ## R06 — Reopen verifikasi setoran
 
-- [ ] Status setoran tambah `REOPENED` (atau `VERIFIED → PENDING` dengan jejak) + `settlement_reopened_at/by/reason`.
-- [ ] Service `reopenSettlement(shiftId, adminId, reason)`:
-  - [ ] hanya dari `VERIFIED`;
-  - [ ] pertahankan nilai setoran lama di audit log, jangan timpa tanpa jejak; pastikan perubahan status memenuhi check constraint setoran (`VERIFIED` = `settled_at` + `actual_settlement` terisi);
-  - [ ] setelah reopen, shift kembali masuk antrian *Setoran shift* dan kewajiban final dihitung ulang.
-- [ ] UI: tombol **Buka kembali setoran** di halaman setoran; badge `Dibuka kembali`.
-- [ ] Test: reopen memunculkan kembali antrian; verifikasi ulang dengan nominal baru berhasil; reopen ganda `409`; laporan kas konsisten.
-- [ ] **Selesai bila:** kesalahan nominal setoran bisa diperbaiki dan tetap terlacak.
+- [x] Status setoran memakai `VERIFIED → PENDING` dengan jejak `settlement_reopened_at/by/reason`, `settlement_reopen_count`.
+- [x] Service `reopenSettlement(shiftId, adminId, reason)`:
+  - [x] hanya dari `VERIFIED`;
+  - [x] nilai setoran lama (`actual_settlement`, `settled_at/by`, catatan, kewajiban final) masuk audit log; check constraint setoran tetap terpenuhi;
+  - [x] setelah reopen, shift kembali masuk antrian *Setoran shift* dan kewajiban final dihitung ulang.
+- [x] UI: tombol **Buka kembali** di halaman *Setoran shift* (tab terverifikasi) dan detail shift; badge `Dibuka kembali`.
+- [x] Test: reopen memunculkan kembali antrian; verifikasi ulang dengan nominal baru berhasil; reopen ganda `409`; audit log & halaman audit terisi.
+- [x] **Selesai bila:** kesalahan nominal setoran bisa diperbaiki dan tetap terlacak.
 
 ## R07 — Batalkan/koreksi pengeluaran `PENDING`
 

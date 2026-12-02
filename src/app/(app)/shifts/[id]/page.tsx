@@ -31,6 +31,7 @@ import {
 } from "@/lib/format";
 import { getShiftDetail } from "@/queries";
 import { isUuid } from "@/lib/validation";
+import { ReopenSettlementActions } from "@/app/(app)/admin/persetujuan/setoran/reopen-actions";
 import { SettlementReviewActions } from "@/app/(app)/admin/persetujuan/setoran/review-actions";
 import { ReopenShiftActions } from "./reopen-shift-actions";
 
@@ -463,6 +464,14 @@ export default async function ShiftDetailPage({
                           : "Menunggu serah-terima"}
                       </Badge>
                     </div>
+                    {shift.settlementReopenCount > 0 ? (
+                      <p className="text-[10px] leading-relaxed text-[#8a6107]">
+                        Dibuka kembali {shift.settlementReopenCount}×
+                        {shift.settlementReopenReason
+                          ? ` · ${shift.settlementReopenReason}`
+                          : ""}
+                      </p>
+                    ) : null}
                     <div className="flex items-center justify-between text-[11px]">
                       <span className="text-muted-foreground">Kewajiban setor final</span>
                       <span className="font-semibold text-ink">
@@ -494,6 +503,16 @@ export default async function ShiftDetailPage({
                             “{shift.settlementNote}”
                             {shift.settlerName ? ` · ${shift.settlerName}` : ""}
                           </p>
+                        ) : null}
+                        {isAdmin ? (
+                          <div className="no-print border-t border-dashed border-line pt-2">
+                            <ReopenSettlementActions
+                              shiftId={shift.id}
+                              staffName={shift.staff.name}
+                              actualSettlement={shift.actualSettlement ?? 0}
+                              finalObligation={finalObligation}
+                            />
+                          </div>
                         ) : null}
                       </>
                     ) : isAdmin ? (
