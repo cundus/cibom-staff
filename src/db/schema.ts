@@ -53,6 +53,21 @@ export const settlementStatusEnum = pgEnum("settlement_status", [
   "PENDING",
   "VERIFIED",
 ]);
+/** Jenis catatan keuangan umum di luar shift. */
+export const financeEntryTypeEnum = pgEnum("finance_entry_type", [
+  "INCOME",
+  "EXPENSE",
+]);
+/** Catatan keuangan mengikuti pola reversal: ACTIVE → VOID (tanpa hard-delete). */
+export const financeEntryStatusEnum = pgEnum("finance_entry_status", [
+  "ACTIVE",
+  "VOID",
+]);
+export const financePaymentMethodEnum = pgEnum("finance_payment_method", [
+  "CASH",
+  "TRANSFER",
+  "QRIS",
+]);
 
 export const users = pgTable(
   "users",
@@ -511,6 +526,61 @@ export const transactionItems = pgTable(
 );
 
 /**
+ * Catatan pemasukan/pengeluaran umum di luar shift: bahan baku, sewa, gaji,
+ * listrik, pemasukan lain, dll. `branchId` null berarti Pusat / Umum.
+ */
+export const financeEntries = pgTable(
+  "finance_entries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** Tanggal transaksi keuangan (disimpan sebagai tengah hari WIB). */
+    entryDate: timestamp("entry_date", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    type: financeEntryTypeEnum("type").notNull(),
+    category: text("category").notNull(),
+    branchId: uuid("branch_id").references(() => branches.id, {
+      onDelete: "restrict",
+    }),
+    paymentMethod: financePaymentMethodEnum("payment_method")
+      .notNull()
+      .default("CASH"),
+    amount: integer("amount").notNull(),
+    description: text("description").notNull(),
+    note: text("note"),
+    status: financeEntryStatusEnum("status").notNull().default("ACTIVE"),
+    voidedAt: timestamp("voided_at", { withTimezone: true }),
+    voidedById: uuid("voided_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    voidReason: text("void_reason"),
+    createdById: uuid("created_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("finance_entries_entry_date_idx").on(table.entryDate),
+    index("finance_entries_type_status_date_idx").on(
+      table.type,
+      table.status,
+      table.entryDate,
+    ),
+    index("finance_entries_branch_idx").on(table.branchId),
+    check("finance_entries_positive_amount", sql`${table.amount} > 0`),
+    check(
+      "finance_entries_void_consistent",
+      sql`(${table.status} = 'VOID') = (${table.voidedAt} is not null and ${table.voidReason} is not null)`,
+    ),
+  ],
+);
+
+/**
  * Catatan login gagal untuk pembatasan percobaan. `key` berbentuk
  * `id:<identifier>` atau `ip:<alamat>`. Baris lama dibersihkan otomatis.
  */
@@ -567,3 +637,4 @@ export type Shift = typeof shifts.$inferSelect;
 export type ShiftStock = typeof shiftStock.$inferSelect;
 export type Transaction = typeof transactions.$inferSelect;
 export type TransactionItem = typeof transactionItems.$inferSelect;
+export type FinanceEntry = typeof financeEntries.$inferSelect;

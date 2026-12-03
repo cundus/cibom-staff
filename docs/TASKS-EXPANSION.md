@@ -12,7 +12,7 @@ Dokumen ini mencatat adjustment dan fitur baru beserta rencana implementasi tekn
 | --- | --- | --- | --- | --- | --- |
 | E01 | Sidebar Desktop Collapsible & Sub-menu Accordion | P1 | M | — | [x] |
 | E02 | Kolom HPP Produk & Snapshot HPP Transaksi | P1 | M | — | [x] |
-| E03 | Fitur Keuangan Sederhana (Laba Rugi Kasar & Buku Kas) | P1 | L | E02 | [ ] |
+| E03 | Fitur Keuangan Sederhana (Laba Rugi Kasar & Buku Kas) | P1 | L | E02 | [x] |
 | E04 | Sistem 5 Role & Permission Level (`STAFF_PENJUALAN`, `STAFF_PRODUKSI`, `ADMIN`, `OWNER`, `DEVELOPER`) | P1 | XL | E01, E02, E03 | [ ] |
 
 Urutan eksekusi yang disepakati: **E01 → E02 → E03 → E04**.
@@ -209,12 +209,12 @@ Urutan eksekusi yang disepakati: **E01 → E02 → E03 → E04**.
    - Integrasi: produk ber-HPP → jual → pengeluaran shift (approve) + biaya umum → verifikasi angka Omzet, HPP, Laba Kotor, Laba Bersih Kasar → void biaya umum → angka terkoreksi + audit log tercatat.
 
 ### Checklist E03
-- [ ] Migrasi DB: tabel `finance_entries` + enum & CHECK constraints.
-- [ ] Service `src/services/finance.ts` (create & void) + audit log.
-- [ ] Query `src/queries/finance.ts` (Laba Rugi kasar, Arus Kas, Buku Kas).
-- [ ] API routes `/api/admin/finance/**` + ekspor CSV.
-- [ ] UI `/admin/keuangan`, `/admin/keuangan/buku-kas`, `/admin/keuangan/arus-kas` + menu sidebar.
-- [ ] Test unit & integrasi lulus.
+- [x] Migrasi DB: tabel `finance_entries` + enum & CHECK constraints.
+- [x] Service `src/services/finance.ts` (create & void) + audit log.
+- [x] Query `src/queries/finance.ts` (Laba Rugi kasar, Arus Kas, Buku Kas).
+- [x] API routes `/api/admin/finance/**` + ekspor CSV.
+- [x] UI `/admin/keuangan`, `/admin/keuangan/buku-kas`, `/admin/keuangan/arus-kas` + menu sidebar.
+- [x] Test unit & integrasi lulus.
 
 ---
 

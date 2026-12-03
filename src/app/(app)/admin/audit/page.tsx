@@ -30,6 +30,8 @@ const ACTION_LABELS: Record<string, string> = {
   BRANCH_UPDATE: "Ubah cabang",
   EXPENSE_CATEGORY_CREATE: "Tambah kategori pengeluaran",
   EXPENSE_CATEGORY_UPDATE: "Ubah kategori pengeluaran",
+  FINANCE_ENTRY_CREATE: "Catat transaksi keuangan",
+  FINANCE_ENTRY_VOID: "Batalkan transaksi keuangan",
 };
 
 const ENTITY_LABELS: Record<string, string> = {
@@ -40,6 +42,7 @@ const ENTITY_LABELS: Record<string, string> = {
   PRODUCT: "Produk",
   BRANCH: "Cabang",
   EXPENSE_CATEGORY: "Kategori pengeluaran",
+  FINANCE_ENTRY: "Catatan keuangan",
 };
 
 function entityHref(entityType: string, entityId: string) {
@@ -51,6 +54,7 @@ function entityHref(entityType: string, entityId: string) {
   if (entityType === "PRODUCT") return "/admin/produk";
   if (entityType === "BRANCH") return "/admin/cabang";
   if (entityType === "EXPENSE_CATEGORY") return "/admin/kategori-pengeluaran";
+  if (entityType === "FINANCE_ENTRY") return "/admin/keuangan/buku-kas";
   return null;
 }
 
@@ -91,6 +95,11 @@ const FIELD_LABELS: Record<string, string> = {
   category: "Kategori",
   sellPrice: "Harga jual",
   hpp: "HPP",
+  entryDate: "Tanggal transaksi",
+  paymentMethod: "Metode bayar",
+  description: "Keterangan",
+  note: "Catatan",
+  voidReason: "Alasan pembatalan",
   address: "Alamat",
   maxAmount: "Batas nominal",
   sortOrder: "Urutan",

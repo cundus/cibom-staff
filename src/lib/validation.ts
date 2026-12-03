@@ -201,6 +201,61 @@ const reversalReason = z
   .min(10, "Alasan minimal 10 karakter")
   .max(300, "Alasan maksimal 300 karakter");
 
+/** Tanggal kalender `YYYY-MM-DD`; tanggal yang tidak ada (mis. 31 Feb) ditolak. */
+const dateKey = z
+  .string()
+  .trim()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Format tanggal harus YYYY-MM-DD")
+  .refine((value) => {
+    const [year, month, day] = value.split("-").map(Number);
+    const date = new Date(Date.UTC(year, month - 1, day));
+    return (
+      date.getUTCFullYear() === year &&
+      date.getUTCMonth() === month - 1 &&
+      date.getUTCDate() === day
+    );
+  }, "Tanggal tidak valid");
+
+/** Catatan pemasukan/pengeluaran umum di luar shift (buku kas). */
+export const financeEntrySchema = z.object({
+  entryDate: z.preprocess(
+    (value) =>
+      typeof value === "string" && value.trim() === "" ? undefined : value,
+    dateKey.optional(),
+  ),
+  type: z.enum(["INCOME", "EXPENSE"]),
+  category: z
+    .string()
+    .trim()
+    .min(2, "Kategori minimal 2 karakter")
+    .max(60, "Kategori maksimal 60 karakter"),
+  branchId: z.preprocess(
+    (value) =>
+      typeof value === "string" && value.trim() === "" ? null : value,
+    z.uuid("Pilih cabang yang valid").nullable().optional(),
+  ),
+  paymentMethod: z.enum(["CASH", "TRANSFER", "QRIS"]).default("CASH"),
+  amount: z
+    .number()
+    .int("Nominal harus bilangan bulat")
+    .min(1, "Nominal harus lebih dari Rp 0")
+    .max(500_000_000, "Nominal terlalu besar"),
+  description: z
+    .string()
+    .trim()
+    .min(2, "Keterangan minimal 2 karakter")
+    .max(200, "Keterangan maksimal 200 karakter"),
+  note: z.preprocess(
+    (value) =>
+      typeof value === "string" && value.trim() === "" ? null : value,
+    z.string().trim().max(500, "Catatan maksimal 500 karakter").nullable().optional(),
+  ),
+});
+
+/** Alasan wajib saat admin membatalkan (void) catatan keuangan. */
+export const voidFinanceEntrySchema = z.object({ reason: reversalReason });
+
+
 /** Alasan wajib saat admin membuka kembali shift yang sudah ditutup (R03). */
 export const shiftReopenSchema = z.object({ reason: reversalReason });
 

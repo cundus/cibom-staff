@@ -1,0 +1,296 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { CircleAlert, CirclePlus } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Field, Input, Select, Textarea } from "@/components/ui/field";
+import { Modal } from "@/components/ui/modal";
+import { MoneyInput } from "@/components/ui/money-input";
+import { apiRequest } from "@/lib/client-api";
+import { cn } from "@/lib/format";
+
+type BranchOption = { id: string; name: string };
+
+type EntryForm = {
+  entryDate: string;
+  type: "INCOME" | "EXPENSE";
+  category: string;
+  branchId: string;
+  paymentMethod: "CASH" | "TRANSFER" | "QRIS";
+  amount: number;
+  description: string;
+  note: string;
+};
+
+const CATEGORY_PRESETS = [
+  "Bahan Baku",
+  "Operasional",
+  "Gaji",
+  "Sewa",
+  "Perlengkapan",
+  "Transportasi",
+  "Pemasukan Lain",
+] as const;
+
+const PAYMENT_LABELS = {
+  CASH: "Tunai",
+  TRANSFER: "Transfer",
+  QRIS: "QRIS",
+} as const;
+
+/**
+ * Tombol "Catat transaksi" + modal pemasukan/pengeluaran umum. Daftar transaksi
+ * tetap dirender di server; setelah simpan, halaman di-refresh.
+ */
+export function FinanceEntriesManager({
+  today,
+  branchOptions,
+}: {
+  today: string;
+  branchOptions: BranchOption[];
+}) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [fields, setFields] = useState<Record<string, string>>({});
+  const [error, setError] = useState<string | null>(null);
+  const emptyForm: EntryForm = {
+    entryDate: today,
+    type: "EXPENSE",
+    category: "",
+    branchId: "",
+    paymentMethod: "CASH",
+    amount: 0,
+    description: "",
+    note: "",
+  };
+  const [form, setForm] = useState<EntryForm>(emptyForm);
+
+  function openModal() {
+    setForm(emptyForm);
+    setFields({});
+    setError(null);
+    setOpen(true);
+  }
+
+  function patch(next: Partial<EntryForm>) {
+    setForm((current) => ({ ...current, ...next }));
+  }
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    setError(null);
+    setFields({});
+
+    const result = await apiRequest("/api/admin/finance/entries", {
+      method: "POST",
+      json: {
+        entryDate: form.entryDate,
+        type: form.type,
+        category: form.category,
+        branchId: form.branchId || null,
+        paymentMethod: form.paymentMethod,
+        amount: form.amount,
+        description: form.description,
+        note: form.note.trim() || null,
+      },
+    });
+    setSaving(false);
+
+    if (!result.ok) {
+      setError(result.error);
+      setFields(result.fields ?? {});
+      return;
+    }
+
+    toast.success(
+      form.type === "INCOME"
+        ? "Pemasukan berhasil dicatat."
+        : "Pengeluaran berhasil dicatat.",
+    );
+    setOpen(false);
+    router.refresh();
+  }
+
+  return (
+    <>
+      <Button size="sm" onClick={openModal}>
+        <CirclePlus className="size-4" />
+        Catat transaksi
+      </Button>
+
+      <Modal
+        open={open}
+        onClose={() => {
+          if (!saving) setOpen(false);
+        }}
+        title="Catat transaksi keuangan"
+        description="Pemasukan atau pengeluaran umum di luar shift. Gunakan Pusat / Umum bila tidak terikat cabang."
+        size="lg"
+        footer={
+          <div className="flex gap-2">
+            <Button
+              variant="secondary"
+              className="flex-1"
+              onClick={() => setOpen(false)}
+              disabled={saving}
+            >
+              Batal
+            </Button>
+            <Button type="submit" form="finance-entry-form" className="flex-1" loading={saving}>
+              Simpan
+            </Button>
+          </div>
+        }
+      >
+        <form id="finance-entry-form" onSubmit={submit} className="space-y-3.5">
+          <div className="grid grid-cols-2 gap-2">
+            {(
+              [
+                { value: "EXPENSE", label: "Pengeluaran" },
+                { value: "INCOME", label: "Pemasukan" },
+              ] as const
+            ).map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                onClick={() => patch({ type: option.value })}
+                className={cn(
+                  "rounded-xl border px-3 py-2.5 text-[12px] font-semibold transition",
+                  form.type === option.value
+                    ? option.value === "INCOME"
+                      ? "border-leaf bg-leaf-soft text-leaf"
+                      : "border-berry bg-berry-soft text-berry"
+                    : "border-line bg-white text-muted-foreground hover:text-ink",
+                )}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Tanggal" htmlFor="finance-date" required error={fields.entryDate}>
+              <Input
+                id="finance-date"
+                type="date"
+                value={form.entryDate}
+                onChange={(event) => patch({ entryDate: event.target.value })}
+              />
+            </Field>
+            <Field
+              label="Metode bayar"
+              htmlFor="finance-method"
+              required
+              error={fields.paymentMethod}
+            >
+              <Select
+                id="finance-method"
+                value={form.paymentMethod}
+                onChange={(event) =>
+                  patch({
+                    paymentMethod: event.target.value as EntryForm["paymentMethod"],
+                  })
+                }
+              >
+                {Object.entries(PAYMENT_LABELS).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          </div>
+
+          <Field label="Kategori" htmlFor="finance-category" required error={fields.category}>
+            <Input
+              id="finance-category"
+              value={form.category}
+              onChange={(event) => patch({ category: event.target.value })}
+              placeholder="mis. Bahan Baku"
+              maxLength={60}
+            />
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {CATEGORY_PRESETS.map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => patch({ category: preset })}
+                  className={cn(
+                    "rounded-full border px-2.5 py-1 text-[10px] font-semibold transition",
+                    form.category === preset
+                      ? "border-espresso bg-espresso text-white"
+                      : "border-line bg-white text-muted-foreground hover:text-ink",
+                  )}
+                >
+                  {preset}
+                </button>
+              ))}
+            </div>
+          </Field>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Cabang" htmlFor="finance-branch" optional error={fields.branchId}>
+              <Select
+                id="finance-branch"
+                value={form.branchId}
+                onChange={(event) => patch({ branchId: event.target.value })}
+              >
+                <option value="">Pusat / Umum</option>
+                {branchOptions.map((branch) => (
+                  <option key={branch.id} value={branch.id}>
+                    {branch.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Nominal" htmlFor="finance-amount" required error={fields.amount}>
+              <MoneyInput
+                id="finance-amount"
+                value={form.amount}
+                onValueChange={(value) => patch({ amount: value })}
+              />
+            </Field>
+          </div>
+
+          <Field
+            label="Keterangan"
+            htmlFor="finance-description"
+            required
+            error={fields.description}
+          >
+            <Input
+              id="finance-description"
+              value={form.description}
+              onChange={(event) => patch({ description: event.target.value })}
+              placeholder="mis. Beli minyak goreng 5 liter"
+              maxLength={200}
+            />
+          </Field>
+
+          <Field label="Catatan" htmlFor="finance-note" optional error={fields.note}>
+            <Textarea
+              id="finance-note"
+              value={form.note}
+              onChange={(event) => patch({ note: event.target.value })}
+              maxLength={500}
+              placeholder="Detail tambahan, nomor nota, atau nama vendor"
+              className="min-h-[68px]"
+            />
+          </Field>
+
+          {error ? (
+            <div className="flex items-start gap-2 rounded-xl bg-berry-soft px-3 py-2.5 text-[11px] leading-relaxed text-berry">
+              <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
+              <span>{error}</span>
+            </div>
+          ) : null}
+        </form>
+      </Modal>
+    </>
+  );
+}
