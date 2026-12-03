@@ -1,5 +1,12 @@
 import { NextResponse } from "next/server";
-import { apiError, handleRouteError, readJson, validationError, withRouteErrors } from "@/lib/api";
+import {
+  apiError,
+  handleRouteError,
+  readIdempotencyKey,
+  readJson,
+  validationError,
+  withRouteErrors,
+} from "@/lib/api";
 import { getApiUser } from "@/lib/auth";
 import { isUuid, shiftExpenseSchema } from "@/lib/validation";
 import { addShiftExpense } from "@/services/shifts";
@@ -18,10 +25,27 @@ export const POST = withRouteErrors(async function POST(
   if (!isUuid(shiftId)) return apiError("Shift tidak ditemukan.", 404);
   const parsed = shiftExpenseSchema.safeParse(await readJson(request));
   if (!parsed.success) return validationError(parsed.error);
+  const idempotencyKey = readIdempotencyKey(
+    request,
+    parsed.data.idempotencyKey,
+  );
 
   try {
-    const expense = await addShiftExpense(shiftId, user.id, parsed.data);
-    return NextResponse.json({ expense }, { status: 201 });
+    const result = await addShiftExpense(
+      shiftId,
+      user.id,
+      parsed.data,
+      idempotencyKey,
+    );
+    return NextResponse.json(
+      { expense: result.expense },
+      {
+        status: result.replayed ? 200 : 201,
+        headers: result.replayed
+          ? { "Idempotency-Replayed": "true" }
+          : undefined,
+      },
+    );
   } catch (error) {
     return handleRouteError(error);
   }

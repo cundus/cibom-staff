@@ -11,6 +11,7 @@ import {
   Cookie,
   QrCode,
   ReceiptText,
+  ShieldAlert,
   Store,
   UserRound,
   Wallet,
@@ -35,6 +36,7 @@ import { isUuid } from "@/lib/validation";
 import { ReopenSettlementActions } from "@/app/(app)/admin/persetujuan/setoran/reopen-actions";
 import { SettlementReviewActions } from "@/app/(app)/admin/persetujuan/setoran/review-actions";
 import { CancelShiftActions } from "./cancel-shift-actions";
+import { ForceCloseShiftActions } from "./force-close-actions";
 import { ReopenShiftActions } from "./reopen-shift-actions";
 
 export const metadata: Metadata = {
@@ -119,6 +121,24 @@ export default async function ShiftDetailPage({
             <p className="mt-0.5 text-[11px] leading-relaxed text-[#4f7d67]">
               Semua transaksi dan hitungan kas sudah tersimpan. Ringkasan ini
               bisa dicetak atau dilihat lagi kapan saja.
+            </p>
+          </div>
+        </div>
+      ) : null}
+
+      {shift.forceClosedAt ? (
+        <div className="flex items-start gap-3 rounded-2xl border border-berry/15 bg-berry-soft px-4 py-3.5">
+          <ShieldAlert className="mt-0.5 size-5 shrink-0 text-berry" />
+          <div>
+            <p className="text-[13px] font-bold text-berry">
+              Shift ditutup paksa
+            </p>
+            <p className="mt-0.5 text-[11px] leading-relaxed text-berry">
+              Ditutup oleh {shift.forceClosedByName ?? "admin"} pada{" "}
+              {formatDateTime(shift.forceClosedAt)}.
+              {shift.forceCloseReason
+                ? ` Alasan: ${shift.forceCloseReason}`
+                : ""}
             </p>
           </div>
         </div>
@@ -210,6 +230,13 @@ export default async function ShiftDetailPage({
             <CancelShiftActions
               shiftId={shift.id}
               staffName={shift.staff.name}
+            />
+          ) : null}
+          {isAdmin && shift.status === "OPEN" ? (
+            <ForceCloseShiftActions
+              shiftId={shift.id}
+              staffName={shift.staff.name}
+              expectedCash={shift.expectedCash ?? 0}
             />
           ) : null}
         </div>

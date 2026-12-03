@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import type { z } from "zod";
 import { ServiceError } from "@/services/errors";
-import { fieldErrorsFrom } from "./validation";
+import { fieldErrorsFrom, idempotencyKeySchema } from "./validation";
 
 export function apiError(
   message: string,
@@ -24,6 +24,31 @@ export async function readJson(request: Request): Promise<unknown | null> {
   } catch {
     return null;
   }
+}
+
+/**
+ * Baca kunci idempotensi dari header `Idempotency-Key`, atau dari body bila
+ * header tidak dikirim. `null` berarti klien lama tidak memakai idempotensi.
+ * Nilai yang ada tetapi tidak valid ditolak sebagai 400 lewat `ServiceError`.
+ */
+export function readIdempotencyKey(
+  request: Request,
+  bodyKey?: string | null,
+): string | null {
+  const raw =
+    request.headers.get("idempotency-key")?.trim() ||
+    bodyKey?.trim() ||
+    null;
+  if (!raw) return null;
+
+  const parsed = idempotencyKeySchema.safeParse(raw);
+  if (!parsed.success) {
+    throw new ServiceError(
+      parsed.error.issues[0]?.message ?? "Kunci idempotensi tidak valid.",
+      400,
+    );
+  }
+  return parsed.data;
 }
 
 export function databaseError(error: unknown) {

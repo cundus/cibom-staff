@@ -5,8 +5,12 @@ import { users } from "@/db/schema";
 import { normalizeEmail, normalizePhone } from "@/lib/normalize";
 import { hashPassword } from "@/lib/password";
 import type { staffCreateSchema, staffUpdateSchema } from "@/lib/validation";
-import { hasOpenShift } from "@/queries/shifts";
-import { findUserByIdentifiers, getUserRole } from "@/queries/users";
+import { findUserByIdentifiers } from "@/queries/users";
+import {
+  AUDIT_ACTIONS,
+  AUDIT_ENTITY_TYPES,
+  recordAudit,
+} from "./audit";
 import { onUniqueViolation, ServiceError } from "./errors";
 
 type StaffCreateInput = z.infer<typeof staffCreateSchema>;
@@ -64,77 +68,193 @@ async function assertIdentityAvailable(
   });
 }
 
-export async function createStaff(input: StaffCreateInput) {
+export async function createStaff(input: StaffCreateInput, actorId: string) {
   const identity = normalizeIdentity(input);
   await assertIdentityAvailable(identity);
+  const passwordHash = await hashPassword(input.password);
 
-  const [staff] = await onUniqueViolation(
-    async () =>
-      db
-        .insert(users)
-        .values({
-          name: input.name,
-          ...identity,
-          passwordHash: await hashPassword(input.password),
+  return db.transaction(async (tx) => {
+    const [staff] = await onUniqueViolation(
+      () =>
+        tx
+          .insert(users)
+          .values({
+            name: input.name,
+            ...identity,
+            passwordHash,
+            role: "STAFF",
+          })
+          .returning(staffColumns),
+      duplicateAccount,
+    );
+
+    await recordAudit(
+      {
+        actorId,
+        action: AUDIT_ACTIONS.STAFF_CREATE,
+        entityType: AUDIT_ENTITY_TYPES.STAFF,
+        entityId: staff.id,
+        reason: "Tambah akun staff",
+        before: {},
+        after: {
+          name: staff.name,
+          username: staff.username,
+          email: staff.email,
+          phone: staff.phone,
+          isActive: staff.isActive,
           role: "STAFF",
-        })
-        .returning(staffColumns),
-    duplicateAccount,
-  );
-  return { ...staff, createdAt: staff.createdAt.toISOString() };
+        },
+      },
+      tx,
+    );
+
+    return { ...staff, createdAt: staff.createdAt.toISOString() };
+  });
 }
 
-/** Ubah akun staff. Staff dengan shift berjalan tidak boleh dinonaktifkan. */
-export async function updateStaff(id: string, input: StaffUpdateInput) {
+/**
+ * Ubah akun staff. Menonaktifkan akun langsung membatalkan sesi, shift tetap
+ * terbuka. Password dan hash-nya tidak pernah disimpan ke audit log.
+ */
+export async function updateStaff(
+  id: string,
+  input: StaffUpdateInput,
+  actorId: string,
+) {
   const identity = normalizeIdentity(input);
-
-  const target = await getUserRole(id);
-  if (!target || target.role !== "STAFF") {
-    throw new ServiceError("Akun staff tidak ditemukan.", 404);
-  }
-  if (!input.isActive && (await hasOpenShift({ staffId: id }))) {
-    throw new ServiceError(
-      "Staff masih memiliki shift berjalan. Minta staff menutup shift dulu sebelum akun dinonaktifkan.",
-      409,
-    );
-  }
   await assertIdentityAvailable(identity, id);
 
-  const [staff] = await onUniqueViolation(
-    async () =>
-      db
-        .update(users)
-        .set({
-          name: input.name,
-          ...identity,
-          isActive: input.isActive,
-          updatedAt: new Date(),
-          ...(input.password
-            ? { passwordHash: await hashPassword(input.password) }
-            : {}),
-          // Ganti password atau nonaktifkan akun = semua sesi lama dibatalkan.
-          ...(input.password || !input.isActive
-            ? { sessionVersion: sql`${users.sessionVersion} + 1` }
-            : {}),
-        })
-        .where(eq(users.id, id))
-        .returning(staffColumns),
-    duplicateAccount,
-  );
-  return { ...staff, createdAt: staff.createdAt.toISOString() };
+  const passwordHash = input.password
+    ? await hashPassword(input.password)
+    : null;
+
+  return db.transaction(async (tx) => {
+    const [existing] = await tx
+      .select({
+        name: users.name,
+        username: users.username,
+        email: users.email,
+        phone: users.phone,
+        isActive: users.isActive,
+        sessionVersion: users.sessionVersion,
+        role: users.role,
+      })
+      .from(users)
+      .where(eq(users.id, id))
+      .for("update")
+      .limit(1);
+    if (!existing || existing.role !== "STAFF") {
+      throw new ServiceError("Akun staff tidak ditemukan.", 404);
+    }
+
+    const [staff] = await onUniqueViolation(
+      () =>
+        tx
+          .update(users)
+          .set({
+            name: input.name,
+            ...identity,
+            isActive: input.isActive,
+            updatedAt: new Date(),
+            ...(passwordHash ? { passwordHash } : {}),
+            // Ganti password atau nonaktifkan akun = semua sesi lama dibatalkan.
+            ...(passwordHash || !input.isActive
+              ? { sessionVersion: sql`${users.sessionVersion} + 1` }
+              : {}),
+          })
+          .where(eq(users.id, id))
+          .returning(staffColumns),
+      duplicateAccount,
+    );
+
+    const passwordChanged = Boolean(input.password);
+    const sessionVersion =
+      passwordChanged || !input.isActive
+        ? existing.sessionVersion + 1
+        : existing.sessionVersion;
+
+    await recordAudit(
+      {
+        actorId,
+        action: AUDIT_ACTIONS.STAFF_UPDATE,
+        entityType: AUDIT_ENTITY_TYPES.STAFF,
+        entityId: id,
+        reason: staffUpdateReason(existing.isActive, input),
+        before: {
+          name: existing.name,
+          username: existing.username,
+          email: existing.email,
+          phone: existing.phone,
+          isActive: existing.isActive,
+          sessionVersion: existing.sessionVersion,
+          passwordChanged: false,
+        },
+        after: {
+          name: staff.name,
+          username: staff.username,
+          email: staff.email,
+          phone: staff.phone,
+          isActive: staff.isActive,
+          sessionVersion,
+          passwordChanged,
+        },
+      },
+      tx,
+    );
+
+    return { ...staff, createdAt: staff.createdAt.toISOString() };
+  });
+}
+
+function staffUpdateReason(
+  wasActive: boolean,
+  input: StaffUpdateInput,
+) {
+  const passwordChanged = Boolean(input.password);
+  if (passwordChanged && !input.isActive) {
+    return "Reset password & nonaktifkan akun staff";
+  }
+  if (passwordChanged) return "Reset password & ubah data staff";
+  if (!wasActive && input.isActive) return "Aktifkan kembali akun staff";
+  if (wasActive && !input.isActive) return "Nonaktifkan akun staff";
+  return "Ubah data staff";
 }
 
 /**
  * Keluarkan staff dari semua perangkat dengan menaikkan `session_version`.
  * Bisa dipakai kapan saja, termasuk saat staff masih punya shift berjalan.
  */
-export async function revokeStaffSessions(id: string) {
-  const target = await getUserRole(id);
-  if (!target || target.role !== "STAFF") {
-    throw new ServiceError("Akun staff tidak ditemukan.", 404);
-  }
-  await db
-    .update(users)
-    .set({ sessionVersion: sql`${users.sessionVersion} + 1`, updatedAt: new Date() })
-    .where(eq(users.id, id));
+export async function revokeStaffSessions(id: string, actorId: string) {
+  return db.transaction(async (tx) => {
+    const [target] = await tx
+      .select({ role: users.role, sessionVersion: users.sessionVersion })
+      .from(users)
+      .where(eq(users.id, id))
+      .for("update")
+      .limit(1);
+    if (!target || target.role !== "STAFF") {
+      throw new ServiceError("Akun staff tidak ditemukan.", 404);
+    }
+
+    await tx
+      .update(users)
+      .set({
+        sessionVersion: sql`${users.sessionVersion} + 1`,
+        updatedAt: new Date(),
+      })
+      .where(eq(users.id, id));
+
+    await recordAudit(
+      {
+        actorId,
+        action: AUDIT_ACTIONS.STAFF_SESSIONS_REVOKE,
+        entityType: AUDIT_ENTITY_TYPES.STAFF,
+        entityId: id,
+        reason: "Cabut semua sesi staff",
+        before: { sessionVersion: target.sessionVersion },
+        after: { sessionVersion: target.sessionVersion + 1 },
+      },
+      tx,
+    );
+  });
 }

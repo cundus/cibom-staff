@@ -113,6 +113,20 @@
       "when": 1796192730941,
       "tag": "0015_odd_mantis",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1796308782931,
+      "tag": "0016_simple_lucky_pierre",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796309133980,
+      "tag": "0017_whole_major_mapleleaf",
+      "breakpoints": true
     }
   ]
 }

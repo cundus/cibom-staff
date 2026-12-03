@@ -53,6 +53,7 @@ export async function createSale(
   shiftId: string,
   staffId: string,
   input: SaleInput,
+  idempotencyKey: string | null = null,
 ) {
   const quantities = sumQuantities(input.items);
 
@@ -63,6 +64,54 @@ export async function createSale(
         "Shift tidak ditemukan atau sudah ditutup. Muat ulang halaman.",
         409,
       );
+    }
+
+    // Klien mengirim ulang request yang sama setelah timeout/jaringan putus.
+    // Kunci shift di atas membuat request duplikat menunggu giliran, sehingga
+    // pengecekan ini selalu melihat hasil commit request pertama.
+    if (idempotencyKey) {
+      const [existing] = await tx
+        .select({
+          id: transactions.id,
+          invoiceNumber: transactions.invoiceNumber,
+          total: transactions.total,
+          paymentMethod: transactions.paymentMethod,
+          cashReceived: transactions.cashReceived,
+          changeAmount: transactions.changeAmount,
+          qrisReference: transactions.qrisReference,
+          qrisStatus: transactions.qrisStatus,
+          createdAt: transactions.createdAt,
+        })
+        .from(transactions)
+        .where(
+          and(
+            eq(transactions.shiftId, shiftId),
+            eq(transactions.idempotencyKey, idempotencyKey),
+          ),
+        )
+        .limit(1);
+
+      if (existing) {
+        const items = await tx
+          .select({
+            shiftStockId: transactionItems.shiftStockId,
+            productName: transactionItems.productName,
+            quantity: transactionItems.quantity,
+            unitPrice: transactionItems.unitPrice,
+            subtotal: transactionItems.subtotal,
+          })
+          .from(transactionItems)
+          .where(eq(transactionItems.transactionId, existing.id));
+
+        return {
+          transaction: {
+            ...existing,
+            createdAt: existing.createdAt.toISOString(),
+          },
+          items,
+          replayed: true,
+        };
+      }
     }
 
     const stockRows = await tx
@@ -127,6 +176,7 @@ export async function createSale(
               qrisReference,
               qrisStatus,
               note: input.note || null,
+              idempotencyKey,
             })
             .returning({
               id: transactions.id,
@@ -196,6 +246,7 @@ export async function createSale(
         unitPrice: line.row.unitPrice,
         subtotal: line.subtotal,
       })),
+      replayed: false,
     };
   });
 }

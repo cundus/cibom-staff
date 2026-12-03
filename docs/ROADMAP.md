@@ -1,6 +1,6 @@
 # Roadmap CIBOM Staff
 
-Terakhir diperbarui: 2 Desember 2026.
+Terakhir diperbarui: 3 Desember 2026.
 
 Dokumen ini berisi rencana pelengkapan fitur dan struktur navigasi yang dituju. Urutan fase mengikuti risiko bisnis: tutup celah kerugian dulu (lihat [`AUDIT-FRAUD.md`](AUDIT-FRAUD.md)), baru tambah kapabilitas baru.
 
@@ -51,12 +51,12 @@ Sumber: [`AUDIT-FRAUD.md`](AUDIT-FRAUD.md). Ini prioritas tertinggi karena celah
   - [x] Nomor referensi QRIS (ditandai bila kosong), antrian rekonsiliasi mutasi `PENDING/VERIFIED/DISPUTED`, ekspor CSV mutasi QRIS, dan QRIS bermasalah menambah kewajiban setor final (LAPORAN-TRACKER L12).
   - [ ] Foto bukti QRIS (L15, ditunda: butuh penyimpanan file).
 - [x] **Serah-terima stok dan setoran** (F04). Hitung stok fisik saat tutup shift, input setoran, lalu verifikasi oleh admin. → menu *Persetujuan › Setoran shift* (LAPORAN-TRACKER L13).
-- [ ] **Nonaktif paksa dan cabut sesi** (F05, F06). Kolom `sessionVersion` di `users` yang dicek di setiap request. Admin bisa menutup paksa shift aktif.
+- [x] **Nonaktif paksa dan cabut sesi** (F05, F06). Kolom `sessionVersion` di `users` yang dicek di setiap request. Admin bisa menonaktifkan staff yang masih punya shift aktif dan menutup paksa shift aktif.
   - [x] Cabut sesi: `session_version`, otomatis saat ganti password/nonaktif, dan tombol *Keluarkan dari semua perangkat* (TECH-FIXES T06).
-  - [ ] Tutup paksa shift aktif oleh admin.
+  - [x] Nonaktif segera saat shift aktif & tutup paksa shift aktif oleh admin (`POST /api/admin/shifts/[id]/force-close`, migrasi `0016`, jejak audit `SHIFT_FORCE_CLOSE`).
 - [x] **Rate limit login dan pesan error generik** (F07). TECH-FIXES T03 dan T04.
-- [ ] **Audit log** (F08). Tabel `audit_logs` (aktor, aksi, entitas, data sebelum/sesudah). → menu *Sistem › Audit log*.
-- [ ] **Idempotency key** untuk transaksi dan pengeluaran, supaya kirim ulang tidak membuat catatan ganda.
+- [x] **Audit log** (F08). Tabel `audit_logs` (aktor, aksi, entitas, data sebelum/sesudah) untuk reversal (R01–R08), tutup paksa shift (F05), serta perubahan data master, akun staff, dan cabut sesi. → menu *Sistem › Audit log*.
+- [x] **Idempotency key** untuk transaksi dan pengeluaran (`Idempotency-Key` header/body + partial unique index per shift, migrasi `0017`), supaya kirim ulang tidak membuat catatan ganda.
 
 ## Fase 2 — Operasional harian
 
@@ -69,7 +69,7 @@ Sumber: [`AUDIT-FRAUD.md`](AUDIT-FRAUD.md). Ini prioritas tertinggi karena celah
   - [x] `/admin/laporan/shift`. Di ringkasan, bagian Riwayat shift sekarang hanya menampilkan 5 shift terbaru plus tautan *Lihat semua*.
   - [x] `/omzet`, `/cabang`, `/pembayaran`, `/pengeluaran`, `/produk`, `/transaksi`. Navigasi antar-detail lewat sub-menu *Laporan penjualan* di sidebar (desktop) dan baris chip di atas halaman (mobile). Kerangka halaman, filter, dan tombol ekspor ada di `src/components/report-page.tsx`; ekspor CSV per halaman lewat `/api/admin/reports/export?type=…`.
 - [ ] **Pagination** detail shift (batas 200 transaksi sekarang) dan laporan (di halaman detail laporan di atas).
-- [ ] **Void / koreksi transaksi** dengan alasan dan persetujuan.
+- [x] **Void / koreksi transaksi** dengan alasan dan persetujuan (TASKS-REVERSAL R02–R10).
 
 ## Kelengkapan laporan
 

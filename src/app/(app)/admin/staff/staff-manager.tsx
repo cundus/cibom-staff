@@ -530,7 +530,9 @@ export function StaffManager({ initialStaff }: { initialStaff: StaffMember[] }) 
                   Akses akun aktif
                 </p>
                 <p className="mt-0.5 text-[9px] text-muted-foreground">
-                  Nonaktifkan jika staff berhenti.
+                  Nonaktifkan untuk membekukan akses segera. Shift yang masih
+                  berjalan tetap terbuka dan bisa ditutup paksa dari halaman
+                  detail shift.
                 </p>
               </div>
               <button

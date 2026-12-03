@@ -56,6 +56,15 @@ export function ShiftExpenses({
   const [error, setError] = useState<string | null>(null);
   const [cancelTarget, setCancelTarget] = useState<ShiftExpense | null>(null);
   const submitting = useRef(false);
+  /**
+   * Kunci idempotensi per percobaan simpan. Dipakai ulang saat retry setelah
+   * error jaringan/server, lalu dibuang setelah sukses atau saat isian berubah.
+   */
+  const idempotencyKeyRef = useRef<string | null>(null);
+
+  function resetIdempotencyKey() {
+    idempotencyKeyRef.current = null;
+  }
 
   const countedExpenses = expenses.filter(
     (expense) =>
@@ -89,10 +98,14 @@ export function ShiftExpenses({
     submitting.current = true;
     setSaving(true);
     setError(null);
+    const idempotencyKey =
+      idempotencyKeyRef.current ?? crypto.randomUUID();
+    idempotencyKeyRef.current = idempotencyKey;
     const result = await apiRequest<{ expense: ShiftExpense }>(
       `/api/shifts/${shiftId}/expenses`,
       {
         method: "POST",
+        headers: { "Idempotency-Key": idempotencyKey },
         json: {
           categoryId,
           description,
@@ -104,6 +117,11 @@ export function ShiftExpenses({
     submitting.current = false;
     setSaving(false);
     if (!result.ok) {
+      // Pertahankan kunci untuk retry setelah error jaringan/server; error
+      // validasi/konflik memaksa isian berubah sehingga kunci lama dibuang.
+      if (result.status !== 0 && result.status < 500) {
+        resetIdempotencyKey();
+      }
       setError(
         result.fields?.limitReason ??
           result.fields?.categoryId ??
@@ -111,6 +129,7 @@ export function ShiftExpenses({
       );
       return;
     }
+    resetIdempotencyKey();
     onAdded(result.data.expense);
     setDescription("");
     setAmount(0);
@@ -147,6 +166,7 @@ export function ShiftExpenses({
               id="expense-category"
               value={categoryId}
               onChange={(event) => {
+                resetIdempotencyKey();
                 setCategoryId(event.target.value);
                 setError(null);
               }}
@@ -174,7 +194,10 @@ export function ShiftExpenses({
             <Input
               id="expense-description"
               value={description}
-              onChange={(event) => setDescription(event.target.value)}
+              onChange={(event) => {
+                resetIdempotencyKey();
+                setDescription(event.target.value);
+              }}
               maxLength={200}
               required
               disabled={saving}
@@ -195,6 +218,7 @@ export function ShiftExpenses({
               id="expense-amount"
               value={amount}
               onValueChange={(value) => {
+                resetIdempotencyKey();
                 setAmount(value);
                 setError(null);
               }}
@@ -216,7 +240,10 @@ export function ShiftExpenses({
                 <Textarea
                   id="expense-limit-reason"
                   value={limitReason}
-                  onChange={(event) => setLimitReason(event.target.value)}
+                  onChange={(event) => {
+                    resetIdempotencyKey();
+                    setLimitReason(event.target.value);
+                  }}
                   maxLength={200}
                   disabled={saving}
                   placeholder="mis. Stok minyak habis total karena ramai akhir pekan"

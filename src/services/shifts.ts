@@ -3,6 +3,7 @@ import type { z } from "zod";
 import { db } from "@/db";
 import {
   branches,
+  expenseCategories,
   products,
   shiftExpenses,
   shiftStock,
@@ -14,6 +15,7 @@ import { formatRupiah } from "@/lib/format";
 import { calculateExpectedCash } from "@/lib/shift-cash";
 import type {
   closeShiftSchema,
+  forceCloseShiftSchema,
   openShiftSchema,
   settlementReopenSchema,
   settlementReviewSchema,
@@ -28,6 +30,7 @@ import { isUniqueViolation, ServiceError } from "./errors";
 
 type OpenShiftInput = z.infer<typeof openShiftSchema>;
 type CloseShiftInput = z.infer<typeof closeShiftSchema>;
+type ForceCloseShiftInput = z.infer<typeof forceCloseShiftSchema>;
 type SettlementReviewInput = z.infer<typeof settlementReviewSchema>;
 type ShiftExpenseInput = z.infer<typeof shiftExpenseSchema>;
 type ShiftReopenInput = z.infer<typeof shiftReopenSchema>;
@@ -316,6 +319,161 @@ export async function cancelShift(
 }
 
 /**
+ * Tutup paksa shift yang masih OPEN oleh admin (AUDIT F05), mis. staff
+ * berhenti mendadak atau tidak bisa menutup shift. Kas & stok dihitung admin,
+ * lalu shift masuk antrian verifikasi setoran seperti penutupan biasa.
+ */
+export async function forceCloseShift(
+  shiftId: string,
+  adminId: string,
+  input: ForceCloseShiftInput,
+) {
+  const reason = requireReversalReason(input.reason);
+
+  return db.transaction(async (tx) => {
+    const [shift] = await tx
+      .select()
+      .from(shifts)
+      .where(eq(shifts.id, shiftId))
+      .for("update")
+      .limit(1);
+
+    if (!shift) {
+      throw new ServiceError("Shift tidak ditemukan.", 404);
+    }
+    if (shift.status !== "OPEN") {
+      throw new ServiceError(
+        "Hanya shift yang masih berjalan yang bisa ditutup paksa.",
+        409,
+      );
+    }
+
+    const totals = await getShiftTotals(shiftId, tx);
+    const expectedCash = calculateExpectedCash(
+      shift.openingCash,
+      totals.totalCashSales,
+      totals.totalExpenses,
+    );
+    const cashDifference = input.closingCash - expectedCash;
+
+    const stockBefore = await tx
+      .select({
+        id: shiftStock.id,
+        productName: shiftStock.productName,
+        openingStock: shiftStock.openingStock,
+        soldQty: shiftStock.soldQty,
+        physicalStock: shiftStock.physicalStock,
+      })
+      .from(shiftStock)
+      .where(eq(shiftStock.shiftId, shiftId));
+
+    if (input.stockCounts && input.stockCounts.length > 0) {
+      const validIds = new Set(stockBefore.map((s) => s.id));
+      const seenIds = new Set<string>();
+      for (const item of input.stockCounts) {
+        if (!validIds.has(item.shiftStockId) || seenIds.has(item.shiftStockId)) {
+          throw new ServiceError("Daftar stok fisik tidak sesuai dengan shift ini.", 400);
+        }
+        seenIds.add(item.shiftStockId);
+      }
+      if (seenIds.size !== stockBefore.length) {
+        throw new ServiceError("Lengkapi hitung fisik untuk semua produk di shift ini.", 400);
+      }
+      for (const item of input.stockCounts) {
+        await tx
+          .update(shiftStock)
+          .set({ physicalStock: item.physicalStock })
+          .where(eq(shiftStock.id, item.shiftStockId));
+      }
+    }
+
+    const closedAt = new Date();
+    const [updated] = await tx
+      .update(shifts)
+      .set({
+        status: "CLOSED",
+        closedAt,
+        closingCash: input.closingCash,
+        expectedCash,
+        cashDifference,
+        settlementStatus: "PENDING",
+        totalSales: totals.totalSales,
+        totalCashSales: totals.totalCashSales,
+        totalQrisSales: totals.totalQrisSales,
+        totalTransactions: totals.totalTransactions,
+        totalItemsSold: totals.totalItemsSold,
+        notes: input.notes || null,
+        forceClosedAt: closedAt,
+        forceClosedById: adminId,
+        forceCloseReason: reason,
+      })
+      .where(and(eq(shifts.id, shiftId), eq(shifts.status, "OPEN")))
+      .returning({ id: shifts.id });
+
+    if (!updated) {
+      throw new ServiceError("Shift baru saja ditutup. Muat ulang halaman.", 409);
+    }
+
+    await recordAudit(
+      {
+        actorId: adminId,
+        action: AUDIT_ACTIONS.SHIFT_FORCE_CLOSE,
+        entityType: AUDIT_ENTITY_TYPES.SHIFT,
+        entityId: shiftId,
+        reason,
+        before: {
+          status: shift.status,
+          branchId: shift.branchId,
+          staffId: shift.staffId,
+          openingCash: shift.openingCash,
+          openedAt: shift.openedAt.toISOString(),
+          totals: {
+            totalSales: shift.totalSales,
+            totalCashSales: shift.totalCashSales,
+            totalQrisSales: shift.totalQrisSales,
+            totalTransactions: shift.totalTransactions,
+            totalItemsSold: shift.totalItemsSold,
+          },
+          stock: stockBefore,
+        },
+        after: {
+          status: "CLOSED",
+          settlementStatus: "PENDING",
+          closedAt: closedAt.toISOString(),
+          closingCash: input.closingCash,
+          expectedCash,
+          cashDifference,
+          notes: input.notes || null,
+          totals: {
+            totalSales: totals.totalSales,
+            totalCashSales: totals.totalCashSales,
+            totalQrisSales: totals.totalQrisSales,
+            totalTransactions: totals.totalTransactions,
+            totalItemsSold: totals.totalItemsSold,
+          },
+          forceClosedAt: closedAt.toISOString(),
+          forceClosedById: adminId,
+          forceCloseReason: reason,
+          reason,
+        },
+      },
+      tx,
+    );
+
+    return {
+      shiftId,
+      status: "CLOSED" as const,
+      closedAt: closedAt.toISOString(),
+      totalExpenses: totals.totalExpenses,
+      totalSales: totals.totalSales,
+      expectedCash,
+      closingCash: input.closingCash,
+      cashDifference,
+    };
+  });
+}
+
+/**
  * Buka kembali shift yang sudah ditutup agar admin bisa mengoreksi uang fisik,
  * stok fisik, atau transaksi yang salah (R03). Hanya boleh sebelum setoran
  * diverifikasi. Snapshot lama disimpan di audit log; hitungan stok fisik
@@ -400,6 +558,9 @@ export async function reopenShift(
           reopenedById: adminId,
           reopenReason: reason,
           reopenCount: sql`${shifts.reopenCount} + 1`,
+          forceClosedAt: null,
+          forceClosedById: null,
+          forceCloseReason: null,
         })
         .where(and(eq(shifts.id, shiftId), eq(shifts.status, "CLOSED")))
         .returning({
@@ -435,6 +596,9 @@ export async function reopenShift(
             settledAt: shift.settledAt?.toISOString() ?? null,
             settledById: shift.settledById,
             reopenCount: shift.reopenCount,
+            forceClosedAt: shift.forceClosedAt?.toISOString() ?? null,
+            forceClosedById: shift.forceClosedById,
+            forceCloseReason: shift.forceCloseReason,
             totals: {
               totalSales: shift.totalSales,
               totalCashSales: shift.totalCashSales,
@@ -455,6 +619,9 @@ export async function reopenShift(
             reopenedById: adminId,
             reopenCount: updated.reopenCount,
             physicalStockCleared: true,
+            forceClosedAt: null,
+            forceClosedById: null,
+            forceCloseReason: null,
             reason,
           },
         },
@@ -489,6 +656,7 @@ export async function addShiftExpense(
   shiftId: string,
   staffId: string,
   input: ShiftExpenseInput,
+  idempotencyKey: string | null = null,
 ) {
   return db.transaction(async (tx) => {
     // Use the same shift lock as sales and closing to prevent late expenses.
@@ -496,6 +664,50 @@ export async function addShiftExpense(
     if (!shift) {
       throw new ServiceError("Shift tidak ditemukan atau sudah ditutup.", 409);
     }
+
+    // Kirim ulang request yang sama (mis. setelah timeout) harus mengembalikan
+    // pengeluaran yang sudah tercatat, bukan membuat baris ganda.
+    if (idempotencyKey) {
+      const [existing] = await tx
+        .select({
+          id: shiftExpenses.id,
+          shiftId: shiftExpenses.shiftId,
+          categoryId: shiftExpenses.categoryId,
+          categoryName: expenseCategories.name,
+          description: shiftExpenses.description,
+          amount: shiftExpenses.amount,
+          isAboveLimit: shiftExpenses.isAboveLimit,
+          limitReason: shiftExpenses.limitReason,
+          status: shiftExpenses.status,
+          reviewNote: shiftExpenses.reviewNote,
+          reviewedAt: shiftExpenses.reviewedAt,
+          createdAt: shiftExpenses.createdAt,
+        })
+        .from(shiftExpenses)
+        .leftJoin(
+          expenseCategories,
+          eq(expenseCategories.id, shiftExpenses.categoryId),
+        )
+        .where(
+          and(
+            eq(shiftExpenses.shiftId, shiftId),
+            eq(shiftExpenses.idempotencyKey, idempotencyKey),
+          ),
+        )
+        .limit(1);
+
+      if (existing) {
+        return {
+          expense: {
+            ...existing,
+            reviewedAt: existing.reviewedAt?.toISOString() ?? null,
+            createdAt: existing.createdAt.toISOString(),
+          },
+          replayed: true,
+        };
+      }
+    }
+
     const category = await getActiveExpenseCategory(input.categoryId);
     if (!category) {
       throw new ServiceError("Kategori tidak tersedia. Muat ulang halaman.", 400, {
@@ -520,21 +732,25 @@ export async function addShiftExpense(
         amount: input.amount,
         isAboveLimit,
         limitReason: isAboveLimit ? (input.limitReason ?? null) : null,
+        idempotencyKey,
       })
       .returning();
     return {
-      id: created.id,
-      shiftId: created.shiftId,
-      categoryId: created.categoryId,
-      categoryName: category.name,
-      description: created.description,
-      amount: created.amount,
-      isAboveLimit: created.isAboveLimit,
-      limitReason: created.limitReason,
-      status: created.status,
-      reviewNote: created.reviewNote,
-      reviewedAt: null,
-      createdAt: created.createdAt.toISOString(),
+      expense: {
+        id: created.id,
+        shiftId: created.shiftId,
+        categoryId: created.categoryId,
+        categoryName: category.name,
+        description: created.description,
+        amount: created.amount,
+        isAboveLimit: created.isAboveLimit,
+        limitReason: created.limitReason,
+        status: created.status,
+        reviewNote: created.reviewNote,
+        reviewedAt: null,
+        createdAt: created.createdAt.toISOString(),
+      },
+      replayed: false,
     };
   });
 }

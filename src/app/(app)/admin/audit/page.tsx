@@ -20,12 +20,26 @@ const ACTION_LABELS: Record<string, string> = {
   QRIS_REVIEW_REOPEN: "Buka kembali rekonsiliasi QRIS",
   EXPENSE_CANCEL: "Batalkan pengeluaran",
   SHIFT_CANCEL: "Batalkan shift",
+  SHIFT_FORCE_CLOSE: "Tutup paksa shift",
+  STAFF_CREATE: "Tambah akun staff",
+  STAFF_UPDATE: "Ubah akun staff",
+  STAFF_SESSIONS_REVOKE: "Cabut sesi staff",
+  PRODUCT_CREATE: "Tambah produk",
+  PRODUCT_UPDATE: "Ubah produk",
+  BRANCH_CREATE: "Tambah cabang",
+  BRANCH_UPDATE: "Ubah cabang",
+  EXPENSE_CATEGORY_CREATE: "Tambah kategori pengeluaran",
+  EXPENSE_CATEGORY_UPDATE: "Ubah kategori pengeluaran",
 };
 
 const ENTITY_LABELS: Record<string, string> = {
   SHIFT: "Shift",
   TRANSACTION: "Transaksi",
   EXPENSE: "Pengeluaran",
+  STAFF: "Staff",
+  PRODUCT: "Produk",
+  BRANCH: "Cabang",
+  EXPENSE_CATEGORY: "Kategori pengeluaran",
 };
 
 function entityHref(entityType: string, entityId: string) {
@@ -33,6 +47,10 @@ function entityHref(entityType: string, entityId: string) {
   if (entityType === "TRANSACTION") {
     return `/admin/laporan/transaksi/${entityId}`;
   }
+  if (entityType === "STAFF") return "/admin/staff";
+  if (entityType === "PRODUCT") return "/admin/produk";
+  if (entityType === "BRANCH") return "/admin/cabang";
+  if (entityType === "EXPENSE_CATEGORY") return "/admin/kategori-pengeluaran";
   return null;
 }
 
@@ -62,7 +80,22 @@ const FIELD_LABELS: Record<string, string> = {
   settlementReopenCount: "Jumlah reopen setoran",
   reopenedAt: "Waktu shift dibuka",
   reopenCount: "Jumlah reopen shift",
+  forceClosedAt: "Waktu tutup paksa",
+  forceCloseReason: "Alasan tutup paksa",
   reason: "Alasan",
+  name: "Nama",
+  username: "Username",
+  email: "Email",
+  phone: "No. HP",
+  isActive: "Status aktif",
+  category: "Kategori",
+  sellPrice: "Harga jual",
+  address: "Alamat",
+  maxAmount: "Batas nominal",
+  sortOrder: "Urutan",
+  sessionVersion: "Versi sesi",
+  passwordChanged: "Password diubah",
+  role: "Peran",
 };
 
 function formatValue(value: unknown) {
@@ -92,6 +125,7 @@ function changedFields(
       key === "reviewedById" ||
       key === "reviewReopenedById" ||
       key === "cancelledById" ||
+      key === "forceClosedById" ||
       key === "reason"
     ) {
       return false;
@@ -134,7 +168,7 @@ export default async function AuditLogPage() {
             <EmptyState
               icon={<History className="size-5" />}
               title="Belum ada aktivitas"
-              description="Audit log terisi saat admin melakukan reversal seperti membuka kembali shift."
+              description="Audit log terisi saat admin mengubah data master/akun atau melakukan reversal seperti membuka kembali shift."
             />
           </div>
         ) : (

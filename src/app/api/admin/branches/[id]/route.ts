@@ -18,7 +18,7 @@ export const PATCH = withRouteErrors(async function PATCH(
   if (!parsed.success) return validationError(parsed.error, "Periksa data cabang.");
 
   try {
-    const branch = await updateBranch(id, parsed.data);
+    const branch = await updateBranch(id, parsed.data, admin.id);
     return NextResponse.json({ branch });
   } catch (error) {
     return handleRouteError(error);

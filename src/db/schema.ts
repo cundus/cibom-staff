@@ -191,6 +191,12 @@ export const shifts = pgTable(
       onDelete: "set null",
     }),
     cancelReason: text("cancel_reason"),
+    /** Shift OPEN yang ditutup paksa oleh admin (AUDIT F05). */
+    forceClosedAt: timestamp("force_closed_at", { withTimezone: true }),
+    forceClosedById: uuid("force_closed_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    forceCloseReason: text("force_close_reason"),
   },
   (table) => [
     uniqueIndex("shifts_one_open_per_staff")
@@ -230,6 +236,10 @@ export const shifts = pgTable(
     check(
       "shifts_cancel_consistent",
       sql`(${table.status} = 'CANCELLED') = (${table.cancelledAt} is not null and ${table.cancelReason} is not null)`,
+    ),
+    check(
+      "shifts_force_close_consistent",
+      sql`(${table.forceClosedAt} is null) = (${table.forceCloseReason} is null)`,
     ),
   ],
 );
@@ -276,6 +286,8 @@ export const shiftExpenses = pgTable(
     }),
     description: text("description").notNull(),
     amount: integer("amount").notNull(),
+    /** Kunci idempotensi dari klien agar kirim ulang tidak mencatat ganda. */
+    idempotencyKey: text("idempotency_key"),
     /** Alasan tambahan wajib saat nominal melewati batas wajar kategori/sistem (L16). */
     limitReason: text("limit_reason"),
     /** Ditandai bila nominal melewati batas wajar saat dicatat (L16). */
@@ -310,6 +322,9 @@ export const shiftExpenses = pgTable(
     index("shift_expenses_shift_idx").on(table.shiftId),
     index("shift_expenses_created_at_idx").on(table.createdAt),
     index("shift_expenses_category_idx").on(table.categoryId),
+    uniqueIndex("shift_expenses_shift_idempotency_unique")
+      .on(table.shiftId, table.idempotencyKey)
+      .where(sql`${table.idempotencyKey} is not null`),
     index("shift_expenses_pending_idx")
       .on(table.createdAt)
       .where(sql`${table.status} = 'PENDING'`),
@@ -400,6 +415,8 @@ export const transactions = pgTable(
     }),
     qrisReopenReason: text("qris_reopen_reason"),
     qrisReopenCount: integer("qris_reopen_count").notNull().default(0),
+    /** Kunci idempotensi dari klien agar kirim ulang tidak mencatat ganda. */
+    idempotencyKey: text("idempotency_key"),
     note: text("note"),
     status: transactionStatusEnum("status").notNull().default("COMPLETED"),
     voidedAt: timestamp("voided_at", { withTimezone: true }),
@@ -416,6 +433,9 @@ export const transactions = pgTable(
     index("transactions_created_at_idx").on(table.createdAt),
     index("transactions_branch_idx").on(table.branchId),
     index("transactions_staff_created_at_idx").on(table.staffId, table.createdAt),
+    uniqueIndex("transactions_shift_idempotency_unique")
+      .on(table.shiftId, table.idempotencyKey)
+      .where(sql`${table.idempotencyKey} is not null`),
     index("transactions_qris_pending_idx")
       .on(table.createdAt)
       .where(sql`${table.qrisStatus} = 'PENDING'`),

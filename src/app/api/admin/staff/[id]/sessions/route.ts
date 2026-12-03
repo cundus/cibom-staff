@@ -17,7 +17,7 @@ export const DELETE = withRouteErrors(async function DELETE(
   if (!isUuid(id)) return apiError("Akun staff tidak ditemukan.", 404);
 
   try {
-    await revokeStaffSessions(id);
+    await revokeStaffSessions(id, admin.id);
     return NextResponse.json({ ok: true });
   } catch (error) {
     return handleRouteError(error);

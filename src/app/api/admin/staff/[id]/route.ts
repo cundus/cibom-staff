@@ -18,7 +18,7 @@ export const PATCH = withRouteErrors(async function PATCH(
   if (!parsed.success) return validationError(parsed.error, "Periksa data akun staff.");
 
   try {
-    const staff = await updateStaff(id, parsed.data);
+    const staff = await updateStaff(id, parsed.data, admin.id);
     return NextResponse.json({ staff });
   } catch (error) {
     return handleRouteError(error);

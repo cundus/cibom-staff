@@ -89,6 +89,12 @@ export function PosScreen({
 }) {
   const router = useRouter();
   const searchRef = useRef<HTMLInputElement>(null);
+  /**
+   * Satu kunci per percobaan checkout. Dipakai ulang saat retry setelah error
+   * jaringan/server agar server tidak mencatat penjualan ganda, lalu dibuang
+   * setelah sukses atau saat isi keranjang berubah.
+   */
+  const idempotencyKeyRef = useRef<string | null>(null);
   const [stock, setStock] = useState(initialShift.stock);
   const [cart, setCart] = useState<Record<string, number>>({});
   const [totals, setTotals] = useState(initialShift.totals);
@@ -154,10 +160,12 @@ export function PosScreen({
       toast.error(`Sisa stok ${item.productName} hanya ${item.remaining}.`);
       return;
     }
+    idempotencyKeyRef.current = null;
     setCart((previous) => ({ ...previous, [item.id]: current + 1 }));
   }
 
   function changeQuantity(item: StockItem, delta: number) {
+    idempotencyKeyRef.current = null;
     setCart((previous) => {
       const current = previous[item.id] ?? 0;
       const next = Math.max(0, Math.min(item.remaining, current + delta));
@@ -169,12 +177,14 @@ export function PosScreen({
   }
 
   function clearCart() {
+    idempotencyKeyRef.current = null;
     setCart({});
     toast.success("Pesanan dikosongkan.");
   }
 
   function openPayment() {
     if (itemCount === 0 || paying) return;
+    idempotencyKeyRef.current = null;
     setPaymentMethod("CASH");
     setCashReceived(total);
     setQrisReference("");
@@ -193,10 +203,15 @@ export function PosScreen({
     setPaying(true);
     setPaymentError(null);
 
+    const idempotencyKey =
+      idempotencyKeyRef.current ?? crypto.randomUUID();
+    idempotencyKeyRef.current = idempotencyKey;
+
     const result = await apiRequest<SaleResponse>(
       `/api/shifts/${initialShift.id}/transactions`,
       {
         method: "POST",
+        headers: { "Idempotency-Key": idempotencyKey },
         json: {
           items: cartLines.map((item) => ({
             shiftStockId: item.id,
@@ -214,11 +229,18 @@ export function PosScreen({
     );
 
     if (!result.ok) {
+      // Error jaringan/server bisa terjadi setelah commit; pertahankan kunci
+      // agar retry aman. Error validasi/konflik memaksa input berubah, jadi
+      // percobaan berikutnya layak memakai kunci baru.
+      if (result.status !== 0 && result.status < 500) {
+        idempotencyKeyRef.current = null;
+      }
       setPaymentError(result.fields?.qrisReference ?? result.error);
       setPaying(false);
       return;
     }
 
+    idempotencyKeyRef.current = null;
     const sale = result.data;
     const transaction: ShiftTransaction = {
       id: sale.transaction.id,
@@ -864,6 +886,7 @@ export function PosScreen({
                     key={method.value}
                     type="button"
                     onClick={() => {
+                      idempotencyKeyRef.current = null;
                       setPaymentMethod(method.value);
                       setPaymentError(null);
                       if (method.value === "CASH" && cashReceived < total) {
@@ -894,6 +917,7 @@ export function PosScreen({
                 <MoneyInput
                   value={cashReceived}
                   onValueChange={(value) => {
+                    idempotencyKeyRef.current = null;
                     setCashReceived(value);
                     setPaymentError(null);
                   }}
@@ -911,6 +935,7 @@ export function PosScreen({
                         key={amount}
                         type="button"
                         onClick={() => {
+                          idempotencyKeyRef.current = null;
                           setCashReceived(amount);
                           setPaymentError(null);
                         }}
@@ -979,6 +1004,7 @@ export function PosScreen({
                   id="qris-reference"
                   value={qrisReference}
                   onChange={(event) => {
+                    idempotencyKeyRef.current = null;
                     setQrisReference(event.target.value);
                     setPaymentError(null);
                   }}

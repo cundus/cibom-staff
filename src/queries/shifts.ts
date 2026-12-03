@@ -326,6 +326,9 @@ export type ShiftDetail = {
   settlementReopenCount: number;
   cancelledAt: string | null;
   cancelReason: string | null;
+  forceClosedAt: string | null;
+  forceClosedByName: string | null;
+  forceCloseReason: string | null;
   notes: string | null;
   openedAt: string;
   closedAt: string | null;
@@ -359,12 +362,14 @@ export async function getShiftDetail(
   ownerId?: string,
 ): Promise<ShiftDetail | null> {
   const settler = sql<string | null>`(select ${users.name} from ${users} where ${users.id} = ${shifts.settledById})`;
+  const forceCloser = sql<string | null>`(select ${users.name} from ${users} where ${users.id} = ${shifts.forceClosedById})`;
   const [row] = await db
     .select({
       shift: shifts,
       branch: branches,
       staff: users,
       settlerName: settler,
+      forceClosedByName: forceCloser,
     })
     .from(shifts)
     .innerJoin(branches, eq(branches.id, shifts.branchId))
@@ -415,6 +420,9 @@ export async function getShiftDetail(
     settlementReopenCount: row.shift.settlementReopenCount,
     cancelledAt: row.shift.cancelledAt?.toISOString() ?? null,
     cancelReason: row.shift.cancelReason,
+    forceClosedAt: row.shift.forceClosedAt?.toISOString() ?? null,
+    forceClosedByName: row.forceClosedByName,
+    forceCloseReason: row.shift.forceCloseReason,
     notes: row.shift.notes,
     openedAt: row.shift.openedAt.toISOString(),
     closedAt: row.shift.closedAt?.toISOString() ?? null,

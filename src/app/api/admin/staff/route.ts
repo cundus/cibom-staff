@@ -13,7 +13,7 @@ export const POST = withRouteErrors(async function POST(request: Request) {
   if (!parsed.success) return validationError(parsed.error, "Periksa data akun staff.");
 
   try {
-    const staff = await createStaff(parsed.data);
+    const staff = await createStaff(parsed.data, admin.id);
     return NextResponse.json({ staff }, { status: 201 });
   } catch (error) {
     return handleRouteError(error);

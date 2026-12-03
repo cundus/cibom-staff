@@ -5,6 +5,24 @@ const password = z
   .min(6, "Password minimal 6 karakter")
   .max(72, "Password maksimal 72 karakter");
 
+/**
+ * Kunci idempotensi dikirim klien agar kirim ulang transaksi/pengeluaran tidak
+ * mencatat data ganda. UUID (36 karakter) lolos; batas 8–128 memberi ruang
+ * untuk format lain tanpa membuka kolom teks tak terbatas.
+ */
+export const idempotencyKeySchema = z
+  .string()
+  .trim()
+  .min(8, "Kunci idempotensi minimal 8 karakter")
+  .max(128, "Kunci idempotensi maksimal 128 karakter");
+
+/** Opsional dan kosong dianggap tidak dikirim (kompatibel dengan klien lama). */
+const optionalIdempotencyKey = z.preprocess(
+  (value) =>
+    typeof value === "string" && value.trim().length === 0 ? undefined : value,
+  idempotencyKeySchema.optional(),
+);
+
 export const loginSchema = z.object({
   identifier: z.string().trim().min(1, "Isi email, no. HP, atau username"),
   password: z.string().min(1, "Password wajib diisi"),
@@ -118,6 +136,7 @@ export const shiftExpenseSchema = z.object({
     .max(200, "Alasan maksimal 200 karakter")
     .optional()
     .transform((value) => (value ? value : undefined)),
+  idempotencyKey: optionalIdempotencyKey,
 });
 
 export const expenseCategorySchema = z.object({
@@ -196,6 +215,11 @@ export const expenseCancelSchema = z.object({ reason: reversalReason });
 /** Alasan wajib saat shift yang salah dibuka dibatalkan (R08). */
 export const shiftCancelSchema = z.object({ reason: reversalReason });
 
+/** Admin menutup paksa shift yang masih OPEN (AUDIT F05). */
+export const forceCloseShiftSchema = closeShiftSchema.extend({
+  reason: reversalReason,
+});
+
 /** Verifikasi setoran kas aktual & serah-terima shift oleh admin (L13, AUDIT F04). */
 export const settlementReviewSchema = z.object({
   actualSettlement: z
@@ -237,6 +261,7 @@ export const transactionSchema = z.object({
       "Nomor referensi hanya boleh huruf, angka, spasi, dan tanda . - _ / :",
     ),
   note: z.string().trim().max(200, "Catatan maksimal 200 karakter").optional(),
+  idempotencyKey: optionalIdempotencyKey,
 });
 
 /** Keputusan admin atas rekonsiliasi transaksi QRIS (L12, AUDIT F03). */

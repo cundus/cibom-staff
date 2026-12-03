@@ -9,10 +9,7 @@ import type {
   expenseReviewReopenSchema,
   expenseReviewSchema,
 } from "@/lib/validation";
-import {
-  expenseCategoryExists,
-  isExpenseCategoryNameTaken,
-} from "@/queries/expenses";
+import { isExpenseCategoryNameTaken } from "@/queries/expenses";
 import {
   AUDIT_ACTIONS,
   AUDIT_ENTITY_TYPES,
@@ -41,47 +38,105 @@ const categoryColumns = {
 /** Tambah kategori pengeluaran (admin). */
 export async function createExpenseCategory(input: CategoryInput, createdById: string) {
   if (await isExpenseCategoryNameTaken(input.name)) throw nameTaken();
-  const [category] = await onUniqueViolation(
-    () =>
-      db
-        .insert(expenseCategories)
-        .values({
-          name: input.name,
-          maxAmount: input.maxAmount ?? null,
-          sortOrder: input.sortOrder ?? 0,
-          createdById,
-        })
-        .returning(categoryColumns),
-    nameTaken,
-  );
-  return category;
+  return db.transaction(async (tx) => {
+    const [category] = await onUniqueViolation(
+      () =>
+        tx
+          .insert(expenseCategories)
+          .values({
+            name: input.name,
+            maxAmount: input.maxAmount ?? null,
+            sortOrder: input.sortOrder ?? 0,
+            createdById,
+          })
+          .returning(categoryColumns),
+      nameTaken,
+    );
+
+    await recordAudit(
+      {
+        actorId: createdById,
+        action: AUDIT_ACTIONS.EXPENSE_CATEGORY_CREATE,
+        entityType: AUDIT_ENTITY_TYPES.EXPENSE_CATEGORY,
+        entityId: category.id,
+        reason: "Tambah kategori pengeluaran",
+        before: {},
+        after: {
+          name: category.name,
+          maxAmount: category.maxAmount,
+          sortOrder: category.sortOrder,
+          isActive: true,
+        },
+      },
+      tx,
+    );
+
+    return category;
+  });
 }
 
 /**
  * Ubah kategori. Kategori nonaktif tidak bisa dipilih staff, tapi pengeluaran
  * lama tetap memakainya (tidak dihapus).
  */
-export async function updateExpenseCategory(id: string, input: CategoryUpdateInput) {
-  if (!(await expenseCategoryExists(id))) {
-    throw new ServiceError("Kategori tidak ditemukan.", 404);
-  }
+export async function updateExpenseCategory(
+  id: string,
+  input: CategoryUpdateInput,
+  actorId: string,
+) {
   if (await isExpenseCategoryNameTaken(input.name, id)) throw nameTaken();
-  const [category] = await onUniqueViolation(
-    () =>
-      db
-        .update(expenseCategories)
-        .set({
-          name: input.name,
-          maxAmount: input.maxAmount ?? null,
-          sortOrder: input.sortOrder ?? 0,
-          isActive: input.isActive,
-          updatedAt: new Date(),
-        })
-        .where(eq(expenseCategories.id, id))
-        .returning(categoryColumns),
-    nameTaken,
-  );
-  return category;
+  return db.transaction(async (tx) => {
+    const [existing] = await tx
+      .select({
+        name: expenseCategories.name,
+        maxAmount: expenseCategories.maxAmount,
+        sortOrder: expenseCategories.sortOrder,
+        isActive: expenseCategories.isActive,
+      })
+      .from(expenseCategories)
+      .where(eq(expenseCategories.id, id))
+      .for("update")
+      .limit(1);
+    if (!existing) {
+      throw new ServiceError("Kategori tidak ditemukan.", 404);
+    }
+
+    const [category] = await onUniqueViolation(
+      () =>
+        tx
+          .update(expenseCategories)
+          .set({
+            name: input.name,
+            maxAmount: input.maxAmount ?? null,
+            sortOrder: input.sortOrder ?? 0,
+            isActive: input.isActive,
+            updatedAt: new Date(),
+          })
+          .where(eq(expenseCategories.id, id))
+          .returning(categoryColumns),
+      nameTaken,
+    );
+
+    await recordAudit(
+      {
+        actorId,
+        action: AUDIT_ACTIONS.EXPENSE_CATEGORY_UPDATE,
+        entityType: AUDIT_ENTITY_TYPES.EXPENSE_CATEGORY,
+        entityId: id,
+        reason: "Ubah kategori pengeluaran",
+        before: existing,
+        after: {
+          name: category.name,
+          maxAmount: category.maxAmount,
+          sortOrder: category.sortOrder,
+          isActive: category.isActive,
+        },
+      },
+      tx,
+    );
+
+    return category;
+  });
 }
 
 /**
