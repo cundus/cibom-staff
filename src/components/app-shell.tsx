@@ -1,13 +1,25 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { Menu } from "lucide-react";
-import { Logo } from "@/components/logo";
+import {
+  ChevronDown,
+  Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
+} from "lucide-react";
+import { Logo, LogoMark } from "@/components/logo";
 import { LogoutButton } from "@/components/logout-button";
 import { Avatar } from "@/components/ui/avatar";
 import { Modal } from "@/components/ui/modal";
+import {
+  Popover,
+  PopoverClose,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/format";
 import {
   hrefWithParams,
@@ -28,6 +40,124 @@ export type ShellUser = {
 const mobileTabClass =
   "relative flex flex-col items-center gap-1 py-1.5 text-[10px] font-semibold transition";
 
+/** Preferensi sidebar desktop (hanya dipakai di `lg` ke atas). */
+const SIDEBAR_COLLAPSED_KEY = "cibom.sidebar.collapsed";
+const SIDEBAR_EXPANDED_KEY = "cibom.sidebar.expanded";
+
+const sidebarToggleClass =
+  "inline-flex size-9 shrink-0 items-center justify-center rounded-xl text-white/55 transition hover:bg-white/10 hover:text-white focus-visible:ring-2 focus-visible:ring-sun/60 focus-visible:outline-none";
+
+const railItemClass =
+  "group relative flex size-11 items-center justify-center rounded-xl transition focus-visible:ring-2 focus-visible:ring-sun/60 focus-visible:outline-none";
+
+type SidebarPreferences = {
+  collapsed: boolean;
+  expandedMenus: Record<string, boolean>;
+};
+
+/** Snapshot server & first paint: sidebar terbuka, sub-menu default terbuka. */
+const defaultSidebarPreferences: SidebarPreferences = {
+  collapsed: false,
+  expandedMenus: {},
+};
+
+let cachedSidebarPreferences: SidebarPreferences | null = null;
+const sidebarPreferenceListeners = new Set<() => void>();
+
+function sidebarPreferencesEqual(
+  a: SidebarPreferences,
+  b: SidebarPreferences,
+) {
+  if (a.collapsed !== b.collapsed) return false;
+  const aKeys = Object.keys(a.expandedMenus);
+  const bKeys = Object.keys(b.expandedMenus);
+  if (aKeys.length !== bKeys.length) return false;
+  return aKeys.every((key) => a.expandedMenus[key] === b.expandedMenus[key]);
+}
+
+function readSidebarPreferences(): SidebarPreferences {
+  if (typeof window === "undefined") return defaultSidebarPreferences;
+
+  let collapsed = false;
+  let expandedMenus: Record<string, boolean> = {};
+  try {
+    collapsed =
+      window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "true";
+    const storedExpanded = window.localStorage.getItem(SIDEBAR_EXPANDED_KEY);
+    if (storedExpanded) {
+      const parsed: unknown = JSON.parse(storedExpanded);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        expandedMenus = parsed as Record<string, boolean>;
+      }
+    }
+  } catch {
+    // localStorage bisa tidak tersedia (mis. mode privat); pakai default.
+  }
+
+  const next = { collapsed, expandedMenus };
+  if (
+    cachedSidebarPreferences &&
+    sidebarPreferencesEqual(cachedSidebarPreferences, next)
+  ) {
+    return cachedSidebarPreferences;
+  }
+  cachedSidebarPreferences = next;
+  return next;
+}
+
+function getSidebarServerSnapshot() {
+  return defaultSidebarPreferences;
+}
+
+function subscribeSidebarPreferences(listener: () => void) {
+  sidebarPreferenceListeners.add(listener);
+  const handleStorage = (event: StorageEvent) => {
+    if (
+      event.key === SIDEBAR_COLLAPSED_KEY ||
+      event.key === SIDEBAR_EXPANDED_KEY
+    ) {
+      cachedSidebarPreferences = null;
+      listener();
+    }
+  };
+  window.addEventListener("storage", handleStorage);
+  return () => {
+    sidebarPreferenceListeners.delete(listener);
+    window.removeEventListener("storage", handleStorage);
+  };
+}
+
+function emitSidebarPreferenceChange() {
+  cachedSidebarPreferences = null;
+  for (const listener of sidebarPreferenceListeners) listener();
+}
+
+function writeSidebarCollapsed(next: boolean) {
+  try {
+    window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(next));
+  } catch {
+    // Abaikan kegagalan penyimpanan preferensi.
+  }
+  emitSidebarPreferenceChange();
+}
+
+function toggleSidebarPreference() {
+  writeSidebarCollapsed(!readSidebarPreferences().collapsed);
+}
+
+function writeSidebarMenu(href: string, nextExpanded: boolean) {
+  const next = {
+    ...readSidebarPreferences().expandedMenus,
+    [href]: nextExpanded,
+  };
+  try {
+    window.localStorage.setItem(SIDEBAR_EXPANDED_KEY, JSON.stringify(next));
+  } catch {
+    // Abaikan kegagalan penyimpanan preferensi.
+  }
+  emitSidebarPreferenceChange();
+}
+
 export function AppShell({
   user,
   todayLabel,
@@ -46,6 +176,13 @@ export function AppShell({
   const navHref = (item: NavItem, parent?: NavItem) =>
     hrefWithParams(item.href, parent?.carryParams ?? item.carryParams, searchParams);
   const [menuOpen, setMenuOpen] = useState(false);
+  // Snapshot server/first paint selalu default (sidebar terbuka) sehingga bebas
+  // hydration mismatch; React lalu membaca preferensi asli dari localStorage.
+  const { collapsed, expandedMenus } = useSyncExternalStore(
+    subscribeSidebarPreferences,
+    readSidebarPreferences,
+    getSidebarServerSnapshot,
+  );
   const isAdmin = user.role === "ADMIN";
   const groups = navForRole(user.role);
   const { primary: mobileItems, needsMenu } = mobileNav(groups);
@@ -72,90 +209,332 @@ export function AppShell({
   const focusedFlow =
     pathname === "/shift" || pathname.startsWith("/shift/");
 
+  // Shortcut Ctrl+B / Cmd+B untuk toggle sidebar desktop.
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent) {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+      if (event.key.toLowerCase() !== "b") return;
+
+      const target = event.target;
+      if (target instanceof HTMLElement) {
+        if (target.isContentEditable) return;
+        if (
+          target.closest(
+            "input, textarea, select, [contenteditable='true'], [contenteditable='']",
+          )
+        ) {
+          return;
+        }
+      }
+
+      event.preventDefault();
+      toggleSidebarPreference();
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
+
+  function toggleCollapsed() {
+    toggleSidebarPreference();
+  }
+
+  function toggleMenu(href: string, nextExpanded: boolean) {
+    writeSidebarMenu(href, nextExpanded);
+  }
+
   return (
     <div className="min-h-dvh bg-canvas">
       {/* Desktop sidebar */}
-      <aside className="fixed inset-y-0 left-0 z-40 hidden w-[264px] flex-col overflow-hidden bg-espresso px-4 pt-7 pb-4 text-white lg:flex">
-        <div className="absolute -top-16 -right-20 size-56 rounded-full bg-brand/20 blur-2xl" />
-        <div className="relative px-2">
-          <Logo variant="light" showTagline />
-        </div>
+      <aside
+        className={cn(
+          "fixed inset-y-0 left-0 z-40 hidden flex-col overflow-hidden bg-espresso pt-7 pb-4 text-white transition-[width] duration-200 lg:flex",
+          collapsed ? "w-[76px] px-2" : "w-[264px] px-4",
+        )}
+      >
+        <div className="pointer-events-none absolute -top-16 -right-20 size-56 rounded-full bg-brand/20 blur-2xl" />
 
-        <nav className="relative mt-8 flex-1 space-y-4 overflow-y-auto">
+        {collapsed ? (
+          <div className="relative flex flex-col items-center gap-3">
+            <LogoMark />
+            <button
+              type="button"
+              onClick={toggleCollapsed}
+              aria-label="Bentangkan sidebar"
+              aria-expanded={false}
+              aria-controls="app-sidebar-nav"
+              title="Bentangkan sidebar (Ctrl+B)"
+              className={sidebarToggleClass}
+            >
+              <PanelLeftOpen className="size-[18px]" />
+            </button>
+          </div>
+        ) : (
+          <div className="relative flex items-center justify-between gap-2 px-2">
+            <Logo variant="light" showTagline />
+            <button
+              type="button"
+              onClick={toggleCollapsed}
+              aria-label="Ciutkan sidebar"
+              aria-expanded
+              aria-controls="app-sidebar-nav"
+              title="Ciutkan sidebar (Ctrl+B)"
+              className={sidebarToggleClass}
+            >
+              <PanelLeftClose className="size-[18px]" />
+            </button>
+          </div>
+        )}
+
+        <nav
+          id="app-sidebar-nav"
+          className={cn(
+            "relative mt-8 flex-1 overflow-y-auto",
+            collapsed ? "space-y-3" : "space-y-4",
+          )}
+        >
           {groups.map((group, index) => (
             <div key={group.id}>
               {index > 0 ? (
-                <div className="mx-3 mb-4 h-px bg-white/8" />
+                <div
+                  className={cn(
+                    "h-px bg-white/8",
+                    collapsed ? "mx-auto mb-3 w-8" : "mx-3 mb-4",
+                  )}
+                />
               ) : null}
-              <p className="mb-2 px-3 text-[10px] font-bold tracking-[0.16em] text-white/35 uppercase">
+              <p
+                className={cn(
+                  "mb-2 px-3 text-[10px] font-bold tracking-[0.16em] text-white/35 uppercase",
+                  collapsed && "sr-only",
+                )}
+              >
                 {group.label}
               </p>
               <div className="space-y-1.5">
                 {group.items.map((item) => {
                   const active = isNavActive(item, pathname);
-                  const childActive = item.children?.some((child) =>
-                    isNavActive(child, pathname),
-                  );
-                  return (
-                    <div key={item.href}>
-                    <Link
-                      href={item.href}
-                      aria-current={active && !childActive ? "page" : undefined}
-                      className={cn(
-                        "group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition",
-                        active
-                          ? "bg-sun text-espresso shadow-[0_8px_20px_-12px_rgba(255,194,71,0.9)]"
-                          : "text-white/62 hover:bg-white/6 hover:text-white",
-                      )}
-                    >
+                  const hasChildren = Boolean(item.children?.length);
+                  const childActive =
+                    item.children?.some((child) =>
+                      isNavActive(child, pathname),
+                    ) ?? false;
+
+                  /* ---- Mode icon rail (sidebar ciut) ---- */
+                  if (collapsed) {
+                    const itemTone =
+                      active || childActive
+                        ? "bg-sun text-espresso shadow-[0_8px_20px_-12px_rgba(255,194,71,0.9)]"
+                        : "text-white/62 hover:bg-white/6 hover:text-white";
+                    const icon = (
                       <item.icon
                         className={cn(
-                          "size-[18px]",
-                          active
+                          "size-[19px]",
+                          active || childActive
                             ? "text-espresso"
                             : "text-white/45 group-hover:text-white/80",
                         )}
                         strokeWidth={2}
                       />
-                      <span>{item.label}</span>
-                      {active ? (
-                        <span className="ml-auto size-1.5 rounded-full bg-espresso/70" />
-                      ) : null}
-                    </Link>
-                    {item.children?.length ? (
-                      // Sub-menu selalu dirender (tidak bergantung status aktif)
-                      // agar halaman detail laporan bisa dijangkau dari mana saja.
-                      <div className="mt-1.5 ml-[21px] space-y-0.5 border-l border-white/10 pl-3">
-                        {item.children.map((child) => {
-                          const current = isNavActive(child, pathname);
-                          return (
-                            <Link
-                              key={child.href}
-                              href={navHref(child, item)}
-                              aria-current={current ? "page" : undefined}
-                              className={cn(
-                                "relative flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium transition",
-                                current
-                                  ? "bg-white/10 text-white"
-                                  : "text-white/50 hover:bg-white/6 hover:text-white/85",
-                              )}
+                    );
+
+                    if (hasChildren) {
+                      return (
+                        <div key={item.href} className="flex justify-center">
+                          <Popover>
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <PopoverTrigger asChild>
+                                  <button
+                                    type="button"
+                                    aria-label={item.label}
+                                    aria-haspopup="menu"
+                                    className={cn(railItemClass, itemTone)}
+                                  >
+                                    {icon}
+                                    <span
+                                      className={cn(
+                                        "absolute top-1.5 right-1.5 size-1.5 rounded-full",
+                                        active || childActive
+                                          ? "bg-espresso/45"
+                                          : "bg-sun",
+                                      )}
+                                    />
+                                  </button>
+                                </PopoverTrigger>
+                              </TooltipTrigger>
+                              <TooltipContent side="right" sideOffset={10}>
+                                {item.label}
+                              </TooltipContent>
+                            </Tooltip>
+                            <PopoverContent
+                              side="right"
+                              align="start"
+                              sideOffset={10}
+                              className="w-60 border border-white/10 bg-espresso p-2 text-white shadow-float"
                             >
-                              {current ? (
-                                <span className="absolute top-1/2 -left-[13.5px] h-4 w-0.5 -translate-y-1/2 rounded-full bg-sun" />
-                              ) : null}
-                              <child.icon
-                                className={cn(
-                                  "size-[15px] shrink-0",
-                                  current ? "text-sun" : "text-white/35",
-                                )}
-                                strokeWidth={2}
-                              />
-                              <span className="truncate">{child.label}</span>
+                              <p className="px-2 pt-1 pb-2 text-[10px] font-bold tracking-[0.16em] text-white/40 uppercase">
+                                {item.label}
+                              </p>
+                              <div className="space-y-0.5">
+                                {item.children!.map((child) => {
+                                  const current = isNavActive(child, pathname);
+                                  return (
+                                    <PopoverClose asChild key={child.href}>
+                                      <Link
+                                        href={navHref(child, item)}
+                                        aria-current={
+                                          current ? "page" : undefined
+                                        }
+                                        className={cn(
+                                          "flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium transition",
+                                          current
+                                            ? "bg-white/10 text-white"
+                                            : "text-white/60 hover:bg-white/6 hover:text-white",
+                                        )}
+                                      >
+                                        <child.icon
+                                          className={cn(
+                                            "size-[15px] shrink-0",
+                                            current
+                                              ? "text-sun"
+                                              : "text-white/35",
+                                          )}
+                                          strokeWidth={2}
+                                        />
+                                        <span className="truncate">
+                                          {child.label}
+                                        </span>
+                                      </Link>
+                                    </PopoverClose>
+                                  );
+                                })}
+                              </div>
+                            </PopoverContent>
+                          </Popover>
+                        </div>
+                      );
+                    }
+
+                    return (
+                      <div key={item.href} className="flex justify-center">
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <Link
+                              href={item.href}
+                              aria-label={item.label}
+                              aria-current={active ? "page" : undefined}
+                              className={cn(railItemClass, itemTone)}
+                            >
+                              {icon}
                             </Link>
-                          );
-                        })}
+                          </TooltipTrigger>
+                          <TooltipContent side="right" sideOffset={10}>
+                            {item.label}
+                          </TooltipContent>
+                        </Tooltip>
                       </div>
-                    ) : null}
+                    );
+                  }
+
+                  /* ---- Mode sidebar terbuka ---- */
+                  const storedExpanded = expandedMenus[item.href];
+                  // Default terbuka bila belum ada preferensi; route anak yang
+                  // aktif selalu memaksa sub-menu terbuka.
+                  const submenuOpen = childActive || storedExpanded !== false;
+
+                  return (
+                    <div key={item.href}>
+                      <div
+                        className={cn(
+                          "group flex items-center rounded-xl transition",
+                          active
+                            ? "bg-sun text-espresso shadow-[0_8px_20px_-12px_rgba(255,194,71,0.9)]"
+                            : "text-white/62 hover:bg-white/6 hover:text-white",
+                        )}
+                      >
+                        <Link
+                          href={item.href}
+                          aria-current={
+                            active && !childActive ? "page" : undefined
+                          }
+                          className="flex min-w-0 flex-1 items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold"
+                        >
+                          <item.icon
+                            className={cn(
+                              "size-[18px] shrink-0",
+                              active
+                                ? "text-espresso"
+                                : "text-white/45 group-hover:text-white/80",
+                            )}
+                            strokeWidth={2}
+                          />
+                          <span className="truncate">{item.label}</span>
+                          {active && !childActive ? (
+                            <span className="ml-auto size-1.5 rounded-full bg-espresso/70" />
+                          ) : null}
+                        </Link>
+                        {hasChildren ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              toggleMenu(item.href, !submenuOpen)
+                            }
+                            aria-expanded={submenuOpen}
+                            aria-label={`${
+                              submenuOpen ? "Tutup" : "Buka"
+                            } sub-menu ${item.label}`}
+                            title={`${
+                              submenuOpen ? "Sembunyikan" : "Tampilkan"
+                            } sub-menu ${item.label}`}
+                            className={cn(
+                              "mr-1.5 grid size-8 shrink-0 place-items-center rounded-lg transition",
+                              active
+                                ? "text-espresso/65 hover:bg-espresso/10 hover:text-espresso"
+                                : "text-white/40 hover:bg-white/10 hover:text-white",
+                            )}
+                          >
+                            <ChevronDown
+                              className={cn(
+                                "size-4 transition-transform duration-200",
+                                submenuOpen && "rotate-180",
+                              )}
+                            />
+                          </button>
+                        ) : null}
+                      </div>
+                      {hasChildren && submenuOpen ? (
+                        <div className="mt-1.5 ml-[21px] space-y-0.5 border-l border-white/10 pl-3">
+                          {item.children!.map((child) => {
+                            const current = isNavActive(child, pathname);
+                            return (
+                              <Link
+                                key={child.href}
+                                href={navHref(child, item)}
+                                aria-current={current ? "page" : undefined}
+                                className={cn(
+                                  "relative flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium transition",
+                                  current
+                                    ? "bg-white/10 text-white"
+                                    : "text-white/50 hover:bg-white/6 hover:text-white/85",
+                                )}
+                              >
+                                {current ? (
+                                  <span className="absolute top-1/2 -left-[13.5px] h-4 w-0.5 -translate-y-1/2 rounded-full bg-sun" />
+                                ) : null}
+                                <child.icon
+                                  className={cn(
+                                    "size-[15px] shrink-0",
+                                    current ? "text-sun" : "text-white/35",
+                                  )}
+                                  strokeWidth={2}
+                                />
+                                <span className="truncate">{child.label}</span>
+                              </Link>
+                            );
+                          })}
+                        </div>
+                      ) : null}
                     </div>
                   );
                 })}
@@ -164,26 +543,59 @@ export function AppShell({
           ))}
         </nav>
 
-        <div className="relative mt-4 rounded-2xl border border-white/10 bg-white/[0.055] p-3">
-          <div className="flex items-center gap-2.5">
-            <Avatar name={user.name} size="sm" tone="light" />
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-[13px] leading-tight font-semibold text-white">
-                {user.name}
-              </p>
-              <p className="mt-0.5 text-[11px] text-white/45">
-                {isAdmin ? "Admin CIBOM" : `@${user.username}`}
-              </p>
-            </div>
+        {collapsed ? (
+          <div className="relative mt-4 flex flex-col items-center gap-2 rounded-2xl border border-white/10 bg-white/[0.055] px-1.5 py-3">
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Link
+                  href="/profil"
+                  aria-label={`Profil ${user.name}`}
+                  className="rounded-full focus-visible:ring-2 focus-visible:ring-sun/60 focus-visible:outline-none"
+                >
+                  <Avatar name={user.name} size="sm" tone="light" />
+                </Link>
+              </TooltipTrigger>
+              <TooltipContent side="right" sideOffset={10}>
+                <span className="flex flex-col">
+                  <span className="font-semibold">{user.name}</span>
+                  <span className="text-white/60">
+                    {isAdmin ? "Admin CIBOM" : `@${user.username}`}
+                  </span>
+                </span>
+              </TooltipContent>
+            </Tooltip>
             <LogoutButton
               showLabel={false}
               className="grid size-8 place-items-center text-white/45 hover:bg-white/10 hover:text-white"
             />
           </div>
-        </div>
+        ) : (
+          <div className="relative mt-4 rounded-2xl border border-white/10 bg-white/[0.055] p-3">
+            <div className="flex items-center gap-2.5">
+              <Avatar name={user.name} size="sm" tone="light" />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[13px] leading-tight font-semibold text-white">
+                  {user.name}
+                </p>
+                <p className="mt-0.5 text-[11px] text-white/45">
+                  {isAdmin ? "Admin CIBOM" : `@${user.username}`}
+                </p>
+              </div>
+              <LogoutButton
+                showLabel={false}
+                className="grid size-8 place-items-center text-white/45 hover:bg-white/10 hover:text-white"
+              />
+            </div>
+          </div>
+        )}
       </aside>
 
-      <div className="flex min-h-dvh flex-col lg:pl-[264px]">
+      <div
+        className={cn(
+          "flex min-h-dvh flex-col transition-[padding] duration-200",
+          collapsed ? "lg:pl-[76px]" : "lg:pl-[264px]",
+        )}
+      >
         {/* Mobile top bar */}
         {!focusedFlow ? (
           <header className="sticky top-0 z-30 border-b border-line/70 bg-canvas/92 backdrop-blur-md lg:hidden">
