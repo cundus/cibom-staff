@@ -55,7 +55,7 @@ type SidebarPreferences = {
   expandedMenus: Record<string, boolean>;
 };
 
-/** Snapshot server & first paint: sidebar terbuka, sub-menu default terbuka. */
+/** Snapshot server & first paint: sidebar terbuka, sub-menu default tertutup. */
 const defaultSidebarPreferences: SidebarPreferences = {
   collapsed: false,
   expandedMenus: {},
@@ -439,26 +439,38 @@ export function AppShell({
 
                   /* ---- Mode sidebar terbuka ---- */
                   const storedExpanded = expandedMenus[item.href];
-                  // Default terbuka bila belum ada preferensi; route anak yang
-                  // aktif selalu memaksa sub-menu terbuka.
-                  const submenuOpen = childActive || storedExpanded !== false;
+                  // Default tertutup bila belum ada preferensi; grup yang sedang
+                  // aktif dibuka otomatis. Setelah user toggle, preferensi
+                  // `expandedMenus` selalu menang agar bisa ditutup kembali.
+                  const submenuOpen =
+                    storedExpanded !== undefined
+                      ? storedExpanded
+                      : Boolean(childActive);
+                  const submenuId = `sidebar-submenu-${item.href.replace(
+                    /\//g,
+                    "-",
+                  )}`;
+                  const rowTone = cn(
+                    "group flex items-center rounded-xl transition",
+                    active
+                      ? "bg-sun text-espresso shadow-[0_8px_20px_-12px_rgba(255,194,71,0.9)]"
+                      : "text-white/62 hover:bg-white/6 hover:text-white",
+                  );
 
                   return (
                     <div key={item.href}>
-                      <div
-                        className={cn(
-                          "group flex items-center rounded-xl transition",
-                          active
-                            ? "bg-sun text-espresso shadow-[0_8px_20px_-12px_rgba(255,194,71,0.9)]"
-                            : "text-white/62 hover:bg-white/6 hover:text-white",
-                        )}
-                      >
-                        <Link
-                          href={item.href}
-                          aria-current={
-                            active && !childActive ? "page" : undefined
+                      {hasChildren ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            toggleMenu(item.href, !submenuOpen)
                           }
-                          className="flex min-w-0 flex-1 items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold"
+                          aria-expanded={submenuOpen}
+                          aria-controls={submenuId}
+                          className={cn(
+                            rowTone,
+                            "w-full gap-3 px-3 py-2.5 text-left text-sm font-semibold focus-visible:ring-2 focus-visible:ring-sun/60 focus-visible:outline-none",
+                          )}
                         >
                           <item.icon
                             className={cn(
@@ -469,42 +481,51 @@ export function AppShell({
                             )}
                             strokeWidth={2}
                           />
-                          <span className="truncate">{item.label}</span>
+                          <span className="min-w-0 flex-1 truncate">
+                            {item.label}
+                          </span>
                           {active && !childActive ? (
-                            <span className="ml-auto size-1.5 rounded-full bg-espresso/70" />
+                            <span className="size-1.5 shrink-0 rounded-full bg-espresso/70" />
+                          ) : null}
+                          <ChevronDown
+                            className={cn(
+                              "size-4 shrink-0 transition-transform duration-200",
+                              submenuOpen && "rotate-180",
+                              active ? "text-espresso/65" : "text-white/40",
+                            )}
+                          />
+                        </button>
+                      ) : (
+                        <Link
+                          href={item.href}
+                          aria-current={active ? "page" : undefined}
+                          className={cn(
+                            rowTone,
+                            "gap-3 px-3 py-2.5 text-sm font-semibold",
+                          )}
+                        >
+                          <item.icon
+                            className={cn(
+                              "size-[18px] shrink-0",
+                              active
+                                ? "text-espresso"
+                                : "text-white/45 group-hover:text-white/80",
+                            )}
+                            strokeWidth={2}
+                          />
+                          <span className="min-w-0 flex-1 truncate">
+                            {item.label}
+                          </span>
+                          {active ? (
+                            <span className="size-1.5 shrink-0 rounded-full bg-espresso/70" />
                           ) : null}
                         </Link>
-                        {hasChildren ? (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              toggleMenu(item.href, !submenuOpen)
-                            }
-                            aria-expanded={submenuOpen}
-                            aria-label={`${
-                              submenuOpen ? "Tutup" : "Buka"
-                            } sub-menu ${item.label}`}
-                            title={`${
-                              submenuOpen ? "Sembunyikan" : "Tampilkan"
-                            } sub-menu ${item.label}`}
-                            className={cn(
-                              "mr-1.5 grid size-8 shrink-0 place-items-center rounded-lg transition",
-                              active
-                                ? "text-espresso/65 hover:bg-espresso/10 hover:text-espresso"
-                                : "text-white/40 hover:bg-white/10 hover:text-white",
-                            )}
-                          >
-                            <ChevronDown
-                              className={cn(
-                                "size-4 transition-transform duration-200",
-                                submenuOpen && "rotate-180",
-                              )}
-                            />
-                          </button>
-                        ) : null}
-                      </div>
+                      )}
                       {hasChildren && submenuOpen ? (
-                        <div className="mt-1.5 ml-[21px] space-y-0.5 border-l border-white/10 pl-3">
+                        <div
+                          id={submenuId}
+                          className="mt-1.5 ml-[21px] space-y-0.5 border-l border-white/10 pl-3"
+                        >
                           {item.children!.map((child) => {
                             const current = isNavActive(child, pathname);
                             return (
