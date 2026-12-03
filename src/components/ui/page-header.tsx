@@ -23,7 +23,7 @@ export function PageHeader({
     >
       <div className="min-w-0">
         {eyebrow ? (
-          <p className="mb-1 text-[11px] font-bold tracking-[0.14em] text-brand uppercase">
+          <p className="mb-1 text-xs font-bold tracking-[0.14em] text-brand uppercase">
             {eyebrow}
           </p>
         ) : null}
@@ -37,7 +37,9 @@ export function PageHeader({
         ) : null}
       </div>
       {actions ? (
-        <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>
+        <div className="flex w-full shrink-0 flex-wrap items-center gap-2 sm:w-auto">
+          {actions}
+        </div>
       ) : null}
     </div>
   );
@@ -66,7 +68,9 @@ export function SectionHeader({
           {title}
         </h2>
         {description ? (
-          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{description}</p>
+          <p className="mt-1 text-xs leading-relaxed text-muted-foreground sm:text-sm">
+            {description}
+          </p>
         ) : null}
       </div>
       {action}

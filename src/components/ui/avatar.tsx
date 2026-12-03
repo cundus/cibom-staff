@@ -23,7 +23,7 @@ export function Avatar({
     <span
       className={cn(
         "inline-grid shrink-0 place-items-center rounded-full font-bold",
-        size === "sm" && "size-8 text-[11px]",
+        size === "sm" && "size-8 text-xs",
         size === "md" && "size-10 text-[13px]",
         size === "lg" && "size-12 text-base",
         tones[tone],

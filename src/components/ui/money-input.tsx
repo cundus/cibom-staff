@@ -60,7 +60,7 @@ export const MoneyInput = forwardRef<HTMLInputElement, MoneyInputProps>(
           placeholder={placeholder}
           className={cn(
             "w-full min-w-0 bg-transparent pr-3.5 pl-2 font-semibold tracking-[-0.01em] text-ink outline-none placeholder:font-normal placeholder:text-[#b9a899]",
-            size === "lg" ? "h-[58px] text-2xl" : "h-12 text-[15px]",
+            size === "lg" ? "min-h-12 text-2xl sm:min-h-[58px]" : "min-h-11 text-base sm:min-h-10 sm:text-sm",
             inputClassName,
             className,
           )}

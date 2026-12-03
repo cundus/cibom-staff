@@ -71,7 +71,7 @@ export function Modal({
           sizeClasses[size],
         )}
       >
-        <div className="flex items-start justify-between gap-4 border-b border-line/80 px-5 py-4 sm:px-6">
+        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line/80 px-5 py-4 sm:px-6">
           <div className="min-w-0">
             <h2
               id={titleId}
@@ -80,7 +80,7 @@ export function Modal({
               {title}
             </h2>
             {description ? (
-              <p className="mt-1 text-[13px] leading-relaxed text-muted-foreground">
+              <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
                 {description}
               </p>
             ) : null}
@@ -89,16 +89,16 @@ export function Modal({
             type="button"
             onClick={onClose}
             aria-label="Tutup"
-            className="grid size-9 shrink-0 place-items-center rounded-full text-muted-foreground transition hover:bg-[#f3e9de] hover:text-ink"
+            className="grid size-10 shrink-0 place-items-center rounded-full text-muted-foreground transition hover:bg-[#f3e9de] hover:text-ink"
           >
             <X className="size-4.5" />
           </button>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-6">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-5 sm:px-6">
           {children}
         </div>
         {footer ? (
-          <div className="border-t border-line/80 bg-[#fffaf3] px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6 sm:pb-4">
+          <div className="shrink-0 border-t border-line/80 bg-[#fffaf3] px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6 sm:pb-4">
             {footer}
           </div>
         ) : null}

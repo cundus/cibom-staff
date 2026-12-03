@@ -30,7 +30,7 @@ export function StatCard({
   return (
     <div className={cn("card min-w-0 p-4 sm:p-5", className)}>
       <div className="flex items-start justify-between gap-3">
-        <p className="text-[12px] font-semibold text-muted-foreground">{label}</p>
+        <p className="text-xs font-semibold text-muted-foreground sm:text-[13px]">{label}</p>
         {icon ? (
           <span
             className={cn(
@@ -46,10 +46,10 @@ export function StatCard({
         {value}
       </div>
       {change ? (
-        <div className="mt-1 text-[10px] leading-snug">{change}</div>
+        <div className="mt-1 text-xs leading-snug">{change}</div>
       ) : null}
       {hint ? (
-        <div className="mt-1.5 text-[11px] leading-snug text-muted-foreground">{hint}</div>
+        <div className="mt-1.5 text-xs leading-snug text-muted-foreground">{hint}</div>
       ) : null}
     </div>
   );

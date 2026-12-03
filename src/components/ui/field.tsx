@@ -11,7 +11,13 @@ export const Input = forwardRef<
   HTMLInputElement,
   InputHTMLAttributes<HTMLInputElement>
 >(function Input({ className, ...props }, ref) {
-  return <input ref={ref} className={cn("input-base", className)} {...props} />;
+  return (
+    <input
+      ref={ref}
+      className={cn("input-base text-base sm:text-sm", className)}
+      {...props}
+    />
+  );
 });
 
 export const Select = forwardRef<
@@ -22,7 +28,7 @@ export const Select = forwardRef<
     <div className="relative">
       <select
         ref={ref}
-        className={cn("input-base appearance-none pr-10", className)}
+        className={cn("input-base appearance-none pr-10 text-base sm:text-sm", className)}
         {...props}
       >
         {children}
@@ -53,7 +59,7 @@ export const Textarea = forwardRef<
     <textarea
       ref={ref}
       className={cn(
-        "input-base min-h-[88px] resize-none py-3 leading-relaxed",
+        "input-base min-h-[88px] resize-none py-3 text-base leading-relaxed sm:text-sm",
         className,
       )}
       {...props}

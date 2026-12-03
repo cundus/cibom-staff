@@ -26,12 +26,12 @@ const buttonVariants = cva("btn [&_svg]:pointer-events-none [&_svg]:shrink-0", {
       link: "h-auto px-0 text-brand underline-offset-4 hover:underline",
     },
     size: {
-      sm: "h-9 px-3 text-[13px]",
-      md: "h-11 px-4 text-sm",
-      lg: "h-12 px-5 text-[15px]",
+      sm: "min-h-10 px-3 text-[13px] sm:min-h-9",
+      md: "min-h-11 px-4 text-sm sm:min-h-10",
+      lg: "min-h-12 px-5 text-[15px]",
       icon: "size-10 shrink-0",
       // alias shadcn
-      default: "h-11 px-4 text-sm",
+      default: "min-h-11 px-4 text-sm sm:min-h-10",
       xs: "h-7 gap-1 rounded-lg px-2 text-xs",
       "icon-xs": "size-7 shrink-0 rounded-lg",
       "icon-sm": "size-9 shrink-0",

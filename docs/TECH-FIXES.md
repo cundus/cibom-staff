@@ -95,7 +95,7 @@ Urutan pengerjaan mengikuti prioritas: **P1** dulu, lalu **P2**, lalu **P3**.
 - [ ] **T19. Hapus helper tak terpakai**: `identifierParts` dan `normalizeUsername` di `src/lib/normalize.ts`, `relativeDayLabel` di `src/lib/format.ts`.
 - [ ] **T20. Hapus aset bawaan create-next-app** di `public/` (`file.svg`, `globe.svg`, `next.svg`, `vercel.svg`, `window.svg`) setelah dipastikan tidak direferensikan.
 - [ ] **T21. Perbaiki `components.json`**: alias `@/hooks` menunjuk folder yang tidak ada.
-- [ ] **T22. Izinkan zoom**: hapus `maximumScale: 1` di `src/app/layout.tsx` (± L38).
+- [x] **T22. Izinkan zoom**: hapus `maximumScale: 1` di `src/app/layout.tsx` (± L38).
 - [ ] **T23. Angka penjualan palsu di halaman login**: ganti dengan ilustrasi netral di `src/app/login/page.tsx` (± L81–123).
 
 ## P3 — Test dan tooling

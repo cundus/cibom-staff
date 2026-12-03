@@ -145,11 +145,11 @@
   }
 
   .input-base {
-    @apply h-12 w-full rounded-xl border border-line bg-white px-3.5 text-[15px] text-ink shadow-none transition outline-none placeholder:text-[#b3a395] hover:border-[#dccbbb] focus:border-brand focus:ring-4 focus:ring-brand/10 disabled:cursor-not-allowed disabled:bg-[#f7f0e7] disabled:text-muted-foreground;
+    @apply min-h-11 w-full rounded-xl border border-line bg-white px-3.5 py-2 text-base text-ink shadow-none transition outline-none placeholder:text-[#b3a395] hover:border-[#dccbbb] focus:border-brand focus:ring-4 focus:ring-brand/10 disabled:cursor-not-allowed disabled:bg-[#f7f0e7] disabled:text-muted-foreground sm:min-h-10 sm:text-sm;
   }
 
   .field-label {
-    @apply mb-1.5 block text-[13px] font-semibold text-ink;
+    @apply mb-1.5 block text-sm font-semibold text-ink;
   }
 
   .field-hint {
@@ -169,7 +169,7 @@
   }
 
   .section-label {
-    @apply text-[11px] font-bold tracking-[0.14em] text-muted-foreground uppercase;
+    @apply text-xs font-bold tracking-[0.14em] text-muted-foreground uppercase;
   }
 
   .no-scrollbar {
