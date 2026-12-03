@@ -81,7 +81,7 @@ export function ReportMobileNav({
               href={`${item.href}?${query}`}
               aria-current={active ? "page" : undefined}
               className={cn(
-                "flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-semibold transition",
+                "flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-semibold transition",
                 active
                   ? "border-espresso bg-espresso text-white"
                   : "border-line bg-white text-muted-foreground hover:text-ink",

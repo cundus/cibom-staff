@@ -11,7 +11,7 @@ Dokumen ini memfokuskan perbaikan keterbacaan teks dan intuisi navigasi/alur di 
 | ID | Task | Prioritas | Estimasi | Fokus Utama | Status |
 | --- | --- | --- | --- | --- | --- |
 | U01 | Fondasi Tipografi, Viewport & Komponen UI Inti | P1 | M | `layout.tsx`, `globals.css`, `ui/*` | [x] |
-| U02 | Navigasi Mobile & Sheet Menu yang Intuitif | P1 | M | `app-shell.tsx`, `report-mobile-nav.tsx`, `finance-page.tsx` | [ ] |
+| U02 | Navigasi Mobile & Sheet Menu yang Intuitif | P1 | M | `app-shell.tsx`, `report-mobile-nav.tsx`, `finance-page.tsx` | [x] |
 | U03 | Pengalaman Mobile Alur Kasir & Shift (POS, Buka/Tutup Shift, Pengeluaran) | P1 | L | `pos-screen.tsx`, `open-shift-form.tsx`, `close-shift-form.tsx`, `shift-expenses.tsx`, `dashboard`, `riwayat` | [ ] |
 | U04 | Filter, Kartu KPI & Tabel Mobile untuk Laporan & Keuangan | P1 | L | `report-page.tsx`, `finance-page.tsx`, `data-table.tsx`, `/admin/laporan/**`, `/admin/keuangan/**` | [ ] |
 | U05 | Halaman Admin Operasional Mobile (Ringkasan, Persetujuan & Data Master) | P2 | M | `/admin/page.tsx`, `/admin/persetujuan/**`, `/admin/produk`, `/admin/staff`, `/admin/cabang`, `/admin/kategori-pengeluaran` | [ ] |
@@ -78,10 +78,10 @@ Urutan eksekusi yang disarankan: **U01 → U02 → U03 → U04 → U05 → U06**
    - Beri indikator scroll/fade yang jelas atau dropdown selector alternatif untuk daftar panjang (12 halaman laporan) agar user tidak perlu geser horizontal terlalu jauh.
 
 ### Checklist U02
-- [ ] Bottom nav mobile memakai teks `text-xs` dengan tap target lega.
-- [ ] Sheet "Menu" mobile diubah dari grid 3 kolom padat menjadi daftar vertikal dengan accordion sub-menu.
-- [ ] Chip navigasi mobile di Laporan & Keuangan naik ke `text-xs` dan mudah di-tap.
-- [ ] `pnpm typecheck`, `pnpm lint`, `pnpm build` lulus.
+- [x] Bottom nav mobile memakai teks `text-xs` dengan tap target lega.
+- [x] Sheet "Menu" mobile diubah dari grid 3 kolom padat menjadi daftar vertikal dengan accordion sub-menu.
+- [x] Chip navigasi mobile di Laporan & Keuangan naik ke `text-xs` dan mudah di-tap.
+- [x] `pnpm typecheck`, `pnpm lint`, `pnpm build` lulus.
 
 ---
 

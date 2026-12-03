@@ -38,7 +38,7 @@ export type ShellUser = {
 };
 
 const mobileTabClass =
-  "relative flex flex-col items-center gap-1 py-1.5 text-[10px] font-semibold transition";
+  "relative flex flex-col items-center gap-1 px-1 py-2 text-xs font-semibold transition";
 
 /** Preferensi sidebar desktop (hanya dipakai di `lg` ke atas). */
 const SIDEBAR_COLLAPSED_KEY = "cibom.sidebar.collapsed";
@@ -194,18 +194,13 @@ export function AppShell({
         (item) => !mobileItems.includes(item) && isNavActive(item, pathname),
       ),
     );
-  // Sheet "Menu" menampilkan sub-menu sebagai grup tersendiri di bawah grup induknya.
-  const sheetGroups = groups.flatMap((group) => [
-    { id: group.id, label: group.label, items: group.items, parent: undefined as NavItem | undefined },
-    ...group.items
-      .filter((item) => item.children?.length)
-      .map((item) => ({
-        id: `${group.id}:${item.href}`,
-        label: item.label,
-        items: item.children!,
-        parent: item as NavItem | undefined,
-      })),
-  ]);
+  // Sub-menu sheet mobile: default tertutup, kecuali salah satu anaknya aktif.
+  const [openSheetMenus, setOpenSheetMenus] = useState<Record<string, boolean>>(
+    {},
+  );
+  const isSheetMenuOpen = (item: NavItem) =>
+    openSheetMenus[item.href] ??
+    Boolean(item.children?.some((child) => isNavActive(child, pathname)));
   const focusedFlow =
     pathname === "/shift" || pathname.startsWith("/shift/");
 
@@ -305,7 +300,7 @@ export function AppShell({
               ) : null}
               <p
                 className={cn(
-                  "mb-2 px-3 text-[10px] font-bold tracking-[0.16em] text-white/35 uppercase",
+                  "mb-2 px-3 text-xs font-bold tracking-[0.16em] text-white/35 uppercase",
                   collapsed && "sr-only",
                 )}
               >
@@ -373,7 +368,7 @@ export function AppShell({
                               sideOffset={10}
                               className="w-60 border border-white/10 bg-espresso p-2 text-white shadow-float"
                             >
-                              <p className="px-2 pt-1 pb-2 text-[10px] font-bold tracking-[0.16em] text-white/40 uppercase">
+                              <p className="px-2 pt-1 pb-2 text-xs font-bold tracking-[0.16em] text-white/40 uppercase">
                                 {item.label}
                               </p>
                               <div className="space-y-0.5">
@@ -598,7 +593,7 @@ export function AppShell({
                 <p className="truncate text-[13px] leading-tight font-semibold text-white">
                   {user.name}
                 </p>
-                <p className="mt-0.5 text-[11px] text-white/45">
+                <p className="mt-0.5 text-xs text-white/45">
                   {isAdmin ? "Admin CIBOM" : `@${user.username}`}
                 </p>
               </div>
@@ -623,7 +618,7 @@ export function AppShell({
             <div className="flex h-[62px] items-center justify-between px-4">
               <Logo compact markClassName="size-8 rounded-[11px]" />
               <div className="flex items-center gap-2">
-                <span className="hidden rounded-full border border-line bg-white px-2.5 py-1 text-[10px] font-semibold text-muted-foreground min-[390px]:inline">
+                <span className="hidden shrink-0 rounded-full border border-line bg-white px-2.5 py-1 text-xs font-semibold whitespace-nowrap text-muted-foreground min-[360px]:inline">
                   {todayLabel}
                 </span>
                 <Link
@@ -681,7 +676,9 @@ export function AppShell({
                     >
                       <item.icon className="size-[19px]" strokeWidth={2.1} />
                     </span>
-                    <span>{item.shortLabel ?? item.label}</span>
+                    <span className="max-w-full truncate">
+                      {item.shortLabel ?? item.label}
+                    </span>
                   </Link>
                 );
               })}
@@ -719,41 +716,155 @@ export function AppShell({
           size="sm"
         >
           <div className="space-y-5">
-            {sheetGroups.map((group) => (
-              <div key={group.id}>
-                <p className="mb-2 text-[10px] font-bold tracking-[0.16em] text-muted-foreground uppercase">
-                  {group.label}
-                </p>
-                <div className="grid grid-cols-3 gap-2">
-                  {group.items.map((item) => {
-                    const active =
-                      isNavActive(item, pathname) &&
-                      (group.parent !== undefined ||
-                        !item.children?.some((child) =>
-                          isNavActive(child, pathname),
-                        ));
-                    return (
-                      <Link
-                        key={item.href}
-                        href={navHref(item, group.parent)}
-                        onClick={() => setMenuOpen(false)}
-                        aria-current={active ? "page" : undefined}
-                        className={cn(
-                          "flex flex-col items-center gap-1.5 rounded-2xl border px-2 py-3 text-center text-[11px] font-semibold transition",
-                          active
-                            ? "border-brand/30 bg-brand-soft text-brand"
-                            : "border-line text-ink hover:bg-[#f3e9de]",
-                        )}
-                      >
-                        <item.icon className="size-5" strokeWidth={2} />
-                        {item.label}
-                      </Link>
-                    );
-                  })}
-                </div>
+            <div className="rounded-2xl border border-line bg-[#fdf7ef] p-3">
+              <div className="flex items-center gap-3">
+                <Link
+                  href="/profil"
+                  onClick={() => setMenuOpen(false)}
+                  className="flex min-w-0 flex-1 items-center gap-3 rounded-xl focus-visible:ring-2 focus-visible:ring-brand/40 focus-visible:outline-none"
+                >
+                  <Avatar
+                    name={user.name}
+                    size="md"
+                    tone={isAdmin ? "dark" : "brand"}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-semibold text-ink">
+                      {user.name}
+                    </p>
+                    <p className="truncate text-xs text-muted-foreground">
+                      {isAdmin ? "Admin CIBOM" : `@${user.username}`}
+                    </p>
+                    <span className="mt-1 inline-flex text-xs font-semibold text-brand">
+                      Lihat profil
+                    </span>
+                  </div>
+                </Link>
               </div>
-            ))}
-            <LogoutButton className="w-full justify-center border border-line px-3 py-2.5 text-ink hover:bg-[#f3e9de]" />
+              <LogoutButton className="mt-3 w-full justify-center rounded-xl border border-line px-3 py-3 text-ink hover:bg-[#f3e9de]" />
+            </div>
+
+            <div className="space-y-4">
+              {groups.map((group) => (
+                <div key={group.id}>
+                  <p className="mb-2 px-1 text-xs font-bold tracking-[0.14em] text-muted-foreground uppercase">
+                    {group.label}
+                  </p>
+                  <div className="space-y-1">
+                    {group.items.map((item) => {
+                      const active = isNavActive(item, pathname);
+                      const hasChildren = Boolean(item.children?.length);
+                      const submenuOpen = isSheetMenuOpen(item);
+                      const submenuId = `sheet-submenu-${item.href.replace(
+                        /\//g,
+                        "-",
+                      )}`;
+
+                      if (hasChildren) {
+                        return (
+                          <div key={item.href}>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setOpenSheetMenus((prev) => ({
+                                  ...prev,
+                                  [item.href]: !submenuOpen,
+                                }))
+                              }
+                              aria-expanded={submenuOpen}
+                              aria-controls={submenuId}
+                              className={cn(
+                                "flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm font-semibold transition",
+                                active
+                                  ? "bg-brand-soft text-brand"
+                                  : "text-ink hover:bg-[#f3e9de]",
+                              )}
+                            >
+                              <item.icon
+                                className="size-5 shrink-0"
+                                strokeWidth={2}
+                              />
+                              <span className="min-w-0 flex-1 truncate">
+                                {item.label}
+                              </span>
+                              <ChevronDown
+                                className={cn(
+                                  "size-4 shrink-0 transition-transform duration-200",
+                                  submenuOpen && "rotate-180",
+                                )}
+                              />
+                            </button>
+                            {submenuOpen ? (
+                              <div
+                                id={submenuId}
+                                className="mt-1 ml-5 space-y-0.5 border-l border-line pl-3"
+                              >
+                                {item.children!.map((child) => {
+                                  const current = isNavActive(
+                                    child,
+                                    pathname,
+                                  );
+                                  return (
+                                    <Link
+                                      key={child.href}
+                                      href={navHref(child, item)}
+                                      onClick={() => setMenuOpen(false)}
+                                      aria-current={
+                                        current ? "page" : undefined
+                                      }
+                                      className={cn(
+                                        "flex min-h-10 items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm transition",
+                                        current
+                                          ? "bg-brand-soft font-semibold text-brand"
+                                          : "text-muted-foreground hover:bg-[#f3e9de] hover:text-ink",
+                                      )}
+                                    >
+                                      <child.icon
+                                        className="size-4 shrink-0"
+                                        strokeWidth={2}
+                                      />
+                                      <span className="truncate">
+                                        {child.label}
+                                      </span>
+                                    </Link>
+                                  );
+                                })}
+                              </div>
+                            ) : null}
+                          </div>
+                        );
+                      }
+
+                      return (
+                        <Link
+                          key={item.href}
+                          href={navHref(item)}
+                          onClick={() => setMenuOpen(false)}
+                          aria-current={active ? "page" : undefined}
+                          className={cn(
+                            "flex min-h-11 items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold transition",
+                            active
+                              ? "bg-brand-soft text-brand"
+                              : "text-ink hover:bg-[#f3e9de]",
+                          )}
+                        >
+                          <item.icon
+                            className="size-5 shrink-0"
+                            strokeWidth={2}
+                          />
+                          <span className="min-w-0 flex-1 truncate">
+                            {item.label}
+                          </span>
+                          {active ? (
+                            <span className="size-1.5 shrink-0 rounded-full bg-brand" />
+                          ) : null}
+                        </Link>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         </Modal>
       ) : null}
