@@ -41,7 +41,7 @@ const columns: DataTableColumn<ShiftRow>[] = [
           {formatDate(shift.openedAt, { day: "numeric", month: "short", year: "numeric" })}
           <Badge
             tone={shift.status === "OPEN" ? "warning" : "success"}
-            className="px-1.5 py-0.5 text-[8px]"
+            className="px-1.5 py-0.5 text-xs"
           >
             {shift.status === "OPEN" ? "Aktif" : "Selesai"}
           </Badge>
@@ -49,11 +49,11 @@ const columns: DataTableColumn<ShiftRow>[] = [
             <ReversalBadge
               kind="reopened"
               count={shift.reopenCount}
-              className="px-1.5 py-0.5 text-[8px]"
+              className="px-1.5 py-0.5 text-xs"
             />
           ) : null}
         </p>
-        <p className="mt-0.5 text-[9px] text-muted-foreground">
+        <p className="mt-0.5 text-xs text-muted-foreground">
           {formatTime(shift.openedAt)}
           {shift.closedAt ? `–${formatTime(shift.closedAt)}` : " · berjalan"}
           <span className="sm:hidden"> · {shift.staffName}</span>
@@ -89,7 +89,7 @@ const columns: DataTableColumn<ShiftRow>[] = [
     cell: (shift) => (
       <>
         <span className="font-bold">{formatRupiah(shift.totalSales)}</span>
-        <span className="block text-[9px] text-muted-foreground">
+        <span className="block text-xs text-muted-foreground">
           {shift.totalTransactions} trx
         </span>
       </>
@@ -170,7 +170,7 @@ export default async function ReportShiftsPage({
   );
   const pillClass = (active: boolean) =>
     cn(
-      "rounded-full px-2.5 py-1 text-[10px] font-semibold transition",
+      "inline-flex min-h-9 items-center rounded-full px-3 py-1.5 text-xs font-semibold transition",
       active ? "bg-espresso text-white" : "text-muted-foreground hover:text-ink",
     );
 

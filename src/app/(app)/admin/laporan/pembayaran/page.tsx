@@ -118,7 +118,7 @@ const dayColumns: DataTableColumn<DayRow>[] = [
     cell: (day) => (
       <>
         <span className="font-bold">{formatRupiah(day.total)}</span>
-        <span className="block text-[9px] text-muted-foreground">{day.count} trx</span>
+        <span className="block text-xs text-muted-foreground">{day.count} trx</span>
       </>
     ),
   },
@@ -134,22 +134,22 @@ const qrisColumns: DataTableColumn<QrisRow>[] = [
         <p className="flex flex-wrap items-center gap-1.5 font-semibold">
           <span className="truncate">{trx.invoiceNumber}</span>
           {trx.qrisReference ? (
-            <Badge tone="neutral" className="px-1.5 py-0.5 text-[8px]">
+            <Badge tone="neutral" className="px-1.5 py-0.5 text-xs">
               Ref {trx.qrisReference}
             </Badge>
           ) : (
-            <Badge tone="warning" className="px-1.5 py-0.5 text-[8px]">
-              <TriangleAlert className="size-2.5" />
+            <Badge tone="warning" className="px-1.5 py-0.5 text-xs">
+              <TriangleAlert className="size-3" />
               Tanpa ref
             </Badge>
           )}
         </p>
-        <p className="mt-0.5 truncate text-[9px] text-muted-foreground">
+        <p className="mt-0.5 truncate text-xs text-muted-foreground">
           <span className="sm:hidden">{formatDateTime(trx.createdAt)} · </span>
           {trx.staffName} · {trx.branchName}
         </p>
         {trx.qrisStatus === "DISPUTED" && trx.qrisReviewNote ? (
-          <p className="mt-0.5 text-[9px] text-berry">
+          <p className="mt-0.5 text-xs text-berry">
             Bermasalah: {trx.qrisReviewNote}
           </p>
         ) : null}
@@ -172,7 +172,7 @@ const qrisColumns: DataTableColumn<QrisRow>[] = [
       trx.qrisStatus ? (
         <Badge
           tone={QRIS_STATUS_TONE[trx.qrisStatus]}
-          className="px-1.5 py-0.5 text-[9px]"
+          className="px-1.5 py-0.5 text-xs"
         >
           {QRIS_STATUS_LABELS[trx.qrisStatus]}
         </Badge>
@@ -332,7 +332,7 @@ export default async function ReportPaymentsPage({
           />
           <div className="h-full bg-[#9dc9b7]" style={{ width: `${qrisPercent}%` }} />
         </div>
-        <div className="mt-2.5 flex justify-between text-[10px] text-muted-foreground">
+        <div className="mt-2.5 flex justify-between text-xs text-muted-foreground">
           <span className="flex items-center gap-1.5">
             <span className="size-2 rounded-full bg-brand" />
             Tunai {cashPercent}%
@@ -350,7 +350,7 @@ export default async function ReportPaymentsPage({
             <h2 className="font-display text-base font-bold text-ink">
               Rekonsiliasi QRIS
             </h2>
-            <p className="mt-0.5 text-[11px] text-muted-foreground">
+            <p className="mt-0.5 text-xs text-muted-foreground">
               Cocokkan nomor referensi QRIS dengan mutasi rekening merchant.
             </p>
           </div>
@@ -376,25 +376,25 @@ export default async function ReportPaymentsPage({
 
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
           <div className="rounded-xl border border-line/80 bg-[#fffaf3] p-3">
-            <p className="text-[10px] text-muted-foreground">Terverifikasi</p>
+            <p className="text-xs text-muted-foreground">Terverifikasi</p>
             <p className="mt-0.5 font-display text-base font-bold text-leaf">
               {formatRupiah(qrisSummary.verifiedAmount)}
             </p>
-            <p className="text-[9px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               {qrisSummary.verifiedCount} transaksi
             </p>
           </div>
           <div className="rounded-xl border border-line/80 bg-[#fffaf3] p-3">
-            <p className="text-[10px] text-muted-foreground">Menunggu cek</p>
+            <p className="text-xs text-muted-foreground">Menunggu cek</p>
             <p className="mt-0.5 font-display text-base font-bold text-[#8a6107]">
               {formatRupiah(qrisSummary.pendingAmount)}
             </p>
-            <p className="text-[9px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               {qrisSummary.pendingCount} transaksi
             </p>
           </div>
           <div className="rounded-xl border border-line/80 bg-[#fffaf3] p-3">
-            <p className="text-[10px] text-muted-foreground">Bermasalah</p>
+            <p className="text-xs text-muted-foreground">Bermasalah</p>
             <p
               className={cn(
                 "mt-0.5 font-display text-base font-bold",
@@ -403,12 +403,12 @@ export default async function ReportPaymentsPage({
             >
               {formatRupiah(qrisSummary.disputedAmount)}
             </p>
-            <p className="text-[9px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               {qrisSummary.disputedCount} transaksi
             </p>
           </div>
           <div className="rounded-xl border border-line/80 bg-[#fffaf3] p-3">
-            <p className="text-[10px] text-muted-foreground">Tanpa referensi</p>
+            <p className="text-xs text-muted-foreground">Tanpa referensi</p>
             <p
               className={cn(
                 "mt-0.5 font-display text-base font-bold",
@@ -417,7 +417,7 @@ export default async function ReportPaymentsPage({
             >
               {qrisSummary.missingRefCount} trx
             </p>
-            <p className="text-[9px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               {formatRupiah(qrisSummary.missingRefAmount)}
             </p>
           </div>
@@ -442,7 +442,7 @@ export default async function ReportPaymentsPage({
                     scroll={false}
                     aria-current={active ? "true" : undefined}
                     className={cn(
-                      "rounded-full px-2.5 py-1 text-[10px] font-semibold transition",
+                      "inline-flex min-h-9 items-center rounded-full px-3 py-1.5 text-xs font-semibold transition",
                       active
                         ? "bg-espresso text-white"
                         : "text-muted-foreground hover:text-ink",
@@ -461,7 +461,7 @@ export default async function ReportPaymentsPage({
               scroll={false}
               aria-current={qrisFilter.missingRefOnly ? "true" : undefined}
               className={cn(
-                "rounded-full border px-2.5 py-1 text-[10px] font-semibold transition",
+                "inline-flex min-h-9 items-center rounded-full border px-3 py-1.5 text-xs font-semibold transition",
                 qrisFilter.missingRefOnly
                   ? "border-espresso bg-espresso text-white"
                   : "border-line bg-white text-muted-foreground hover:text-ink",

@@ -42,7 +42,7 @@ function FlowRow({
 }) {
   return (
     <div className="flex items-center justify-between gap-3 px-4 py-3 sm:px-5">
-      <span className="flex min-w-0 items-center gap-2 text-[12px] text-muted-foreground">
+      <span className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
         <span
           className={cn(
             "grid size-6 shrink-0 place-items-center rounded-lg",
@@ -107,7 +107,7 @@ export default async function CashflowPage({
         branchOptions={branchOptions}
       />
 
-      <section className="grid gap-3 sm:grid-cols-3">
+      <section className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <StatCard
           label="Kas masuk terverifikasi"
           value={formatRupiah(summary.totalInflow)}
@@ -138,11 +138,11 @@ export default async function CashflowPage({
               <h2 className="font-display text-base font-bold text-ink">
                 Kas masuk terverifikasi
               </h2>
-              <p className="mt-0.5 text-[10px] text-muted-foreground">
+              <p className="mt-0.5 text-xs text-muted-foreground">
                 Dana yang sudah benar-benar diterima.
               </p>
             </div>
-            <Badge tone="success" className="px-2 py-0.5 text-[9px]">
+            <Badge tone="success" className="px-2 py-0.5 text-xs">
               {formatRupiah(summary.totalInflow)}
             </Badge>
           </div>
@@ -171,11 +171,11 @@ export default async function CashflowPage({
               <h2 className="font-display text-base font-bold text-ink">
                 Kas keluar
               </h2>
-              <p className="mt-0.5 text-[10px] text-muted-foreground">
+              <p className="mt-0.5 text-xs text-muted-foreground">
                 Pengeluaran yang sudah disetujui/dicatat aktif.
               </p>
             </div>
-            <Badge tone="danger" className="px-2 py-0.5 text-[9px]">
+            <Badge tone="danger" className="px-2 py-0.5 text-xs">
               {formatRupiah(summary.totalOutflow)}
             </Badge>
           </div>
@@ -201,12 +201,12 @@ export default async function CashflowPage({
               <Clock3 className="size-4 text-[#8a6107]" />
               Dana masih pending
             </h2>
-            <p className="mt-0.5 text-[10px] text-muted-foreground">
+            <p className="mt-0.5 text-xs text-muted-foreground">
               Belum mengurangi/menambah arus kas final sampai diproses admin.
             </p>
           </div>
           {!hasPending ? (
-            <Badge tone="success" className="px-2 py-0.5 text-[9px]">
+            <Badge tone="success" className="px-2 py-0.5 text-xs">
               Tidak ada pending
             </Badge>
           ) : null}
@@ -218,13 +218,13 @@ export default async function CashflowPage({
               href="/admin/persetujuan/setoran"
               className="flex items-center justify-between gap-3 px-4 py-3 transition hover:bg-[#fffaf3] sm:px-5"
             >
-              <span className="flex min-w-0 items-center gap-2 text-[12px] text-ink">
+              <span className="flex min-w-0 items-center gap-2 text-sm text-ink">
                 <Banknote className="size-4 shrink-0 text-muted-foreground" />
                 <span>
                   {summary.pendingSettlementCount} setoran shift belum diverifikasi
                 </span>
               </span>
-              <span className="flex shrink-0 items-center gap-1.5 text-[11px] font-bold text-[#8a6107]">
+              <span className="flex shrink-0 items-center gap-1.5 text-sm font-bold text-[#8a6107]">
                 {formatRupiah(summary.pendingSettlementAmount)}
                 <ArrowRight className="size-3.5" />
               </span>
@@ -233,11 +233,11 @@ export default async function CashflowPage({
               href="/admin/persetujuan/qris"
               className="flex items-center justify-between gap-3 px-4 py-3 transition hover:bg-[#fffaf3] sm:px-5"
             >
-              <span className="flex min-w-0 items-center gap-2 text-[12px] text-ink">
+              <span className="flex min-w-0 items-center gap-2 text-sm text-ink">
                 <QrCode className="size-4 shrink-0 text-muted-foreground" />
                 QRIS menunggu rekonsiliasi
               </span>
-              <span className="flex shrink-0 items-center gap-1.5 text-[11px] font-bold text-[#8a6107]">
+              <span className="flex shrink-0 items-center gap-1.5 text-sm font-bold text-[#8a6107]">
                 {formatRupiah(summary.pendingQrisAmount)}
                 <ArrowRight className="size-3.5" />
               </span>
@@ -246,18 +246,18 @@ export default async function CashflowPage({
               href="/admin/persetujuan/pengeluaran"
               className="flex items-center justify-between gap-3 px-4 py-3 transition hover:bg-[#fffaf3] sm:px-5"
             >
-              <span className="flex min-w-0 items-center gap-2 text-[12px] text-ink">
+              <span className="flex min-w-0 items-center gap-2 text-sm text-ink">
                 <Wallet className="size-4 shrink-0 text-muted-foreground" />
                 Pengeluaran shift menunggu persetujuan
               </span>
-              <span className="flex shrink-0 items-center gap-1.5 text-[11px] font-bold text-[#8a6107]">
+              <span className="flex shrink-0 items-center gap-1.5 text-sm font-bold text-[#8a6107]">
                 {formatRupiah(summary.pendingExpenseAmount)}
                 <ArrowRight className="size-3.5" />
               </span>
             </Link>
           </div>
         ) : (
-          <div className="flex items-center gap-2 px-4 py-4 text-[11px] text-muted-foreground sm:px-5">
+          <div className="flex items-center gap-2 px-4 py-4 text-sm text-muted-foreground sm:px-5">
             <Landmark className="size-4" />
             Semua setoran, QRIS, dan pengeluaran sudah final pada periode ini.
           </div>

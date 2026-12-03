@@ -4,8 +4,10 @@ import {
   ArrowDownToLine,
   Banknote,
   CalendarDays,
+  ChevronDown,
   Filter,
   ReceiptText,
+  SlidersHorizontal,
   Wallet,
 } from "lucide-react";
 import { DataTable, type DataTableColumn } from "@/components/data-table";
@@ -61,7 +63,7 @@ const columns: DataTableColumn<MonthRow>[] = [
     cell: (row) => (
       <>
         <span className="font-bold">{formatRupiah(row.totalSales)}</span>
-        <span className="block text-[9px]">
+        <span className="block text-xs">
           {row.isFuture ? (
             <span className="text-muted-foreground">belum berjalan</span>
           ) : (
@@ -77,7 +79,7 @@ const columns: DataTableColumn<MonthRow>[] = [
     align: "right",
     hideBelow: "lg",
     cell: (row) => (
-      <span className="text-[10px] text-muted-foreground">
+      <span className="text-sm text-muted-foreground">
         {formatRupiah(row.cashSales)}
         <br />
         {formatRupiah(row.qrisSales)}
@@ -196,6 +198,13 @@ export default async function ReportMonthlyPage({
   exportParams.set("type", "bulanan");
   exportParams.set("tahun", String(year));
   const isFiltered = Boolean(filters.branchId || filters.staffId);
+  const activeFilterLabel =
+    [
+      branchOptions.find((branch) => branch.id === filters.branchId)?.name,
+      staffOptions.find((staff) => staff.id === filters.staffId)?.name,
+    ]
+      .filter(Boolean)
+      .join(" · ") || "Semua cabang & staff";
 
   return (
     <div className="space-y-5 animate-fade-up sm:space-y-6">
@@ -217,88 +226,103 @@ export default async function ReportMonthlyPage({
       />
 
       <section className="card p-4 sm:p-5">
-        <form
-          method="get"
-          action={PATHNAME}
-          className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_auto]"
-        >
-          {/* Rentang tanggal laporan lain tetap dibawa saat pindah halaman. */}
-          <input type="hidden" name="from" value={filters.fromKey} />
-          <input type="hidden" name="to" value={filters.toKey} />
-          <div>
-            <label htmlFor="tahun" className="mb-1 block text-[10px] font-semibold text-muted-foreground">
-              Tahun
-            </label>
-            <select
-              id="tahun"
-              name="tahun"
-              defaultValue={String(year)}
-              className="input-base h-10 rounded-lg pr-8 text-[12px]"
-            >
-              {years.map((y) => (
-                <option key={y} value={y}>
-                  {y}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label htmlFor="branchId" className="mb-1 block text-[10px] font-semibold text-muted-foreground">
-              Cabang
-            </label>
-            <select
-              id="branchId"
-              name="branchId"
-              defaultValue={filters.branchId ?? ""}
-              className="input-base h-10 rounded-lg pr-8 text-[12px]"
-            >
-              <option value="">Semua cabang</option>
-              {branchOptions.map((branch) => (
-                <option key={branch.id} value={branch.id}>
-                  {branch.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label htmlFor="staffId" className="mb-1 block text-[10px] font-semibold text-muted-foreground">
-              Staff
-            </label>
-            <select
-              id="staffId"
-              name="staffId"
-              defaultValue={filters.staffId ?? ""}
-              className="input-base h-10 rounded-lg pr-8 text-[12px]"
-            >
-              <option value="">Semua staff</option>
-              {staffOptions.map((staff) => (
-                <option key={staff.id} value={staff.id}>
-                  {staff.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="flex items-end gap-2">
-            <button
-              type="submit"
-              className={buttonClass({ size: "md", className: "h-10 flex-1 px-4 text-[12px]" })}
-            >
-              <Filter className="size-3.5" />
-              Terapkan
-            </button>
-            {isFiltered ? (
-              <Link
-                href={`${PATHNAME}?from=${filters.fromKey}&to=${filters.toKey}&tahun=${year}`}
-                className={buttonClass({ variant: "ghost", size: "md", className: "h-10 px-2 text-[11px]" })}
+        <details className="group">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-xl sm:hidden [&::-webkit-details-marker]:hidden">
+            <span className="min-w-0">
+              <span className="flex items-center gap-1.5 text-sm font-semibold text-ink">
+                <SlidersHorizontal className="size-4" />
+                Filter tahun & entitas
+              </span>
+              <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+                {year} · {activeFilterLabel}
+              </span>
+            </span>
+            <ChevronDown className="size-4 shrink-0 text-muted-foreground transition group-open:rotate-180" />
+          </summary>
+
+          <form
+            method="get"
+            action={PATHNAME}
+            className="mt-3 hidden gap-2.5 group-open:grid sm:mt-0 sm:grid sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_auto]"
+          >
+            {/* Rentang tanggal laporan lain tetap dibawa saat pindah halaman. */}
+            <input type="hidden" name="from" value={filters.fromKey} />
+            <input type="hidden" name="to" value={filters.toKey} />
+            <div>
+              <label htmlFor="tahun" className="mb-1 block text-xs font-semibold text-muted-foreground">
+                Tahun
+              </label>
+              <select
+                id="tahun"
+                name="tahun"
+                defaultValue={String(year)}
+                className="input-base rounded-lg pr-8"
               >
-                Reset
-              </Link>
-            ) : null}
-          </div>
-        </form>
+                {years.map((y) => (
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="branchId" className="mb-1 block text-xs font-semibold text-muted-foreground">
+                Cabang
+              </label>
+              <select
+                id="branchId"
+                name="branchId"
+                defaultValue={filters.branchId ?? ""}
+                className="input-base rounded-lg pr-8"
+              >
+                <option value="">Semua cabang</option>
+                {branchOptions.map((branch) => (
+                  <option key={branch.id} value={branch.id}>
+                    {branch.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="staffId" className="mb-1 block text-xs font-semibold text-muted-foreground">
+                Staff
+              </label>
+              <select
+                id="staffId"
+                name="staffId"
+                defaultValue={filters.staffId ?? ""}
+                className="input-base rounded-lg pr-8"
+              >
+                <option value="">Semua staff</option>
+                {staffOptions.map((staff) => (
+                  <option key={staff.id} value={staff.id}>
+                    {staff.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="flex items-end gap-2">
+              <button
+                type="submit"
+                className={buttonClass({ size: "md", className: "flex-1 px-4" })}
+              >
+                <Filter className="size-4" />
+                Terapkan
+              </button>
+              {isFiltered ? (
+                <Link
+                  href={`${PATHNAME}?from=${filters.fromKey}&to=${filters.toKey}&tahun=${year}`}
+                  className={buttonClass({ variant: "ghost", size: "md", className: "px-3" })}
+                >
+                  Reset
+                </Link>
+              ) : null}
+            </div>
+          </form>
+        </details>
       </section>
 
-      <div className="grid grid-cols-2 gap-2.5 sm:gap-4 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
         <StatCard
           label={`Omzet ${year}`}
           value={formatRupiah(totals.totalSales)}

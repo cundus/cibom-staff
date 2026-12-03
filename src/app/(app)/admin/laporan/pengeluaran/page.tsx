@@ -52,23 +52,23 @@ const columns: DataTableColumn<ExpenseRow>[] = [
       return (
         <div className="min-w-0">
           <p className="font-semibold break-words">{expense.description}</p>
-          <p className="mt-0.5 flex flex-wrap items-center gap-1 text-[9px] text-muted-foreground">
-            <Badge tone="neutral" className="px-1.5 py-0.5 text-[8px]">
+          <p className="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+            <Badge tone="neutral" className="px-1.5 py-0.5 text-xs">
               {expense.categoryName ?? "Tanpa kategori"}
             </Badge>
             {flags.includes("ABOVE_LIMIT") ? (
-              <Badge tone="warning" className="px-1.5 py-0.5 text-[8px]">
-                <TriangleAlert className="size-2.5" />
+              <Badge tone="warning" className="px-1.5 py-0.5 text-xs">
+                <TriangleAlert className="size-3" />
                 Di atas batas
               </Badge>
             ) : null}
             {flags.includes("REPEATED") ? (
-              <Badge tone="warning" className="px-1.5 py-0.5 text-[8px]">
+              <Badge tone="warning" className="px-1.5 py-0.5 text-xs">
                 Berulang ({expense.shiftExpenseCount}×)
               </Badge>
             ) : null}
             {flags.includes("NEAR_CLOSE") ? (
-              <Badge tone="danger" className="px-1.5 py-0.5 text-[8px]">
+              <Badge tone="danger" className="px-1.5 py-0.5 text-xs">
                 Jelang tutup
               </Badge>
             ) : null}
@@ -80,7 +80,7 @@ const columns: DataTableColumn<ExpenseRow>[] = [
                     : "reopened"
                 }
                 count={expense.reviewReopenCount}
-                className="px-1.5 py-0.5 text-[8px]"
+                className="px-1.5 py-0.5 text-xs"
               />
             ) : null}
             <span className="md:hidden">
@@ -88,20 +88,20 @@ const columns: DataTableColumn<ExpenseRow>[] = [
             </span>
           </p>
           {expense.limitReason ? (
-            <p className="mt-0.5 text-[9px] text-[#8a6107]">
+            <p className="mt-0.5 text-xs text-[#8a6107]">
               Alasan nominal besar: {expense.limitReason}
             </p>
           ) : null}
           {expense.status === "REJECTED" && expense.reviewNote ? (
-            <p className="mt-0.5 text-[9px] text-berry">Ditolak: {expense.reviewNote}</p>
+            <p className="mt-0.5 text-xs text-berry">Ditolak: {expense.reviewNote}</p>
           ) : null}
           {expense.status === "CANCELLED" && expense.cancelReason ? (
-            <p className="mt-0.5 text-[9px] text-berry">
+            <p className="mt-0.5 text-xs text-berry">
               Dibatalkan: {expense.cancelReason}
             </p>
           ) : null}
           {expense.reviewReopenReason ? (
-            <p className="mt-0.5 text-[9px] text-[#8a6107]">
+            <p className="mt-0.5 text-xs text-[#8a6107]">
               Dibuka kembali: {expense.reviewReopenReason}
             </p>
           ) : null}
@@ -135,7 +135,7 @@ const columns: DataTableColumn<ExpenseRow>[] = [
     align: "center",
     hideBelow: "sm",
     cell: (expense) => (
-      <Badge tone={STATUS_TONE[expense.status]} className="px-1.5 py-0.5 text-[9px]">
+      <Badge tone={STATUS_TONE[expense.status]} className="px-1.5 py-0.5 text-xs">
         {EXPENSE_STATUS_LABELS[expense.status]}
       </Badge>
     ),
@@ -220,7 +220,7 @@ export default async function ReportExpensesPage({
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
             <h2 className="font-display text-base font-bold text-ink">Per kategori</h2>
-            <p className="mt-0.5 text-[10px] text-muted-foreground">
+            <p className="mt-0.5 text-xs text-muted-foreground">
               Total {formatRupiah(categoryTotal)}
               {pendingTotal > 0 ? ` · ${formatRupiah(pendingTotal)} menunggu persetujuan` : ""}
               {rejectedTotal > 0 ? ` · ${formatRupiah(rejectedTotal)} ditolak` : ""}
@@ -229,7 +229,7 @@ export default async function ReportExpensesPage({
           {pendingTotal > 0 ? (
             <Link
               href="/admin/persetujuan/pengeluaran"
-              className="text-[10px] font-semibold text-brand hover:underline"
+              className="text-xs font-semibold text-brand hover:underline"
             >
               Proses persetujuan
             </Link>
@@ -250,7 +250,7 @@ export default async function ReportExpensesPage({
                     active && "bg-[#f8efe5] ring-1 ring-[#e8d6c4]",
                   )}
                 >
-                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <div className="flex items-center justify-between gap-2 text-sm">
                     <span className="flex min-w-0 items-center gap-1.5 font-semibold text-ink">
                       <Tags className="size-3 shrink-0 text-muted-foreground" />
                       <span className="truncate">{category.categoryName}</span>
@@ -271,7 +271,7 @@ export default async function ReportExpensesPage({
                     />
                   </div>
                   {category.pendingExpenses > 0 || category.rejectedExpenses > 0 ? (
-                    <p className="mt-1 text-[9px] text-muted-foreground">
+                    <p className="mt-1 text-xs text-muted-foreground">
                       {category.pendingExpenses > 0
                         ? `${formatRupiah(category.pendingExpenses)} menunggu`
                         : ""}
@@ -286,7 +286,7 @@ export default async function ReportExpensesPage({
             })}
           </div>
         ) : (
-          <p className="mt-3 text-[11px] text-muted-foreground">
+          <p className="mt-3 text-sm text-muted-foreground">
             Belum ada pengeluaran pada periode ini.
           </p>
         )}
@@ -307,7 +307,7 @@ export default async function ReportExpensesPage({
                     scroll={false}
                     aria-current={active ? "true" : undefined}
                     className={cn(
-                      "rounded-full px-2.5 py-1 text-[10px] font-semibold transition",
+                      "inline-flex min-h-9 items-center rounded-full px-3 py-1.5 text-xs font-semibold transition",
                       active ? "bg-espresso text-white" : "text-muted-foreground hover:text-ink",
                     )}
                   >
@@ -321,7 +321,7 @@ export default async function ReportExpensesPage({
               scroll={false}
               aria-current={expenseFilter.flaggedOnly ? "true" : undefined}
               className={cn(
-                "rounded-full border px-2.5 py-1 text-[10px] font-semibold transition",
+                "inline-flex min-h-9 items-center rounded-full border px-3 py-1.5 text-xs font-semibold transition",
                 expenseFilter.flaggedOnly
                   ? "border-espresso bg-espresso text-white"
                   : "border-line bg-white text-muted-foreground hover:text-ink",
@@ -333,7 +333,7 @@ export default async function ReportExpensesPage({
               <Link
                 href={filterHref({ kategori: null })}
                 scroll={false}
-                className="rounded-full border border-line bg-white px-2.5 py-1 text-[10px] font-semibold text-muted-foreground hover:text-ink"
+                className="inline-flex min-h-9 items-center rounded-full border border-line bg-white px-3 py-1.5 text-xs font-semibold text-muted-foreground hover:text-ink"
               >
                 Semua kategori ✕
               </Link>

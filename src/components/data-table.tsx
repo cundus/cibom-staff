@@ -179,7 +179,7 @@ export function DataTable<T>({
                   </h2>
                 ) : null}
                 {description ? (
-                  <p className="mt-0.5 text-[10px] text-muted-foreground">
+                  <p className="mt-0.5 text-xs text-muted-foreground">
                     {description}
                   </p>
                 ) : null}
@@ -219,7 +219,7 @@ export function DataTable<T>({
                         : undefined
                     }
                     className={cn(
-                      "h-9 px-3 text-[9px] font-bold tracking-wide text-muted-foreground uppercase first:pl-4 last:pr-4 sm:first:pl-5 sm:last:pr-5",
+                      "h-10 px-3 text-xs font-bold tracking-wide text-muted-foreground uppercase first:pl-4 last:pr-4 sm:first:pl-5 sm:last:pr-5",
                       alignClass[align],
                       column.hideBelow && hideClass[column.hideBelow],
                       column.headerClassName,
@@ -271,7 +271,7 @@ export function DataTable<T>({
                       <TableCell
                         key={column.id}
                         className={cn(
-                          "px-3 py-3 text-[11px] text-ink first:pl-4 last:pr-4 sm:first:pl-5 sm:last:pr-5",
+                          "px-3 py-3 text-sm text-ink first:pl-4 last:pr-4 sm:first:pl-5 sm:last:pr-5",
                           alignClass[column.align ?? "left"],
                           column.hideBelow && hideClass[column.hideBelow],
                           column.className,
@@ -333,7 +333,7 @@ export function DataTable<T>({
 
       {total > 0 ? (
         <div className="flex flex-col gap-3 border-t border-line/80 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[10px] text-muted-foreground">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
             <span>
               {rows.length > 0
                 ? `${formatNumber(firstRow)}–${formatNumber(lastRow)} dari ${formatNumber(total)}`
@@ -352,7 +352,7 @@ export function DataTable<T>({
                     scroll={false}
                     aria-current={size === state.pageSize ? "true" : undefined}
                     className={cn(
-                      "rounded-md px-1.5 py-0.5 transition hover:text-ink",
+                      "inline-flex min-h-9 items-center rounded-md px-2.5 py-1 transition hover:text-ink",
                       size === state.pageSize &&
                         "bg-[#f8f1e8] font-semibold text-ink",
                     )}
@@ -377,7 +377,7 @@ export function DataTable<T>({
                 page === "…" ? (
                   <span
                     key={`gap-${i}`}
-                    className="grid size-8 place-items-center text-[11px] text-muted-foreground"
+                    className="grid size-8 place-items-center text-xs text-muted-foreground"
                   >
                     …
                   </span>
@@ -425,7 +425,7 @@ function PageLink({
       variant: active ? "secondary" : "ghost",
       size: "icon-xs",
     }),
-    "size-8 text-[11px]",
+    "size-9 text-xs",
     active && "text-ink",
   );
   if (disabled) {
@@ -482,12 +482,12 @@ function SearchForm({
           placeholder={placeholder ?? "Cari…"}
           aria-label={placeholder ?? "Cari"}
           maxLength={100}
-          className="h-10 pl-9 text-sm"
+          className="min-h-11 pl-9 text-base sm:min-h-10 sm:text-sm"
         />
       </div>
       <button
         type="submit"
-        className={buttonClass({ variant: "secondary", size: "sm", className: "h-10" })}
+        className={buttonClass({ variant: "secondary", size: "md", className: "px-4" })}
       >
         Cari
       </button>
@@ -495,7 +495,7 @@ function SearchForm({
         <Link
           href={clearHref}
           aria-label="Hapus pencarian"
-          className={buttonClass({ variant: "ghost", size: "icon-sm", className: "size-10" })}
+          className={buttonClass({ variant: "ghost", size: "icon-sm", className: "size-11 sm:size-10" })}
         >
           <X className="size-4" />
         </Link>

@@ -131,7 +131,7 @@ export default async function ReportSalesTrendPage({
       context={context}
       exportType="omzet"
     >
-      <div className="grid grid-cols-2 gap-2.5 sm:gap-4 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
         <StatCard
           label="Total omzet"
           value={formatRupiah(totalSales)}
@@ -185,7 +185,7 @@ export default async function ReportSalesTrendPage({
 
       <section className="card p-4 sm:p-5">
         <h2 className="font-display text-base font-bold text-ink">Omzet harian</h2>
-        <p className="mt-0.5 text-[10px] text-muted-foreground">
+        <p className="mt-0.5 text-xs text-muted-foreground">
           {days.length} hari · arahkan kursor ke batang untuk melihat nilainya
         </p>
         <div className="mt-5">

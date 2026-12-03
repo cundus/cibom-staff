@@ -68,7 +68,7 @@ const columns: DataTableColumn<BranchRow>[] = [
     cell: (branch) => (
       <>
         <span className="font-bold">{formatRupiah(branch.totalSales)}</span>
-        <span className="block text-[9px] text-muted-foreground">
+        <span className="block text-xs text-muted-foreground">
           {branch.share.toFixed(1)}% dari total
         </span>
       </>
@@ -86,7 +86,7 @@ const columns: DataTableColumn<BranchRow>[] = [
         <span className={cn(branch.totalExpenses === 0 ? "text-muted-foreground" : "text-berry")}>
           {formatRupiah(branch.totalExpenses)}
         </span>
-        <span className="block text-[9px] text-muted-foreground">
+        <span className="block text-xs text-muted-foreground">
           {branch.expenseCount} catatan
         </span>
       </>
@@ -112,7 +112,7 @@ const columns: DataTableColumn<BranchRow>[] = [
         <span className={cn(branch.shiftCount === 0 && "text-muted-foreground")}>
           {branch.shiftCount}
         </span>
-        <span className="block text-[9px] text-muted-foreground">
+        <span className="block text-xs text-muted-foreground">
           {branch.shiftCount > 0 ? `rata-rata ${formatRupiah(branch.averagePerShift)}` : "belum ada shift"}
         </span>
       </>

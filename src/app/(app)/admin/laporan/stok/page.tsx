@@ -48,8 +48,8 @@ const columns: DataTableColumn<StockRow>[] = [
     cell: (row) => (
       <div className="min-w-0">
         <p className="truncate font-semibold">{row.productName}</p>
-        <p className="mt-0.5 flex flex-wrap items-center gap-1 text-[9px] text-muted-foreground">
-          <Badge tone="neutral" className="px-1.5 py-0.5 text-[8px]">
+        <p className="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+          <Badge tone="neutral" className="px-1.5 py-0.5 text-xs">
             {row.category}
           </Badge>
           {row.branchName ? <span className="truncate">{row.branchName}</span> : null}
@@ -101,7 +101,7 @@ const columns: DataTableColumn<StockRow>[] = [
           <span className="font-semibold">{row.physicalStock}</span>
           <span
             className={cn(
-              "block text-[9px] font-semibold",
+              "block text-xs font-semibold",
               row.stockDifference === 0
                 ? "text-leaf"
                 : row.stockDifference < 0
@@ -115,7 +115,7 @@ const columns: DataTableColumn<StockRow>[] = [
           </span>
         </>
       ) : (
-        <span className="text-[10px] text-muted-foreground">Belum dihitung</span>
+        <span className="text-xs text-muted-foreground">Belum dihitung</span>
       ),
   },
   {
@@ -159,7 +159,7 @@ const columns: DataTableColumn<StockRow>[] = [
     cell: (row) => (
       <>
         <span className="font-semibold">{row.soldOutShifts}</span>
-        <span className="block text-[9px] text-muted-foreground">
+        <span className="block text-xs text-muted-foreground">
           dari {row.shiftCount} shift
         </span>
       </>
@@ -238,7 +238,7 @@ export default async function ReportStockPage({
       exportType="stok"
       extraParams={{ per: perBranch ? "cabang" : undefined }}
     >
-      <div className="grid grid-cols-2 gap-2.5 sm:gap-4 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
         <StatCard
           label="Stok awal"
           value={`${totals.openingStock} pcs`}
@@ -293,7 +293,7 @@ export default async function ReportStockPage({
                   scroll={false}
                   aria-current={active ? "true" : undefined}
                   className={cn(
-                    "rounded-full px-2.5 py-1 text-[10px] font-semibold transition",
+                    "inline-flex min-h-9 items-center rounded-full px-3 py-1.5 text-xs font-semibold transition",
                     active
                       ? "bg-espresso text-white"
                       : "text-muted-foreground hover:text-ink",

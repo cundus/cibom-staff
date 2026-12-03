@@ -55,7 +55,7 @@ const shiftColumns: DataTableColumn<ShiftRow>[] = [
           {formatDate(shift.openedAt, { day: "numeric", month: "short" })}
           <Badge
             tone={shift.status === "OPEN" ? "warning" : "success"}
-            className="px-1.5 py-0.5 text-[8px]"
+            className="px-1.5 py-0.5 text-xs"
           >
             {shift.status === "OPEN" ? "Aktif" : "Selesai"}
           </Badge>
@@ -63,11 +63,11 @@ const shiftColumns: DataTableColumn<ShiftRow>[] = [
             <ReversalBadge
               kind="reopened"
               count={shift.reopenCount}
-              className="px-1.5 py-0.5 text-[8px]"
+              className="px-1.5 py-0.5 text-xs"
             />
           ) : null}
         </p>
-        <p className="mt-0.5 truncate text-[9px] text-muted-foreground">
+        <p className="mt-0.5 truncate text-xs text-muted-foreground">
           {formatTime(shift.openedAt)} · {shift.staffName} · {shift.branchName}
         </p>
       </div>
@@ -111,14 +111,14 @@ const shiftColumns: DataTableColumn<ShiftRow>[] = [
         <span className="font-bold">{formatRupiah(shift.expectedCash)}</span>
         {shift.expectedMismatch ? (
           <span
-            className="mt-0.5 flex items-center justify-end gap-0.5 text-[9px] text-berry"
+            className="mt-0.5 flex items-center justify-end gap-0.5 text-xs text-berry"
             title="Kas seharusnya saat tutup shift berbeda dengan hitungan saat ini, mis. karena ada pengeluaran yang ditolak setelah shift ditutup."
           >
             <TriangleAlert className="size-3" />
             tersimpan {formatRupiah(shift.storedExpectedCash ?? 0)}
           </span>
         ) : shift.status === "OPEN" ? (
-          <span className="block text-[9px] text-muted-foreground">berjalan</span>
+          <span className="block text-xs text-muted-foreground">berjalan</span>
         ) : null}
       </>
     ),
@@ -159,19 +159,19 @@ const shiftColumns: DataTableColumn<ShiftRow>[] = [
       const totalPending = shift.pendingExpenses + shift.pendingQrisSales;
       if (totalPending > 0) {
         return (
-          <span className="text-[10px] text-[#8a6107]">
+          <span className="text-sm text-[#8a6107]">
             {formatRupiah(totalPending)}
-            <span className="block text-[9px]">menunggu cek</span>
+            <span className="block text-xs">menunggu cek</span>
           </span>
         );
       }
       if (shift.settlementStatus !== "VERIFIED") {
         return (
           <>
-            <Badge tone="warning" className="px-1.5 py-0.5 text-[8px]">
+            <Badge tone="warning" className="px-1.5 py-0.5 text-xs">
               Menunggu setor
             </Badge>
-            <span className="mt-0.5 block text-[9px] text-muted-foreground">
+            <span className="mt-0.5 block text-xs text-muted-foreground">
               wajib {formatRupiah(shift.finalObligation)}
             </span>
           </>
@@ -184,7 +184,7 @@ const shiftColumns: DataTableColumn<ShiftRow>[] = [
           </span>
           <span
             className={cn(
-              "block text-[9px] font-semibold",
+              "block text-xs font-semibold",
               (shift.settlementDifference ?? 0) === 0 ? "text-leaf" : "text-berry",
             )}
           >
@@ -227,7 +227,7 @@ function summaryColumns(view: "hari" | "cabang"): DataTableColumn<SummaryRow>[] 
               : row.label}
           </p>
           {row.shiftCount > row.closedCount ? (
-            <p className="mt-0.5 text-[9px] text-muted-foreground">
+            <p className="mt-0.5 text-xs text-muted-foreground">
               {row.shiftCount - row.closedCount} shift masih aktif (tidak dihitung)
             </p>
           ) : null}
@@ -302,17 +302,17 @@ function summaryColumns(view: "hari" | "cabang"): DataTableColumn<SummaryRow>[] 
         const totalPending = row.pendingExpenses + row.pendingQrisSales;
         if (totalPending > 0) {
           return (
-            <span className="text-[10px] text-[#8a6107]">
+            <span className="text-sm text-[#8a6107]">
               {formatRupiah(totalPending)}
-              <span className="block text-[9px]">menunggu cek</span>
+              <span className="block text-xs">menunggu cek</span>
             </span>
           );
         }
         if (row.verifiedSettlementCount < row.closedCount) {
           return (
-            <span className="text-[10px] text-[#8a6107]">
+            <span className="text-sm text-[#8a6107]">
               {row.verifiedSettlementCount}/{row.closedCount} setor
-              <span className="block text-[9px]">
+              <span className="block text-xs">
                 wajib {formatRupiah(row.finalObligation)}
               </span>
             </span>
@@ -323,7 +323,7 @@ function summaryColumns(view: "hari" | "cabang"): DataTableColumn<SummaryRow>[] 
             <span className="font-bold">{formatRupiah(row.actualSettlement)}</span>
             <span
               className={cn(
-                "block text-[9px] font-semibold",
+                "block text-xs font-semibold",
                 (row.settlementDifference ?? 0) === 0 ? "text-leaf" : "text-berry",
               )}
             >
@@ -399,7 +399,7 @@ export default async function ReportCashPage({
             scroll={false}
             aria-current={active ? "true" : undefined}
             className={cn(
-              "rounded-full px-2.5 py-1 text-[10px] font-semibold transition",
+              "inline-flex min-h-9 items-center rounded-full px-3 py-1.5 text-xs font-semibold transition",
               active ? "bg-espresso text-white" : "text-muted-foreground hover:text-ink",
             )}
           >
@@ -491,7 +491,7 @@ export default async function ReportCashPage({
       exportType="kas"
       extraParams={{ lihat: view === "shift" ? undefined : view }}
     >
-      <div className="grid grid-cols-2 gap-2.5 sm:gap-4 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
         <StatCard
           label="Kewajiban setor"
           value={formatRupiah(totals.finalObligation)}

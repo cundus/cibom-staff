@@ -49,7 +49,7 @@ const columns: DataTableColumn<FinanceEntryRow>[] = [
     cell: (entry) => (
       <div className="min-w-0">
         <p className="font-semibold">{formatDate(entry.entryDate)}</p>
-        <p className="mt-0.5 truncate text-[9px] text-muted-foreground">
+        <p className="mt-0.5 truncate text-xs text-muted-foreground">
           {entry.createdByName ?? "Sistem"}
         </p>
       </div>
@@ -61,18 +61,18 @@ const columns: DataTableColumn<FinanceEntryRow>[] = [
     cell: (entry) => (
       <div className="min-w-0">
         <p className="font-semibold break-words">{entry.description}</p>
-        <p className="mt-0.5 flex flex-wrap items-center gap-1 text-[9px] text-muted-foreground">
-          <Badge tone="neutral" className="px-1.5 py-0.5 text-[8px]">
+        <p className="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+          <Badge tone="neutral" className="px-1.5 py-0.5 text-xs">
             {entry.category}
           </Badge>
           <span>{entry.branchName ?? "Pusat / Umum"}</span>
           <span>· {PAYMENT_LABELS[entry.paymentMethod]}</span>
         </p>
         {entry.status === "VOID" && entry.voidReason ? (
-          <p className="mt-0.5 text-[9px] text-berry">Dibatalkan: {entry.voidReason}</p>
+          <p className="mt-0.5 text-xs text-berry">Dibatalkan: {entry.voidReason}</p>
         ) : null}
         {entry.note ? (
-          <p className="mt-0.5 text-[9px] text-muted-foreground">{entry.note}</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">{entry.note}</p>
         ) : null}
       </div>
     ),
@@ -85,7 +85,7 @@ const columns: DataTableColumn<FinanceEntryRow>[] = [
     cell: (entry) => (
       <Badge
         tone={entry.type === "INCOME" ? "success" : "neutral"}
-        className="px-1.5 py-0.5 text-[9px]"
+        className="px-1.5 py-0.5 text-xs"
       >
         {entry.type === "INCOME" ? "Pemasukan" : "Pengeluaran"}
       </Badge>
@@ -118,9 +118,9 @@ const columns: DataTableColumn<FinanceEntryRow>[] = [
     hideBelow: "md",
     cell: (entry) =>
       entry.status === "VOID" ? (
-        <ReversalBadge kind="cancelled" className="px-1.5 py-0.5 text-[8px]" />
+        <ReversalBadge kind="cancelled" className="px-1.5 py-0.5 text-xs" />
       ) : (
-        <Badge tone="success" className="px-1.5 py-0.5 text-[9px]">
+        <Badge tone="success" className="px-1.5 py-0.5 text-xs">
           Aktif
         </Badge>
       ),
@@ -268,7 +268,7 @@ export default async function FinanceEntriesPage({
                     scroll={false}
                     aria-current={active ? "true" : undefined}
                     className={cn(
-                      "rounded-full px-2.5 py-1 text-[10px] font-semibold transition",
+                      "inline-flex min-h-9 items-center rounded-full px-3 py-1.5 text-xs font-semibold transition",
                       active
                         ? "bg-espresso text-white"
                         : "text-muted-foreground hover:text-ink",
@@ -289,7 +289,7 @@ export default async function FinanceEntriesPage({
                     scroll={false}
                     aria-current={active ? "true" : undefined}
                     className={cn(
-                      "rounded-full px-2.5 py-1 text-[10px] font-semibold transition",
+                      "inline-flex min-h-9 items-center rounded-full px-3 py-1.5 text-xs font-semibold transition",
                       active
                         ? "bg-espresso text-white"
                         : "text-muted-foreground hover:text-ink",

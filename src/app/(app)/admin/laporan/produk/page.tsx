@@ -32,12 +32,12 @@ const columns: DataTableColumn<ProductRow>[] = [
     sortKey: "productName",
     cell: (product) => (
       <div className="flex min-w-0 items-center gap-2.5">
-        <span className="grid size-6 shrink-0 place-items-center rounded-md bg-[#f5ede4] text-[9px] font-bold text-[#846d59]">
+        <span className="grid size-7 shrink-0 place-items-center rounded-md bg-[#f5ede4] text-xs font-bold text-[#846d59]">
           {product.rank}
         </span>
         <div className="min-w-0">
           <p className="truncate font-semibold">{product.productName}</p>
-          <Badge tone="neutral" className="mt-1 px-1.5 py-0.5 text-[8px] sm:hidden">
+          <Badge tone="neutral" className="mt-1 px-1.5 py-0.5 text-xs sm:hidden">
             {product.category}
           </Badge>
         </div>
@@ -49,7 +49,7 @@ const columns: DataTableColumn<ProductRow>[] = [
     header: "Kategori",
     hideBelow: "sm",
     cell: (product) => (
-      <Badge tone="neutral" className="px-1.5 py-0.5 text-[9px]">
+      <Badge tone="neutral" className="px-1.5 py-0.5 text-xs">
         {product.category}
       </Badge>
     ),

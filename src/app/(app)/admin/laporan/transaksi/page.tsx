@@ -41,18 +41,18 @@ const columns: DataTableColumn<TransactionRow>[] = [
           <span className="truncate">{trx.invoiceNumber}</span>
           {trx.paymentMethod === "QRIS" ? (
             trx.qrisReference ? (
-              <span className="text-[9px] font-normal text-muted-foreground">
+              <span className="text-xs font-normal text-muted-foreground">
                 · Ref {trx.qrisReference}
               </span>
             ) : (
-              <Badge tone="warning" className="px-1.5 py-0.5 text-[8px]">
-                <TriangleAlert className="size-2.5" />
+              <Badge tone="warning" className="px-1.5 py-0.5 text-xs">
+                <TriangleAlert className="size-3" />
                 Tanpa ref
               </Badge>
             )
           ) : null}
         </p>
-        <p className="mt-0.5 truncate text-[9px] text-muted-foreground">
+        <p className="mt-0.5 truncate text-xs text-muted-foreground">
           <span className="sm:hidden">{formatDateTime(trx.createdAt)} · </span>
           {trx.itemCount} item
           {trx.note ? ` · ${trx.note}` : ""}
@@ -95,18 +95,18 @@ const columns: DataTableColumn<TransactionRow>[] = [
                   ? "warning"
                   : "success"
             }
-            className="px-1.5 py-0.5 text-[9px]"
+            className="px-1.5 py-0.5 text-xs"
           >
             QRIS
           </Badge>
           {trx.qrisStatus && trx.qrisStatus !== "VERIFIED" ? (
-            <span className="text-[8px] text-muted-foreground">
+            <span className="text-xs text-muted-foreground">
               {QRIS_STATUS_LABELS[trx.qrisStatus]}
             </span>
           ) : null}
         </div>
       ) : (
-        <Badge tone="neutral" className="px-1.5 py-0.5 text-[9px]">
+        <Badge tone="neutral" className="px-1.5 py-0.5 text-xs">
           Tunai
         </Badge>
       ),
@@ -178,7 +178,7 @@ export default async function ReportTransactionsPage({
                   scroll={false}
                   aria-current={active ? "true" : undefined}
                   className={cn(
-                    "rounded-full px-2.5 py-1 text-[10px] font-semibold transition",
+                    "inline-flex min-h-9 items-center rounded-full px-3 py-1.5 text-xs font-semibold transition",
                     active
                       ? "bg-espresso text-white"
                       : "text-muted-foreground hover:text-ink",

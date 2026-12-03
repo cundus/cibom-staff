@@ -44,7 +44,7 @@ const columns: DataTableColumn<StaffRow>[] = [
         <Avatar name={row.staffName} size="sm" />
         <div className="min-w-0">
           <p className="truncate font-semibold">{row.staffName}</p>
-          <p className="mt-0.5 text-[9px] text-muted-foreground">
+          <p className="mt-0.5 text-xs text-muted-foreground">
             {row.shiftCount} shift · {row.transactionCount} trx
           </p>
         </div>
@@ -73,7 +73,7 @@ const columns: DataTableColumn<StaffRow>[] = [
     cell: (row) => (
       <>
         <span className="font-bold">{formatRupiah(row.totalSales)}</span>
-        <span className="block text-[9px] text-muted-foreground">
+        <span className="block text-xs text-muted-foreground">
           {row.share.toFixed(1)}% dari total
         </span>
       </>
@@ -114,7 +114,7 @@ const columns: DataTableColumn<StaffRow>[] = [
         <span className={cn(row.totalExpenses === 0 ? "text-muted-foreground" : "text-berry")}>
           {formatRupiah(row.totalExpenses)}
         </span>
-        <span className="block text-[9px] text-muted-foreground">
+        <span className="block text-xs text-muted-foreground">
           {row.expenseCount} catatan
         </span>
       </>
@@ -140,7 +140,7 @@ const columns: DataTableColumn<StaffRow>[] = [
             {formatRupiah(row.cashDifference)}
           </span>
           {row.cashShortage !== 0 || row.cashOverage !== 0 ? (
-            <span className="block text-[9px] text-muted-foreground">
+            <span className="block text-xs text-muted-foreground">
               kurang {formatRupiah(Math.abs(row.cashShortage))} · lebih{" "}
               {formatRupiah(row.cashOverage)}
             </span>

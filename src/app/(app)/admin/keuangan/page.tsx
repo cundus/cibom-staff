@@ -85,14 +85,14 @@ export default async function ProfitLossPage({
       />
 
       {rangeWarning ? (
-        <p className="flex items-center gap-1.5 text-[10px] text-[#8a6107]">
-          <CircleAlert className="size-3" />
+        <p className="flex items-center gap-1.5 text-xs text-[#8a6107]">
+          <CircleAlert className="size-3.5 shrink-0" />
           {rangeWarning}
         </p>
       ) : null}
 
       {summary.zeroHppQty > 0 ? (
-        <section className="flex items-start gap-3 rounded-2xl border border-sun/40 bg-sun-soft px-4 py-3 text-[12px] leading-relaxed text-[#8a6107]">
+        <section className="flex items-start gap-3 rounded-2xl border border-sun/40 bg-sun-soft px-4 py-3 text-sm leading-relaxed text-[#8a6107]">
           <CircleAlert className="mt-0.5 size-4 shrink-0" />
           <div>
             <p className="font-bold">
@@ -113,7 +113,7 @@ export default async function ProfitLossPage({
         </section>
       ) : null}
 
-      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
         <StatCard
           label="Omzet penjualan"
           value={formatRupiah(summary.omzet)}
@@ -166,11 +166,11 @@ export default async function ProfitLossPage({
             <h2 className="font-display text-base font-bold text-ink">
               Laba kotor per produk
             </h2>
-            <p className="mt-0.5 text-[10px] text-muted-foreground">
+            <p className="mt-0.5 text-xs text-muted-foreground">
               Urut omzet terbesar. HPP memakai snapshot saat transaksi.
             </p>
           </div>
-          <Badge tone="neutral" className="px-2 py-0.5 text-[9px]">
+          <Badge tone="neutral" className="px-2 py-0.5 text-xs">
             {summary.products.length} produk
           </Badge>
         </div>
@@ -204,7 +204,7 @@ export default async function ProfitLossPage({
                           {product.productName}
                         </span>
                         {product.hasZeroHpp ? (
-                          <Badge tone="warning" className="px-1.5 py-0.5 text-[8px]">
+                          <Badge tone="warning" className="px-1.5 py-0.5 text-xs">
                             HPP 0
                           </Badge>
                         ) : null}
@@ -240,11 +240,11 @@ export default async function ProfitLossPage({
             <h2 className="font-display text-base font-bold text-ink">
               Ringkasan biaya per kategori
             </h2>
-            <p className="mt-0.5 text-[10px] text-muted-foreground">
+            <p className="mt-0.5 text-xs text-muted-foreground">
               Gabungan pengeluaran shift (disetujui) dan pengeluaran umum aktif.
             </p>
           </div>
-          <Badge tone="neutral" className="px-2 py-0.5 text-[9px]">
+          <Badge tone="neutral" className="px-2 py-0.5 text-xs">
             {summary.expenseCategories.length} kategori
           </Badge>
         </div>
@@ -264,12 +264,12 @@ export default async function ProfitLossPage({
                 className="flex items-center justify-between gap-3 px-4 py-3 sm:px-5"
               >
                 <div className="flex min-w-0 items-center gap-2">
-                  <span className="truncate text-[13px] font-semibold text-ink">
+                  <span className="truncate text-sm font-semibold text-ink">
                     {category.categoryName}
                   </span>
                   <Badge
                     tone={category.source === "SHIFT" ? "neutral" : "brand"}
-                    className="px-1.5 py-0.5 text-[8px]"
+                    className="px-1.5 py-0.5 text-xs"
                   >
                     {category.source === "SHIFT"
                       ? "Shift"

@@ -77,7 +77,7 @@ export default async function ReportTransactionDetailPage({
       </div>
 
       <div>
-        <p className="mb-1 text-[11px] font-bold tracking-[0.14em] text-brand uppercase">
+        <p className="mb-1 text-xs font-bold tracking-[0.14em] text-brand uppercase">
           Laporan penjualan · Transaksi
         </p>
         <div className="flex flex-wrap items-center gap-2">
@@ -123,16 +123,16 @@ export default async function ReportTransactionDetailPage({
                 className="flex items-start justify-between gap-3 px-4 py-3 sm:px-5"
               >
                 <div className="min-w-0">
-                  <p className="text-[13px] font-semibold text-ink">
+                  <p className="text-sm font-semibold text-ink">
                     {item.productName}
                   </p>
-                  <p className="mt-0.5 text-[11px] text-muted-foreground">
+                  <p className="mt-0.5 text-xs text-muted-foreground">
                     {item.quantity} × {formatRupiah(item.unitPrice)}
                     <span className="mx-1.5">·</span>
                     {item.category}
                   </p>
                 </div>
-                <span className="shrink-0 text-[13px] font-semibold text-ink">
+                <span className="shrink-0 text-sm font-semibold text-ink">
                   {formatRupiah(item.subtotal)}
                 </span>
               </div>
@@ -148,17 +148,17 @@ export default async function ReportTransactionDetailPage({
             </div>
             {isCash ? (
               <>
-                <div className="flex items-center justify-between text-[12px] text-muted-foreground">
+                <div className="flex items-center justify-between text-sm text-muted-foreground">
                   <span>Uang diterima</span>
                   <span>{formatRupiah(trx.cashReceived)}</span>
                 </div>
-                <div className="flex items-center justify-between text-[12px] text-muted-foreground">
+                <div className="flex items-center justify-between text-sm text-muted-foreground">
                   <span>Kembalian</span>
                   <span>{formatRupiah(trx.changeAmount)}</span>
                 </div>
               </>
             ) : (
-              <div className="space-y-1.5 text-[12px]">
+              <div className="space-y-1.5 text-sm">
                 <div className="flex items-center justify-between text-muted-foreground">
                   <span>Referensi QRIS</span>
                   <span className="font-semibold text-ink">
@@ -176,20 +176,20 @@ export default async function ReportTransactionDetailPage({
                             ? "danger"
                             : "warning"
                       }
-                      className="px-1.5 py-0.5 text-[9px]"
+                      className="px-1.5 py-0.5 text-xs"
                     >
                       {QRIS_STATUS_LABELS[trx.qrisStatus]}
                     </Badge>
                   </div>
                 ) : null}
                 {trx.qrisReviewNote ? (
-                  <p className="text-[11px] text-muted-foreground italic">
+                  <p className="text-xs text-muted-foreground italic">
                     Catatan rekonsiliasi: “{trx.qrisReviewNote}”
                     {trx.qrisReviewerName ? ` · ${trx.qrisReviewerName}` : ""}
                   </p>
                 ) : null}
                 {trx.qrisReopenCount > 0 ? (
-                  <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-[#8a6107]">
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs text-[#8a6107]">
                     <ReversalBadge
                       kind={
                         trx.qrisStatus === "PENDING"
@@ -197,7 +197,7 @@ export default async function ReportTransactionDetailPage({
                           : "reopened"
                       }
                       count={trx.qrisReopenCount}
-                      className="px-1.5 py-0.5 text-[8px]"
+                      className="px-1.5 py-0.5 text-xs"
                     />
                     {trx.qrisReopenReason ? (
                       <span>{trx.qrisReopenReason}</span>
@@ -206,7 +206,7 @@ export default async function ReportTransactionDetailPage({
                 ) : null}
                 {trx.qrisStatus === "PENDING" && trx.status !== "VOID" ? (
                   <div className="no-print flex items-center justify-between border-t border-dashed border-line pt-2.5">
-                    <span className="text-[11px] text-muted-foreground">
+                    <span className="text-xs text-muted-foreground">
                       Cocokkan mutasi:
                     </span>
                     <QrisReviewActions
@@ -218,13 +218,13 @@ export default async function ReportTransactionDetailPage({
                   </div>
                 ) : trx.status !== "VOID" ? (
                   <div className="no-print flex items-center justify-between border-t border-dashed border-line pt-2.5">
-                    <span className="text-[11px] text-muted-foreground">
+                    <span className="text-xs text-muted-foreground">
                       Koreksi rekonsiliasi:
                     </span>
                     {trx.shiftSettlementStatus === "VERIFIED" ? (
                       <Link
                         href="/admin/persetujuan/setoran?status=terverifikasi"
-                        className="text-[10px] font-semibold text-muted-foreground underline hover:text-ink"
+                        className="text-xs font-semibold text-muted-foreground underline hover:text-ink"
                         title="Buka kembali setoran terlebih dahulu"
                       >
                         Setoran terverifikasi
@@ -243,14 +243,14 @@ export default async function ReportTransactionDetailPage({
           </div>
 
           {trx.note ? (
-            <div className="flex items-start gap-2 border-t border-line/80 px-4 py-3 text-[12px] text-ink sm:px-5">
+            <div className="flex items-start gap-2 border-t border-line/80 px-4 py-3 text-sm text-ink sm:px-5">
               <StickyNote className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
               <p className="break-words">{trx.note}</p>
             </div>
           ) : null}
 
           {trx.status === "VOID" ? (
-            <div className="flex items-start gap-2 border-t border-line/80 bg-berry-soft px-4 py-3 text-[11px] leading-relaxed text-berry sm:px-5">
+            <div className="flex items-start gap-2 border-t border-line/80 bg-berry-soft px-4 py-3 text-xs leading-relaxed text-berry sm:px-5">
               <Ban className="mt-0.5 size-3.5 shrink-0" />
               <p>
                 Transaksi dibatalkan
@@ -268,39 +268,39 @@ export default async function ReportTransactionDetailPage({
           <div className="mt-3 flex items-center gap-2.5">
             <Avatar name={trx.staffName} size="sm" />
             <div className="min-w-0">
-              <p className="truncate text-[13px] font-semibold text-ink">
+              <p className="truncate text-sm font-semibold text-ink">
                 {trx.staffName}
               </p>
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 @{trx.staffUsername}
               </p>
             </div>
           </div>
-          <p className="mt-3 flex items-center gap-1.5 text-[12px] text-ink">
+          <p className="mt-3 flex items-center gap-1.5 text-sm text-ink">
             <Store className="size-3.5 text-muted-foreground" />
             {trx.branchName}
           </p>
 
           <div className="mt-4 rounded-xl border border-line/80 bg-[#fffaf3] p-3">
             <div className="flex items-center justify-between gap-2">
-              <p className="flex items-center gap-1.5 text-[12px] font-semibold text-ink">
+              <p className="flex items-center gap-1.5 text-sm font-semibold text-ink">
                 <CalendarClock className="size-3.5 text-muted-foreground" />
                 Shift
               </p>
               <Badge
                 tone={trx.shiftStatus === "OPEN" ? "warning" : "success"}
-                className="px-1.5 py-0.5 text-[9px]"
+                className="px-1.5 py-0.5 text-xs"
               >
                 {trx.shiftStatus === "OPEN" ? "Aktif" : "Selesai"}
               </Badge>
             </div>
-            <p className="mt-1.5 text-[11px] text-muted-foreground">
+            <p className="mt-1.5 text-xs text-muted-foreground">
               {formatDateTime(trx.shiftOpenedAt)}
               {trx.shiftClosedAt
                 ? ` – ${formatTime(trx.shiftClosedAt)}`
                 : " · berjalan"}
             </p>
-            <p className="mt-0.5 text-[11px] text-muted-foreground">
+            <p className="mt-0.5 text-xs text-muted-foreground">
               Transaksi ke-{trx.shiftPosition.index} dari{" "}
               {trx.shiftPosition.count} di shift ini
             </p>

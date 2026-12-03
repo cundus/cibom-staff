@@ -160,7 +160,7 @@ export function FinanceEntriesManager({
                 type="button"
                 onClick={() => patch({ type: option.value })}
                 className={cn(
-                  "rounded-xl border px-3 py-2.5 text-[12px] font-semibold transition",
+                  "rounded-xl border px-3 py-2.5 text-sm font-semibold transition",
                   form.type === option.value
                     ? option.value === "INCOME"
                       ? "border-leaf bg-leaf-soft text-leaf"
@@ -221,7 +221,7 @@ export function FinanceEntriesManager({
                   type="button"
                   onClick={() => patch({ category: preset })}
                   className={cn(
-                    "rounded-full border px-2.5 py-1 text-[10px] font-semibold transition",
+                    "inline-flex min-h-9 items-center rounded-full border px-3 py-1.5 text-xs font-semibold transition",
                     form.category === preset
                       ? "border-espresso bg-espresso text-white"
                       : "border-line bg-white text-muted-foreground hover:text-ink",
@@ -284,7 +284,7 @@ export function FinanceEntriesManager({
           </Field>
 
           {error ? (
-            <div className="flex items-start gap-2 rounded-xl bg-berry-soft px-3 py-2.5 text-[11px] leading-relaxed text-berry">
+            <div className="flex items-start gap-2 rounded-xl bg-berry-soft px-3 py-2.5 text-sm leading-relaxed text-berry">
               <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
               <span>{error}</span>
             </div>
