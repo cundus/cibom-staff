@@ -163,12 +163,14 @@ test("master data and staff mutations write append-only audit logs", async () =>
       name: productName,
       category: "Snack",
       sellPrice: 5000,
+      hpp: 0,
       isActive: true,
     });
     assert.deepEqual(productAudits[0].after, {
       name: productName,
       category: "Minuman",
       sellPrice: 7500,
+      hpp: 0,
       isActive: true,
     });
 

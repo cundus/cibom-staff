@@ -75,6 +75,7 @@ export async function openShift(staffId: string, input: OpenShiftInput) {
           name: products.name,
           category: products.category,
           sellPrice: products.sellPrice,
+          hpp: products.hpp,
         })
         .from(products)
         .where(and(inArray(products.id, uniqueIds), eq(products.isActive, true)));
@@ -105,6 +106,8 @@ export async function openShift(staffId: string, input: OpenShiftInput) {
             category: product.category,
             // Harga selalu dari master, bukan dari request (lihat AUDIT F02).
             unitPrice: product.sellPrice,
+            // Snapshot HPP saat buka shift agar histori tidak berubah saat HPP diedit.
+            unitHpp: product.hpp,
             openingStock: item.openingStock,
             sortOrder: index,
           };

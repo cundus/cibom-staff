@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { requireAdmin } from "@/lib/auth";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, formatRupiah } from "@/lib/format";
 import { countAuditLogs, listRecentAuditLogs } from "@/queries";
 
 export const metadata: Metadata = {
@@ -90,6 +90,7 @@ const FIELD_LABELS: Record<string, string> = {
   isActive: "Status aktif",
   category: "Kategori",
   sellPrice: "Harga jual",
+  hpp: "HPP",
   address: "Alamat",
   maxAmount: "Batas nominal",
   sortOrder: "Urutan",
@@ -98,10 +99,31 @@ const FIELD_LABELS: Record<string, string> = {
   role: "Peran",
 };
 
-function formatValue(value: unknown) {
+/** Field nominal ditampilkan sebagai rupiah agar diff audit mudah dibaca. */
+const MONEY_FIELDS = new Set([
+  "openingCash",
+  "closingCash",
+  "expectedCash",
+  "cashDifference",
+  "actualSettlement",
+  "sellPrice",
+  "hpp",
+  "maxAmount",
+  "amount",
+  "total",
+  "cashReceived",
+  "changeAmount",
+  "unitPrice",
+  "subtotal",
+]);
+
+function formatValue(field: string, value: unknown) {
   if (value === null || value === undefined) return "—";
   if (typeof value === "boolean") return value ? "ya" : "tidak";
   if (typeof value === "object") return "data tersimpan";
+  if (MONEY_FIELDS.has(field) && typeof value === "number") {
+    return formatRupiah(value);
+  }
   return String(value);
 }
 
@@ -220,8 +242,8 @@ export default async function AuditLogPage() {
                           <span className="font-semibold text-ink">
                             {FIELD_LABELS[field] ?? field}
                           </span>
-                          : {formatValue(row.before[field])} →{" "}
-                          {formatValue(row.after[field])}
+                          : {formatValue(field, row.before[field])} →{" "}
+                          {formatValue(field, row.after[field])}
                         </span>
                       ))}
                     </div>

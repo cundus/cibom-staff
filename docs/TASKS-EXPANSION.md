@@ -11,7 +11,7 @@ Dokumen ini mencatat adjustment dan fitur baru beserta rencana implementasi tekn
 | ID | Task | Prioritas | Estimasi | Tergantung | Status |
 | --- | --- | --- | --- | --- | --- |
 | E01 | Sidebar Desktop Collapsible & Sub-menu Accordion | P1 | M | — | [x] |
-| E02 | Kolom HPP Produk & Snapshot HPP Transaksi | P1 | M | — | [ ] |
+| E02 | Kolom HPP Produk & Snapshot HPP Transaksi | P1 | M | — | [x] |
 | E03 | Fitur Keuangan Sederhana (Laba Rugi Kasar & Buku Kas) | P1 | L | E02 | [ ] |
 | E04 | Sistem 5 Role & Permission Level (`STAFF_PENJUALAN`, `STAFF_PRODUKSI`, `ADMIN`, `OWNER`, `DEVELOPER`) | P1 | XL | E01, E02, E03 | [ ] |
 
@@ -132,10 +132,10 @@ Urutan eksekusi yang disepakati: **E01 → E02 → E03 → E04**.
    - Integrasi: ubah `products.hpp` → cek audit log → buka shift & buat transaksi → ubah `products.hpp` lagi → pastikan `transaction_items.unit_hpp` transaksi lama tidak berubah.
 
 ### Checklist E02
-- [ ] Migrasi DB: `products.hpp`, `shift_stock.unit_hpp`, `transaction_items.unit_hpp` + CHECK constraint.
-- [ ] Service `products`, `shifts`, `sales` menyimpan & melakukan snapshot HPP + audit log.
-- [ ] UI `/admin/produk` mendukung input & tampilan HPP + margin; kasir tidak melihat HPP.
-- [ ] Test validasi & integrasi lulus.
+- [x] Migrasi DB: `products.hpp`, `shift_stock.unit_hpp`, `transaction_items.unit_hpp` + CHECK constraint.
+- [x] Service `products`, `shifts`, `sales` menyimpan & melakukan snapshot HPP + audit log.
+- [x] UI `/admin/produk` mendukung input & tampilan HPP + margin; kasir tidak melihat HPP.
+- [x] Test validasi & integrasi lulus.
 
 ---
 

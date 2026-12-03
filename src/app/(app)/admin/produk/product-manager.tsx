@@ -30,6 +30,7 @@ type ProductForm = {
   name: string;
   category: string;
   sellPrice: number;
+  hpp: number;
   isActive: boolean;
 };
 
@@ -39,6 +40,7 @@ type ProductResponse = {
     name: string;
     category: string;
     sellPrice: number;
+    hpp: number;
     isActive?: boolean;
   };
 };
@@ -47,8 +49,19 @@ const emptyForm: ProductForm = {
   name: "",
   category: "Gorengan",
   sellPrice: 0,
+  hpp: 0,
   isActive: true,
 };
+
+/** Margin % aman dari NaN/Infinity saat harga jual 0. */
+function marginPercent(sellPrice: number, hpp: number) {
+  return sellPrice > 0 ? ((sellPrice - hpp) / sellPrice) * 100 : 0;
+}
+
+function formatMargin(sellPrice: number, hpp: number) {
+  if (sellPrice <= 0) return "—";
+  return `${marginPercent(sellPrice, hpp).toFixed(1)}%`;
+}
 
 export function ProductManager({
   initialProducts,
@@ -68,6 +81,8 @@ export function ProductManager({
 
   const activeCount = products.filter((product) => product.isActive).length;
   const categoryCount = new Set(products.map((product) => product.category)).size;
+  const formProfit = form.sellPrice - form.hpp;
+  const formBelowCost = form.hpp > form.sellPrice;
 
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -94,6 +109,7 @@ export function ProductManager({
       name: product.name,
       category: product.category,
       sellPrice: product.sellPrice,
+      hpp: product.hpp,
       isActive: product.isActive,
     });
     setFields({});
@@ -118,6 +134,7 @@ export function ProductManager({
             name: form.name,
             category: form.category,
             sellPrice: form.sellPrice,
+            hpp: form.hpp,
           },
         });
 
@@ -257,6 +274,8 @@ export function ProductManager({
           <div className="grid gap-2.5 p-3.5 sm:grid-cols-2 sm:p-4 lg:grid-cols-3">
             {filtered.map((product) => {
               const meta = categoryMeta(product.category);
+              const profit = product.sellPrice - product.hpp;
+              const belowCost = product.hpp > product.sellPrice;
               return (
                 <div
                   key={product.id}
@@ -287,11 +306,17 @@ export function ProductManager({
                       </p>
                     </div>
                   </div>
-                  <div className="mt-3 flex items-end justify-between">
+                  <div className="mt-3 flex items-end justify-between gap-2">
                     <div>
                       <p className="text-[8px] text-muted-foreground">Harga jual</p>
                       <p className="mt-0.5 font-display text-lg font-bold text-ink">
                         {formatRupiah(product.sellPrice)}
+                      </p>
+                    </div>
+                    <div className="text-right">
+                      <p className="text-[8px] text-muted-foreground">HPP</p>
+                      <p className="mt-0.5 text-[11px] font-bold text-muted-foreground">
+                        {formatRupiah(product.hpp)}
                       </p>
                     </div>
                     <button
@@ -302,6 +327,32 @@ export function ProductManager({
                       <Pencil className="size-3" />
                       Edit
                     </button>
+                  </div>
+                  <div
+                    className={cn(
+                      "mt-2.5 flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5",
+                      belowCost ? "bg-berry-soft/60" : "bg-[#fffaf3]",
+                    )}
+                  >
+                    <span className="text-[9px] text-muted-foreground">
+                      Laba/unit{" "}
+                      <strong
+                        className={cn(
+                          "font-semibold",
+                          belowCost ? "text-berry" : "text-ink",
+                        )}
+                      >
+                        {formatRupiah(profit)}
+                      </strong>
+                    </span>
+                    <Badge
+                      tone={
+                        belowCost ? "danger" : product.hpp > 0 ? "success" : "neutral"
+                      }
+                      className="px-1.5 py-0.5 text-[8px]"
+                    >
+                      Margin {formatMargin(product.sellPrice, product.hpp)}
+                    </Badge>
                   </div>
                   <p className="mt-2.5 border-t border-dashed border-line pt-2 text-[9px] text-muted-foreground">
                     Ditambahkan {formatDate(product.createdAt)}
@@ -430,6 +481,65 @@ export function ProductManager({
                 placeholder="10.000"
               />
             </Field>
+          </div>
+
+          <Field
+            label="HPP (Harga Modal)"
+            htmlFor="product-hpp"
+            error={fields.hpp}
+            hint="Kosongkan bila belum diketahui. HPP dipakai untuk hitung laba kotor."
+          >
+            <MoneyInput
+              id="product-hpp"
+              value={form.hpp}
+              onValueChange={(value) =>
+                setForm((current) => ({ ...current, hpp: value }))
+              }
+              placeholder="0"
+            />
+          </Field>
+
+          <div
+            className={cn(
+              "rounded-xl border px-3.5 py-3",
+              formBelowCost
+                ? "border-[#e9c98f] bg-sun-soft/40"
+                : "border-line bg-[#fffaf3]",
+            )}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <p className="text-[11px] font-semibold text-ink">
+                  Estimasi laba / unit
+                </p>
+                <p
+                  className={cn(
+                    "mt-0.5 font-display text-lg font-bold",
+                    formBelowCost ? "text-berry" : "text-leaf",
+                  )}
+                >
+                  {formatRupiah(formProfit)}
+                </p>
+              </div>
+              <div className="text-right">
+                <p className="text-[11px] font-semibold text-ink">Margin</p>
+                <p
+                  className={cn(
+                    "mt-0.5 font-display text-lg font-bold",
+                    formBelowCost ? "text-berry" : "text-ink",
+                  )}
+                >
+                  {formatMargin(form.sellPrice, form.hpp)}
+                </p>
+              </div>
+            </div>
+            {formBelowCost ? (
+              <p className="mt-2 flex items-start gap-1.5 text-[10px] leading-relaxed text-[#8a6107]">
+                <CircleAlert className="mt-0.5 size-3 shrink-0" />
+                HPP lebih tinggi dari harga jual. Produk ini berpotensi rugi
+                setiap terjual.
+              </p>
+            ) : null}
           </div>
 
           {editing ? (

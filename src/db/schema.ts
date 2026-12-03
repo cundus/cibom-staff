@@ -114,6 +114,8 @@ export const products = pgTable(
     name: text("name").notNull(),
     category: text("category").notNull().default("Snack"),
     sellPrice: integer("sell_price").notNull(),
+    /** Harga Pokok Penjualan (harga modal) per unit. */
+    hpp: integer("hpp").notNull().default(0),
     isActive: boolean("is_active").notNull().default(true),
     createdById: uuid("created_by_id").references(() => users.id, {
       onDelete: "set null",
@@ -129,6 +131,7 @@ export const products = pgTable(
     uniqueIndex("products_name_unique").on(sql`lower(${table.name})`),
     index("products_category_idx").on(table.category),
     check("products_sell_price_non_negative", sql`${table.sellPrice} >= 0`),
+    check("products_hpp_non_negative", sql`${table.hpp} >= 0`),
   ],
 );
 
@@ -357,6 +360,8 @@ export const shiftStock = pgTable(
     productName: text("product_name").notNull(),
     category: text("category").notNull().default("Snack"),
     unitPrice: integer("unit_price").notNull(),
+    /** Snapshot HPP produk saat shift dibuka. */
+    unitHpp: integer("unit_hpp").notNull().default(0),
     openingStock: integer("opening_stock").notNull(),
     soldQty: integer("sold_qty").notNull().default(0),
     /** Hitung fisik sisa barang saat tutup shift (L13, AUDIT F04); `null` sebelum dihitung. */
@@ -378,6 +383,7 @@ export const shiftStock = pgTable(
       sql`${table.physicalStock} is null or ${table.physicalStock} >= 0`,
     ),
     check("shift_stock_unit_price_non_negative", sql`${table.unitPrice} >= 0`),
+    check("shift_stock_unit_hpp_non_negative", sql`${table.unitHpp} >= 0`),
   ],
 );
 
@@ -486,6 +492,8 @@ export const transactionItems = pgTable(
     }),
     productName: text("product_name").notNull(),
     unitPrice: integer("unit_price").notNull(),
+    /** Snapshot HPP dari shift_stock saat transaksi dibuat. */
+    unitHpp: integer("unit_hpp").notNull().default(0),
     quantity: integer("quantity").notNull(),
     subtotal: integer("subtotal").notNull(),
   },
@@ -494,6 +502,7 @@ export const transactionItems = pgTable(
     index("transaction_items_stock_idx").on(table.shiftStockId),
     check("transaction_items_quantity_positive", sql`${table.quantity} > 0`),
     check("transaction_items_unit_price_non_negative", sql`${table.unitPrice} >= 0`),
+    check("transaction_items_unit_hpp_non_negative", sql`${table.unitHpp} >= 0`),
     check(
       "transaction_items_subtotal_consistent",
       sql`${table.subtotal} = ${table.unitPrice} * ${table.quantity}`,

@@ -24,6 +24,7 @@ export async function createProduct(input: ProductInput, createdById: string) {
             name: input.name,
             category: input.category,
             sellPrice: input.sellPrice,
+            hpp: input.hpp ?? 0,
             createdById,
           })
           .returning({
@@ -31,6 +32,7 @@ export async function createProduct(input: ProductInput, createdById: string) {
             name: products.name,
             category: products.category,
             sellPrice: products.sellPrice,
+            hpp: products.hpp,
           }),
       () => new ServiceError("Nama produk sudah ada. Pilih dari daftar saja.", 409),
     );
@@ -47,6 +49,7 @@ export async function createProduct(input: ProductInput, createdById: string) {
           name: product.name,
           category: product.category,
           sellPrice: product.sellPrice,
+          hpp: product.hpp,
           isActive: true,
         },
       },
@@ -70,6 +73,7 @@ export async function updateProduct(
         name: products.name,
         category: products.category,
         sellPrice: products.sellPrice,
+        hpp: products.hpp,
         isActive: products.isActive,
       })
       .from(products)
@@ -88,6 +92,7 @@ export async function updateProduct(
             name: input.name,
             category: input.category,
             sellPrice: input.sellPrice,
+            hpp: input.hpp,
             isActive: input.isActive,
             updatedAt: new Date(),
           })
@@ -97,6 +102,7 @@ export async function updateProduct(
             name: products.name,
             category: products.category,
             sellPrice: products.sellPrice,
+            hpp: products.hpp,
             isActive: products.isActive,
           }),
       nameTaken,
@@ -114,6 +120,7 @@ export async function updateProduct(
           name: product.name,
           category: product.category,
           sellPrice: product.sellPrice,
+          hpp: product.hpp,
           isActive: product.isActive,
         },
       },

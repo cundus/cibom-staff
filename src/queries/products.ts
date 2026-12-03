@@ -23,6 +23,7 @@ export async function getProductList() {
       name: products.name,
       category: products.category,
       sellPrice: products.sellPrice,
+      hpp: products.hpp,
       isActive: products.isActive,
       createdAt: products.createdAt,
       createdByName: users.name,

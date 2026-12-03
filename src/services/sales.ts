@@ -206,6 +206,7 @@ export async function createSale(
         productId: line.row.productId,
         productName: line.row.productName,
         unitPrice: line.row.unitPrice,
+        unitHpp: line.row.unitHpp,
         quantity: line.quantity,
         subtotal: line.subtotal,
       })),

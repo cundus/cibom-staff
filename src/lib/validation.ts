@@ -94,6 +94,13 @@ export const productSchema = z.object({
     .int("Harga harus bilangan bulat")
     .min(100, "Harga minimal Rp 100")
     .max(10_000_000, "Harga terlalu besar"),
+  /** HPP opsional dan default 0 agar penambahan produk cepat oleh staff tetap valid. */
+  hpp: z
+    .number()
+    .int("HPP harus bilangan bulat")
+    .min(0, "HPP tidak boleh negatif")
+    .max(10_000_000, "HPP terlalu besar")
+    .default(0),
 });
 
 export const productUpdateSchema = productSchema.extend({
