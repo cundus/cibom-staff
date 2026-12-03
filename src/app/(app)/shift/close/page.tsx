@@ -51,7 +51,7 @@ export default async function CloseShiftPage() {
 
       <div className="mx-auto w-full max-w-5xl px-4 pt-5 pb-10 sm:px-6 lg:px-8 lg:pt-8">
         <div className="mb-6">
-          <p className="text-[11px] font-bold tracking-[0.12em] text-brand uppercase">
+          <p className="text-xs font-bold tracking-[0.12em] text-brand uppercase">
             Akhir hari jualan
           </p>
           <h1 className="mt-1 font-display text-[clamp(1.8rem,5vw,2.4rem)] font-extrabold tracking-[-0.03em] text-ink">
@@ -70,11 +70,11 @@ export default async function CloseShiftPage() {
               <div className="dotted-light pointer-events-none absolute inset-0 opacity-20" />
               <div className="relative">
                 <div className="flex flex-wrap items-center gap-2.5">
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 text-[10px] font-bold tracking-[0.08em] uppercase">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 text-xs font-bold tracking-[0.08em] uppercase">
                     <span className="size-1.5 rounded-full bg-sun" />
                     Shift berjalan
                   </span>
-                  <span className="flex items-center gap-1 text-[11px] text-white/45">
+                  <span className="flex items-center gap-1 text-xs text-white/60">
                     <Clock3 className="size-3" />
                     {formatTime(shift.openedAt)} · {shiftDuration(shift.openedAt)}
                   </span>
@@ -87,29 +87,29 @@ export default async function CloseShiftPage() {
                   </p>
                 </div>
 
-                <p className="mt-5 text-[10px] font-semibold tracking-[0.08em] text-white/45 uppercase">
+                <p className="mt-5 text-xs font-semibold tracking-[0.08em] text-white/60 uppercase">
                   Total omzet shift
                 </p>
                 <p className="mt-1 font-display text-[clamp(2.2rem,6vw,3.2rem)] leading-none font-extrabold tracking-[-0.035em]">
                   {formatRupiah(shift.totals.totalSales)}
                 </p>
 
-                <div className="mt-5 grid grid-cols-3 gap-2">
+                <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-3">
                   <div className="rounded-xl border border-white/10 bg-white/[0.06] px-2.5 py-2.5">
-                    <p className="text-[9px] text-white/40">Transaksi</p>
-                    <p className="mt-0.5 text-[13px] font-bold">
+                    <p className="text-xs text-white/55">Transaksi</p>
+                    <p className="mt-0.5 text-sm font-bold">
                       {shift.totals.totalTransactions}×
                     </p>
                   </div>
                   <div className="rounded-xl border border-white/10 bg-white/[0.06] px-2.5 py-2.5">
-                    <p className="text-[9px] text-white/40">Item terjual</p>
-                    <p className="mt-0.5 text-[13px] font-bold">
+                    <p className="text-xs text-white/55">Item terjual</p>
+                    <p className="mt-0.5 text-sm font-bold">
                       {shift.totals.totalItemsSold}
                     </p>
                   </div>
-                  <div className="rounded-xl border border-white/10 bg-white/[0.06] px-2.5 py-2.5">
-                    <p className="text-[9px] text-white/40">Kas seharusnya</p>
-                    <p className="mt-0.5 truncate text-[13px] font-bold">
+                  <div className="col-span-2 rounded-xl border border-white/10 bg-white/[0.06] px-2.5 py-2.5 sm:col-span-1">
+                    <p className="text-xs text-white/55">Kas seharusnya</p>
+                    <p className="mt-0.5 text-sm font-bold">
                       {formatRupiah(shift.expectedCash)}
                     </p>
                   </div>
@@ -122,46 +122,46 @@ export default async function CloseShiftPage() {
                 Rincian perhitungan kas
               </h2>
               <div className="mt-3 space-y-3">
-                <div className="flex items-center justify-between text-[12px]">
+                <div className="flex items-center justify-between gap-3 text-sm">
                   <span className="flex items-center gap-2 text-muted-foreground">
                     <Wallet className="size-4 text-[#9a836f]" />
                     Modal kas awal
                   </span>
-                  <span className="font-semibold text-ink">
+                  <span className="shrink-0 font-semibold text-ink">
                     {formatRupiah(shift.openingCash)}
                   </span>
                 </div>
-                <div className="flex items-center justify-between text-[12px]">
+                <div className="flex items-center justify-between gap-3 text-sm">
                   <span className="flex items-center gap-2 text-muted-foreground">
                     <Banknote className="size-4 text-leaf" />
                     Penjualan tunai
                   </span>
-                  <span className="font-semibold text-ink">
+                  <span className="shrink-0 font-semibold text-ink">
                     + {formatRupiah(shift.totals.totalCashSales)}
                   </span>
                 </div>
-                <div className="flex items-center justify-between text-[12px]">
+                <div className="flex items-center justify-between gap-3 text-sm">
                   <span className="text-muted-foreground">Pengeluaran tunai</span>
-                  <span className="font-semibold text-berry">- {formatRupiah(shift.totals.totalExpenses)}</span>
+                  <span className="shrink-0 font-semibold text-berry">- {formatRupiah(shift.totals.totalExpenses)}</span>
                 </div>
                 {shift.totals.pendingExpenses > 0 ? (
-                  <p className="rounded-xl bg-sun-soft px-3 py-2 text-[11px] leading-relaxed text-[#8a6107]">
+                  <p className="rounded-xl bg-sun-soft px-3 py-2 text-xs leading-relaxed text-[#8a6107]">
                     {formatRupiah(shift.totals.pendingExpenses)} pengeluaran masih menunggu
                     persetujuan admin. Kalau nanti ditolak, nominalnya tetap harus disetor.
                   </p>
                 ) : null}
-                <div className="flex items-center justify-between border-t border-dashed border-line pt-3 text-[12px]">
+                <div className="flex items-center justify-between gap-3 border-t border-dashed border-line pt-3 text-sm">
                   <span className="flex items-center gap-2 font-semibold text-ink">
                     <ReceiptText className="size-4 text-brand" />
                     Kas seharusnya
                   </span>
-                  <span className="font-display text-base font-bold text-ink">
+                  <span className="shrink-0 font-display text-base font-bold text-ink">
                     {formatRupiah(shift.expectedCash)}
                   </span>
                 </div>
-                <div className="flex items-center justify-between rounded-xl bg-[#f8f1e8] px-3 py-2.5 text-[11px]">
+                <div className="flex flex-col gap-1 rounded-xl bg-[#f8f1e8] px-3 py-2.5 text-sm sm:flex-row sm:items-center sm:justify-between">
                   <span className="flex items-center gap-1.5 text-muted-foreground">
-                    <QrCode className="size-3.5" />
+                    <QrCode className="size-4" />
                     Penjualan QRIS (tidak masuk kas)
                   </span>
                   <span className="font-semibold text-ink">
@@ -179,7 +179,7 @@ export default async function CloseShiftPage() {
                   <h2 className="font-display text-base font-bold text-ink">
                     Stok akhir hari ini
                   </h2>
-                  <p className="mt-0.5 text-[10px] text-muted-foreground">
+                  <p className="mt-0.5 text-xs text-muted-foreground">
                     {shift.stock.length} produk di shift ini
                   </p>
                 </div>
@@ -199,26 +199,26 @@ export default async function CloseShiftPage() {
                     className="flex items-center gap-3 px-4 py-2.5 sm:px-5"
                   >
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-[12px] font-semibold text-ink">
+                      <p className="truncate text-sm font-semibold text-ink">
                         {item.productName}
                       </p>
-                      <p className="mt-0.5 text-[10px] text-muted-foreground">
+                      <p className="mt-0.5 text-xs text-muted-foreground">
                         {item.openingStock} awal · {item.soldQty} terjual
                       </p>
                     </div>
                     <div className="shrink-0 text-right">
-                      <p className="text-[12px] font-bold text-ink">
+                      <p className="text-sm font-bold text-ink">
                         {item.remaining} pcs
                       </p>
-                      <p className="text-[9px] text-muted-foreground">tersisa</p>
+                      <p className="text-xs text-muted-foreground">tersisa</p>
                     </div>
                   </div>
                 ))}
               </div>
             </section>
 
-            <div className="flex items-center gap-2 px-1 text-[10px] text-muted-foreground">
-              <CalendarDays className="size-3.5" />
+            <div className="flex items-center gap-2 px-1 text-xs text-muted-foreground">
+              <CalendarDays className="size-4 shrink-0" />
               Dibuka {formatTime(shift.openedAt)} · {shift.staff.name} ·{" "}
               {shift.branch.name}
             </div>

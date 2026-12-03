@@ -365,7 +365,7 @@ export function PosScreen({
                     <span className="absolute inline-flex size-full animate-ping rounded-full bg-leaf opacity-50" />
                     <span className="relative inline-flex size-1.5 rounded-full bg-leaf" />
                   </span>
-                  <p className="text-[9px] font-bold tracking-[0.12em] text-leaf uppercase">
+                  <p className="text-xs font-bold tracking-[0.12em] text-leaf uppercase">
                     Shift aktif
                   </p>
                 </div>
@@ -379,7 +379,7 @@ export function PosScreen({
             <div className="flex items-center gap-2">
               <div className="mr-2 hidden items-center gap-5 border-r border-line pr-5 xl:flex">
                 <div>
-                  <p className="text-[9px] font-semibold tracking-wide text-muted-foreground uppercase">
+                  <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
                     Omzet shift
                   </p>
                   <p className="mt-0.5 text-[15px] font-bold text-ink">
@@ -387,7 +387,7 @@ export function PosScreen({
                   </p>
                 </div>
                 <div>
-                  <p className="text-[9px] font-semibold tracking-wide text-muted-foreground uppercase">
+                  <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
                     Transaksi
                   </p>
                   <p className="mt-0.5 text-[15px] font-bold text-ink">
@@ -407,7 +407,7 @@ export function PosScreen({
               >
                 <ReceiptText className="size-4" />
                 {recentTransactions.length > 0 ? (
-                  <span className="absolute -top-0.5 -right-0.5 grid size-4 place-items-center rounded-full bg-brand text-[8px] font-bold text-white">
+                  <span className="absolute -top-1 -right-1 grid size-[18px] place-items-center rounded-full bg-brand text-xs font-bold text-white">
                     {Math.min(recentTransactions.length, 9)}
                   </span>
                 ) : null}
@@ -445,11 +445,11 @@ export function PosScreen({
                 {stock.length} produk
               </Badge>
             </div>
-            <p className="mt-1 text-[12px] text-muted-foreground sm:text-sm">
+            <p className="mt-1 text-xs text-muted-foreground sm:text-sm">
               Ketuk produk untuk menambah pesanan. Stok langsung menyesuaikan.
             </p>
           </div>
-          <div className="hidden items-center gap-2 rounded-full border border-line bg-white px-3 py-1.5 text-[10px] font-semibold text-muted-foreground sm:flex">
+          <div className="hidden items-center gap-2 rounded-full border border-line bg-white px-3 py-1.5 text-xs font-semibold text-muted-foreground sm:flex">
             <Sparkles className="size-3.5 text-brand" />
             {staffName} · buka {formatTime(initialShift.openedAt)}
           </div>
@@ -464,7 +464,7 @@ export function PosScreen({
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 placeholder="Cari snack atau minuman..."
-                className="h-[52px] rounded-2xl border-transparent bg-white pl-11 text-[14px] shadow-card focus:border-brand"
+                className="h-[52px] rounded-2xl border-transparent bg-white pl-11 text-base shadow-card focus:border-brand sm:text-sm"
                 aria-label="Cari produk"
               />
               {search ? (
@@ -492,21 +492,21 @@ export function PosScreen({
                     type="button"
                     onClick={() => setCategory(item)}
                     className={cn(
-                      "flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-2 text-[11px] font-semibold transition",
+                      "flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-2 text-sm font-semibold transition",
                       active
                         ? "border-espresso bg-espresso text-white shadow-sm"
                         : "border-line bg-white text-muted-foreground hover:border-[#d8c5b4] hover:text-ink",
                     )}
                   >
                     {item === "Semua" ? null : (
-                      <span className="text-[13px]">
+                      <span className="text-sm">
                         {categoryMeta(item).emoji}
                       </span>
                     )}
                     {item}
                     <span
                       className={cn(
-                        "grid min-w-4 place-items-center rounded-full px-1 text-[9px]",
+                        "grid min-w-5 place-items-center rounded-full px-1.5 text-xs",
                         active
                           ? "bg-white/15 text-white/80"
                           : "bg-[#f5ede4] text-[#8c7664]",
@@ -532,7 +532,7 @@ export function PosScreen({
                       disabled={soldOut}
                       onClick={() => addToCart(item)}
                       className={cn(
-                        "group relative flex min-h-[145px] flex-col overflow-hidden rounded-2xl border bg-white p-3 text-left shadow-[0_2px_10px_-6px_rgba(58,38,22,0.12)] transition-all duration-150 active:scale-[0.975] disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-[158px] sm:p-3.5",
+                        "group relative flex min-h-[160px] flex-col overflow-hidden rounded-2xl border bg-white p-3 text-left shadow-[0_2px_10px_-6px_rgba(58,38,22,0.12)] transition-all duration-150 active:scale-[0.975] disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-[168px] sm:p-3.5",
                         quantity > 0
                           ? "border-brand ring-2 ring-brand/10"
                           : "border-line hover:border-[#d8c5b4] hover:shadow-md",
@@ -543,13 +543,13 @@ export function PosScreen({
                           {meta.emoji}
                         </span>
                         {quantity > 0 ? (
-                          <span className="grid size-6 place-items-center rounded-full bg-brand text-[11px] font-bold text-white shadow-sm animate-pop">
+                          <span className="grid size-7 place-items-center rounded-full bg-brand text-xs font-bold text-white shadow-sm animate-pop">
                             {quantity}
                           </span>
                         ) : (
                           <span
                             className={cn(
-                              "grid size-6 place-items-center rounded-full border border-line bg-[#fffaf3] text-[#a8917d] transition group-hover:border-brand group-hover:bg-brand group-hover:text-white",
+                              "grid size-7 place-items-center rounded-full border border-line bg-[#fffaf3] text-[#a8917d] transition group-hover:border-brand group-hover:bg-brand group-hover:text-white",
                               soldOut && "opacity-40",
                             )}
                           >
@@ -559,21 +559,21 @@ export function PosScreen({
                       </div>
 
                       <div className="mt-2.5 min-w-0">
-                        <p className="line-clamp-2 text-[12px] leading-snug font-bold text-ink sm:text-[13px]">
+                        <p className="line-clamp-2 text-sm leading-snug font-semibold text-ink sm:text-base">
                           {item.productName}
                         </p>
-                        <p className="mt-0.5 text-[9px] text-muted-foreground sm:text-[10px]">
+                        <p className="mt-0.5 text-xs text-muted-foreground">
                           {item.category}
                         </p>
                       </div>
 
                       <div className="mt-auto flex w-full items-end justify-between gap-1 pt-3">
-                        <span className="text-[12px] font-extrabold tracking-[-0.01em] text-ink sm:text-[13px]">
+                        <span className="text-sm font-extrabold tracking-[-0.01em] text-ink sm:text-base">
                           {formatRupiah(item.unitPrice)}
                         </span>
                         <span
                           className={cn(
-                            "rounded-full px-1.5 py-1 text-[8px] leading-none font-bold sm:text-[9px]",
+                            "rounded-full px-2 py-0.5 text-xs leading-none font-bold",
                             soldOut
                               ? "bg-berry-soft text-berry"
                               : item.remaining <= 3
@@ -615,7 +615,7 @@ export function PosScreen({
                 <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-white text-brand shadow-sm">
                   <CircleAlert className="size-3.5" />
                 </span>
-                <p className="text-[10px] leading-relaxed text-[#907967] sm:text-[11px]">
+                <p className="text-xs leading-relaxed text-[#907967] sm:text-sm">
                   Stok di layar mengikuti transaksi yang tercatat. Kalau ada
                   perubahan stok mendadak, tutup shift dan cek kembali bersama
                   admin.
@@ -632,7 +632,7 @@ export function PosScreen({
                     <h2 className="font-display text-base font-bold text-ink">
                       Pesanan
                     </h2>
-                    <span className="grid min-w-5 place-items-center rounded-full bg-brand-soft px-1.5 py-0.5 text-[10px] font-bold text-brand-dark">
+                    <span className="grid min-w-5 place-items-center rounded-full bg-brand-soft px-1.5 py-0.5 text-xs font-bold text-brand-dark">
                       {itemCount}
                     </span>
                   </div>
@@ -640,7 +640,7 @@ export function PosScreen({
                     <button
                       type="button"
                       onClick={clearCart}
-                      className="text-[10px] font-semibold text-muted-foreground transition hover:text-berry"
+                      className="text-xs font-semibold text-muted-foreground transition hover:text-berry"
                     >
                       Kosongkan
                     </button>
@@ -663,10 +663,10 @@ export function PosScreen({
                       <span className="grid size-12 place-items-center rounded-2xl bg-[#f8f1e8] text-[#b29a86]">
                         <ShoppingBag className="size-5" />
                       </span>
-                      <p className="mt-3 text-[13px] font-bold text-ink">
+                      <p className="mt-3 text-sm font-bold text-ink">
                         Belum ada pesanan
                       </p>
-                      <p className="mt-1 max-w-[200px] text-[11px] leading-relaxed text-muted-foreground">
+                      <p className="mt-1 max-w-[220px] text-sm leading-relaxed text-muted-foreground">
                         Ketuk produk di sebelah kiri untuk memulai transaksi.
                       </p>
                     </div>
@@ -675,7 +675,7 @@ export function PosScreen({
 
                 <div className="border-t border-line/80 bg-[#fffaf3] px-4 py-3.5">
                   <div className="flex items-center justify-between">
-                    <span className="text-[12px] text-muted-foreground">
+                    <span className="text-sm text-muted-foreground">
                       Total · {itemCount} item
                     </span>
                     <span className="font-display text-xl font-extrabold tracking-[-0.02em] text-ink">
@@ -691,7 +691,7 @@ export function PosScreen({
                     <Banknote className="size-4.5" />
                     Bayar sekarang
                   </Button>
-                  <p className="mt-2 flex items-center justify-center gap-1.5 text-[9px] text-muted-foreground">
+                  <p className="mt-2 flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
                     <CheckCircle2 className="size-3 text-leaf" />
                     Tunai & QRIS tersedia
                   </p>
@@ -701,13 +701,13 @@ export function PosScreen({
               {recentTransactions.length > 0 ? (
                 <div className="mt-3 rounded-2xl border border-line bg-white px-4 py-3">
                   <div className="flex items-center justify-between">
-                    <p className="text-[11px] font-bold text-ink">
+                    <p className="text-sm font-bold text-ink">
                       Transaksi terakhir
                     </p>
                     <button
                       type="button"
                       onClick={() => setHistoryOpen(true)}
-                      className="text-[10px] font-semibold text-brand hover:text-brand-dark"
+                      className="text-xs font-semibold text-brand hover:text-brand-dark"
                     >
                       Lihat semua
                     </button>
@@ -719,19 +719,19 @@ export function PosScreen({
                         className="flex items-center justify-between gap-2"
                       >
                         <div className="min-w-0">
-                          <p className="truncate text-[10px] font-semibold text-ink">
+                          <p className="truncate text-xs font-semibold text-ink">
                             {transaction.items
                               .map((item) => item.productName)
                               .join(", ")}
                           </p>
-                          <p className="mt-0.5 text-[9px] text-muted-foreground">
+                          <p className="mt-0.5 text-xs text-muted-foreground">
                             {formatTime(transaction.createdAt)} ·{" "}
                             {transaction.paymentMethod === "CASH"
                               ? "Tunai"
                               : "QRIS"}
                           </p>
                         </div>
-                        <span className="shrink-0 text-[10px] font-bold text-ink">
+                        <span className="shrink-0 text-xs font-bold text-ink">
                           {formatRupiah(transaction.total)}
                         </span>
                       </div>
@@ -756,14 +756,14 @@ export function PosScreen({
             <span className="relative grid size-10 shrink-0 place-items-center rounded-xl bg-[#f7efe6] text-[#8b725d]">
               <ShoppingBag className="size-4.5" />
               {itemCount > 0 ? (
-                <span className="absolute -top-1 -right-1 grid min-w-4.5 place-items-center rounded-full bg-brand px-1 py-0.5 text-[8px] font-bold text-white">
+                <span className="absolute -top-1 -right-1 grid min-w-4.5 place-items-center rounded-full bg-brand px-1 py-0.5 text-xs font-bold text-white">
                   {itemCount}
                 </span>
               ) : null}
             </span>
             <span className="min-w-0">
-              <span className="block text-[9px] font-semibold text-muted-foreground">
-                {itemCount > 0 ? "Lihat pesanan" : "Total pesanan"}
+              <span className="block text-xs font-semibold text-muted-foreground">
+                {itemCount > 0 ? `${itemCount} item · Lihat pesanan` : "Total pesanan"}
               </span>
               <span className="block truncate font-display text-lg leading-tight font-bold text-ink">
                 {formatRupiah(total)}
@@ -812,7 +812,7 @@ export function PosScreen({
               />
             ))}
             <div className="flex items-center justify-between pt-4">
-              <span className="text-[12px] font-semibold text-muted-foreground">
+              <span className="text-sm font-semibold text-muted-foreground">
                 Total pembayaran
               </span>
               <span className="font-display text-2xl font-extrabold text-ink">
@@ -863,7 +863,7 @@ export function PosScreen({
       >
         <div className="space-y-5">
           <div className="rounded-2xl bg-espresso px-4 py-4 text-center text-white">
-            <p className="text-[10px] font-semibold tracking-[0.1em] text-white/40 uppercase">
+            <p className="text-xs font-semibold tracking-[0.1em] text-white/40 uppercase">
               Total tagihan
             </p>
             <p className="mt-1 font-display text-[2rem] leading-tight font-extrabold tracking-[-0.03em] text-white">
@@ -872,7 +872,7 @@ export function PosScreen({
           </div>
 
           <div>
-            <p className="mb-2 text-[11px] font-semibold text-muted-foreground">
+            <p className="mb-2 text-sm font-semibold text-muted-foreground">
               Metode pembayaran
             </p>
             <div className="grid grid-cols-2 gap-2 rounded-xl bg-[#f6eee5] p-1">
@@ -894,7 +894,7 @@ export function PosScreen({
                       }
                     }}
                     className={cn(
-                      "flex h-11 items-center justify-center gap-2 rounded-lg text-[13px] font-semibold transition",
+                      "flex min-h-11 items-center justify-center gap-2 rounded-lg text-sm font-semibold transition",
                       active
                         ? "bg-white text-ink shadow-sm"
                         : "text-muted-foreground hover:text-ink",
@@ -911,7 +911,7 @@ export function PosScreen({
           {paymentMethod === "CASH" ? (
             <>
               <div>
-                <label className="mb-2 block text-[11px] font-semibold text-muted-foreground">
+                <label className="mb-2 block text-sm font-semibold text-muted-foreground">
                   Uang tunai diterima
                 </label>
                 <MoneyInput
@@ -940,7 +940,7 @@ export function PosScreen({
                           setPaymentError(null);
                         }}
                         className={cn(
-                          "rounded-lg border px-1.5 py-2 text-[10px] font-semibold transition",
+                          "min-h-11 rounded-lg border px-1.5 py-2 text-xs font-semibold transition",
                           active
                             ? "border-brand bg-brand-soft text-brand-dark"
                             : "border-line bg-white text-muted-foreground hover:border-[#d8c5b4]",
@@ -961,7 +961,7 @@ export function PosScreen({
               >
                 <span
                   className={cn(
-                    "text-[12px] font-semibold",
+                    "text-sm font-semibold",
                     cashReceived >= total ? "text-leaf" : "text-berry",
                   )}
                 >
@@ -983,10 +983,10 @@ export function PosScreen({
                 <span className="mx-auto grid size-10 place-items-center rounded-xl bg-white text-ink shadow-sm">
                   <QrCode className="size-5" />
                 </span>
-                <p className="mt-2 text-[12px] font-bold text-ink">
+                <p className="mt-2 text-sm font-bold text-ink">
                   Pembayaran QRIS
                 </p>
-                <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+                <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
                   Pastikan notifikasi dana masuk sudah muncul sebelum menekan
                   tombol bayar. Transaksi QRIS akan dicocokkan admin dengan
                   mutasi rekening.
@@ -995,7 +995,7 @@ export function PosScreen({
               <div>
                 <label
                   htmlFor="qris-reference"
-                  className="mb-1.5 flex items-center justify-between text-[11px] font-semibold text-muted-foreground"
+                  className="mb-1.5 flex items-center justify-between text-sm font-semibold text-muted-foreground"
                 >
                   <span>No. referensi / RRN QRIS</span>
                   <span className="font-normal">Opsional</span>
@@ -1014,7 +1014,7 @@ export function PosScreen({
                     if (event.key === "Enter") void handlePayment();
                   }}
                 />
-                <p className="mt-1 text-[10px] text-muted-foreground">
+                <p className="mt-1 text-xs text-muted-foreground">
                   Isi 4–12 digit terakhir RRN agar admin mudah mencocokkan mutasi.
                   Kosongkan hanya jika tidak sempat tercatat; laporan akan menandainya.
                 </p>
@@ -1023,7 +1023,7 @@ export function PosScreen({
           )}
 
           {paymentError ? (
-            <div className="flex items-start gap-2 rounded-xl border border-berry/15 bg-berry-soft px-3 py-2.5 text-[11px] leading-relaxed text-berry">
+            <div className="flex items-start gap-2 rounded-xl border border-berry/15 bg-berry-soft px-3 py-2.5 text-sm leading-relaxed text-berry">
               <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
               <span>{paymentError}</span>
             </div>
@@ -1050,13 +1050,13 @@ export function PosScreen({
             <div className="mx-auto grid size-16 place-items-center rounded-full bg-leaf-soft">
               <CheckCircle2 className="size-8 text-leaf" />
             </div>
-            <p className="mt-4 text-[11px] font-semibold tracking-[0.1em] text-muted-foreground uppercase">
+            <p className="mt-4 text-xs font-semibold tracking-[0.1em] text-muted-foreground uppercase">
               Total dibayar
             </p>
             <p className="mt-1 font-display text-[2.2rem] leading-tight font-extrabold tracking-[-0.03em] text-ink">
               {formatRupiah(successPayment.total)}
             </p>
-            <div className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-[#f5ede4] px-2.5 py-1 text-[10px] font-semibold text-[#7d6552]">
+            <div className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-[#f5ede4] px-2.5 py-1 text-xs font-semibold text-[#7d6552]">
               {successPayment.paymentMethod === "CASH" ? (
                 <Banknote className="size-3" />
               ) : (
@@ -1068,13 +1068,13 @@ export function PosScreen({
             <div className="mt-5 space-y-2 rounded-2xl bg-[#fff8ef] px-4 py-3.5 text-left">
               {successPayment.paymentMethod === "CASH" ? (
                 <>
-                  <div className="flex items-center justify-between text-[11px]">
+                  <div className="flex items-center justify-between text-sm">
                     <span className="text-muted-foreground">Uang diterima</span>
                     <span className="font-semibold text-ink">
                       {formatRupiah(successPayment.cashReceived)}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between text-[11px]">
+                  <div className="flex items-center justify-between text-sm">
                     <span className="text-muted-foreground">Kembalian</span>
                     <span className="font-bold text-leaf">
                       {formatRupiah(successPayment.changeAmount)}
@@ -1082,14 +1082,14 @@ export function PosScreen({
                   </div>
                 </>
               ) : (
-                <div className="flex items-center justify-between text-[11px]">
+                <div className="flex items-center justify-between text-sm">
                   <span className="text-muted-foreground">Referensi QRIS</span>
                   <span className="font-semibold text-ink">
                     {successPayment.qrisReference ?? "Belum diisi"}
                   </span>
                 </div>
               )}
-              <div className="flex items-center justify-between border-t border-dashed border-[#e4d4c4] pt-2 text-[10px]">
+              <div className="flex items-center justify-between border-t border-dashed border-[#e4d4c4] pt-2 text-xs">
                 <span className="text-muted-foreground">No. invoice</span>
                 <span className="font-semibold text-ink">
                   {successPayment.invoiceNumber}
@@ -1097,7 +1097,7 @@ export function PosScreen({
               </div>
             </div>
 
-            <p className="mt-3 text-[10px] text-muted-foreground">
+            <p className="mt-3 text-xs text-muted-foreground">
               Jangan lupa serahkan kembalian ke pelanggan.
             </p>
           </div>
@@ -1120,12 +1120,12 @@ export function PosScreen({
                   <ReceiptText className="size-3.5" />
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-[12px] font-semibold text-ink">
+                  <p className="truncate text-sm font-semibold text-ink">
                     {transaction.items
                       .map((item) => `${item.productName} ×${item.quantity}`)
                       .join(", ")}
                   </p>
-                  <p className="mt-0.5 text-[10px] text-muted-foreground">
+                  <p className="mt-0.5 text-xs text-muted-foreground">
                     {formatTime(transaction.createdAt)} ·{" "}
                     {transaction.invoiceNumber}
                     {transaction.paymentMethod === "QRIS"
@@ -1136,17 +1136,17 @@ export function PosScreen({
                   </p>
                 </div>
                 <div className="shrink-0 text-right">
-                  <p className="text-[12px] font-bold text-ink">
+                  <p className="text-sm font-bold text-ink">
                     {formatRupiah(transaction.total)}
                   </p>
-                  <span className="mt-0.5 inline-flex rounded-full bg-[#f5ede4] px-1.5 py-0.5 text-[8px] font-bold text-[#816b59]">
+                  <span className="mt-0.5 inline-flex rounded-full bg-[#f5ede4] px-1.5 py-0.5 text-xs font-bold text-[#816b59]">
                     {transaction.paymentMethod === "CASH" ? "Tunai" : "QRIS"}
                   </span>
                 </div>
               </div>
             ))}
             {totals.totalTransactions > recentTransactions.length ? (
-              <p className="pt-3 text-center text-[10px] text-muted-foreground">
+              <p className="pt-3 text-center text-xs text-muted-foreground">
                 Menampilkan {recentTransactions.length} transaksi terbaru dari{" "}
                 {totals.totalTransactions} transaksi.
               </p>
@@ -1193,10 +1193,10 @@ export function PosScreen({
             <Wallet className="size-5" />
           </span>
           <div>
-            <p className="text-[13px] font-bold text-ink">
+            <p className="text-sm font-bold text-ink">
               Ringkasan akan otomatis dihitung
             </p>
-            <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+            <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
               Sistem akan menghitung omzet, jumlah transaksi, dan kas
               seharusnya. Kamu tinggal memasukkan uang fisik yang ada di
               gerobak.
@@ -1204,13 +1204,13 @@ export function PosScreen({
           </div>
         </div>
         {itemCount > 0 ? (
-          <div className="mt-3 flex items-start gap-2 rounded-xl border border-[#f0dca9] bg-sun-soft px-3 py-2.5 text-[11px] text-[#81631b]">
+          <div className="mt-3 flex items-start gap-2 rounded-xl border border-[#f0dca9] bg-sun-soft px-3 py-2.5 text-sm text-[#81631b]">
             <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
             Masih ada {itemCount} item di keranjang yang belum dibayar. Item ini
             tidak akan tercatat.
           </div>
         ) : null}
-        <div className="mt-3 flex items-center justify-between rounded-xl border border-line px-3 py-2.5 text-[11px]">
+        <div className="mt-3 flex items-center justify-between rounded-xl border border-line px-3 py-2.5 text-sm">
           <span className="text-muted-foreground">Omzet sementara</span>
           <span className="font-bold text-ink">
             {formatRupiah(totals.totalSales)}
@@ -1224,10 +1224,10 @@ export function PosScreen({
 function MobileStat({ label, value }: { label: string; value: string }) {
   return (
     <div className="shrink-0">
-      <p className="text-[8px] font-semibold tracking-wide text-muted-foreground uppercase">
+      <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
         {label}
       </p>
-      <p className="mt-0.5 text-[11px] font-bold whitespace-nowrap text-ink">
+      <p className="mt-0.5 text-sm font-bold whitespace-nowrap text-ink">
         {value}
       </p>
     </div>
@@ -1246,47 +1246,47 @@ function CartLine({
   return (
     <div className="flex gap-2.5 py-3">
       <div className="min-w-0 flex-1">
-        <p className="line-clamp-1 text-[12px] font-bold text-ink">
+        <p className="line-clamp-1 text-sm font-bold text-ink">
           {line.productName}
         </p>
-        <p className="mt-0.5 text-[10px] text-muted-foreground">
+        <p className="mt-0.5 text-xs text-muted-foreground">
           {formatRupiah(line.unitPrice)} · sisa {line.remaining}
         </p>
-        <div className="mt-1.5 flex items-center gap-1.5">
+        <div className="mt-1.5 flex items-center gap-2">
           <button
             type="button"
             onClick={() => onChange(-1)}
-            className="grid size-8 place-items-center rounded-md border border-line bg-white text-muted-foreground transition hover:bg-[#f5ece2] hover:text-ink"
+            className="grid size-10 place-items-center rounded-lg border border-line bg-white text-muted-foreground transition hover:bg-[#f5ece2] hover:text-ink"
             aria-label={`Kurangi ${line.productName}`}
           >
-            <Minus className="size-3.5" />
+            <Minus className="size-4" />
           </button>
-          <span className="min-w-5 text-center text-[11px] font-bold text-ink">
+          <span className="min-w-6 text-center text-sm font-bold text-ink">
             {line.quantity}
           </span>
           <button
             type="button"
             onClick={() => onChange(1)}
             disabled={line.quantity >= line.remaining}
-            className="grid size-8 place-items-center rounded-md border border-line bg-white text-muted-foreground transition hover:bg-[#f5ece2] hover:text-ink disabled:opacity-40"
+            className="grid size-10 place-items-center rounded-lg border border-line bg-white text-muted-foreground transition hover:bg-[#f5ece2] hover:text-ink disabled:opacity-40"
             aria-label={`Tambah ${line.productName}`}
           >
-            <Plus className="size-3.5" />
+            <Plus className="size-4" />
           </button>
           {mobile ? (
             <button
               type="button"
               onClick={() => onChange(-line.quantity)}
-              className="ml-1 grid size-8 place-items-center rounded-md text-muted-foreground transition hover:bg-berry-soft hover:text-berry"
+              className="ml-1 grid size-10 place-items-center rounded-lg text-muted-foreground transition hover:bg-berry-soft hover:text-berry"
               aria-label={`Hapus ${line.productName}`}
             >
-              <Trash2 className="size-3.5" />
+              <Trash2 className="size-4" />
             </button>
           ) : null}
         </div>
       </div>
       <div className="shrink-0 text-right">
-        <p className="text-[12px] font-bold text-ink">
+        <p className="text-sm font-bold text-ink">
           {formatRupiah(line.quantity * line.unitPrice)}
         </p>
       </div>

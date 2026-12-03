@@ -125,7 +125,7 @@ export function CloseShiftForm({
             <h2 className="font-display text-base font-bold text-ink">
               Hitung fisik & setoran
             </h2>
-            <p className="text-[10px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               Hitung uang di laci dan sisa barang sebelum serah-terima
             </p>
           </div>
@@ -147,7 +147,7 @@ export function CloseShiftForm({
             }}
             size="lg"
           />
-          <p className="mt-1.5 text-[10px] text-muted-foreground">
+          <p className="mt-1.5 text-xs text-muted-foreground">
             Hitung lembar uang fisik di gerobak. Setoran akhir akan diverifikasi admin.
           </p>
         </div>
@@ -164,7 +164,7 @@ export function CloseShiftForm({
                   : "border-berry/15 bg-berry-soft",
           )}
         >
-          <div className="flex items-center justify-between">
+          <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-2">
               <Scale
                 className={cn(
@@ -181,7 +181,7 @@ export function CloseShiftForm({
               <div>
                 <p
                   className={cn(
-                    "text-[11px] font-bold",
+                    "text-sm font-bold",
                     !cashTouched
                       ? "text-muted-foreground"
                       : difference === 0
@@ -194,7 +194,7 @@ export function CloseShiftForm({
                   {cashTouched ? differenceLabel : "Selisih kas"}
                 </p>
                 {!cashTouched ? (
-                  <p className="mt-0.5 text-[9px] text-muted-foreground">
+                  <p className="mt-0.5 text-xs text-muted-foreground">
                     Akan dihitung setelah uang diisi
                   </p>
                 ) : null}
@@ -202,7 +202,7 @@ export function CloseShiftForm({
             </div>
             <p
               className={cn(
-                "font-display text-lg font-extrabold",
+                "font-display text-xl font-extrabold whitespace-nowrap",
                 !cashTouched
                   ? "text-[#b4a493]"
                   : difference === 0
@@ -217,7 +217,7 @@ export function CloseShiftForm({
                 : "—"}
             </p>
           </div>
-          <div className="mt-2.5 flex items-center justify-between border-t border-current/10 pt-2 text-[10px]">
+          <div className="mt-2.5 flex items-center justify-between gap-3 border-t border-current/10 pt-2 text-xs">
             <span className="text-muted-foreground">Kas seharusnya</span>
             <span className="font-semibold text-ink">
               {formatRupiah(expectedCash)}
@@ -227,14 +227,14 @@ export function CloseShiftForm({
 
         <div className="rounded-2xl border border-line bg-[#fffaf3] p-3.5">
           <div className="flex items-center justify-between gap-2">
-            <span className="flex items-center gap-1.5 text-[11px] font-bold text-ink">
-              <Boxes className="size-3.5 text-brand" />
+            <span className="flex items-center gap-1.5 text-sm font-bold text-ink">
+              <Boxes className="size-4 text-brand" />
               Hitung sisa stok fisik <span className="text-brand">*</span>
             </span>
             <button
               type="button"
               onClick={fillRecordedStock}
-              className="text-[10px] font-semibold text-brand hover:underline"
+              className="min-h-9 text-xs font-semibold text-brand hover:underline"
             >
               Sesuai catatan
             </button>
@@ -246,10 +246,10 @@ export function CloseShiftForm({
                 className="flex items-center justify-between gap-2 rounded-xl bg-white px-2.5 py-2 border border-line/70"
               >
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-[11px] font-semibold text-ink">
+                  <p className="truncate text-sm font-semibold text-ink">
                     {item.productName}
                   </p>
-                  <p className="text-[9px] text-muted-foreground">
+                  <p className="text-xs text-muted-foreground">
                     Catatan: {item.remaining} pcs
                     {item.diff !== null && item.diff !== 0 ? (
                       <span
@@ -278,13 +278,13 @@ export function CloseShiftForm({
                   }}
                   placeholder="Fisik"
                   aria-label={`Stok fisik ${item.productName}`}
-                  className="h-9 w-20 rounded-lg px-2 text-right text-[12px]"
+                  className="h-11 w-20 rounded-lg px-2 text-right text-base sm:text-sm"
                 />
               </div>
             ))}
           </div>
           {stockVarianceItems.length > 0 ? (
-            <p className="mt-2 text-[10px] text-[#8a6107]">
+            <p className="mt-2 text-xs text-[#8a6107]">
               Ada selisih stok fisik pada {stockVarianceItems.length} produk. Jelaskan di catatan shift bila barang rusak/retur.
             </p>
           ) : null}
@@ -307,7 +307,7 @@ export function CloseShiftForm({
         </Field>
 
         {error ? (
-          <div className="flex items-start gap-2 rounded-xl bg-berry-soft px-3 py-2.5 text-[11px] leading-relaxed text-berry">
+          <div className="flex items-start gap-2 rounded-xl bg-berry-soft px-3 py-2.5 text-sm leading-relaxed text-berry">
             <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
             <span>{error}</span>
           </div>
@@ -324,8 +324,8 @@ export function CloseShiftForm({
           Tutup shift & ajukan setoran
         </Button>
 
-        <div className="flex items-start gap-2 rounded-xl bg-[#f8f1e8] px-3 py-2.5 text-[10px] leading-relaxed text-muted-foreground">
-          <Banknote className="mt-0.5 size-3.5 shrink-0 text-[#a38d79]" />
+        <div className="flex items-start gap-2 rounded-xl bg-[#f8f1e8] px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
+          <Banknote className="mt-0.5 size-4 shrink-0 text-[#a38d79]" />
           Setelah shift ditutup, serahkan kas fisik dan sisa stok ke admin untuk diverifikasi.
         </div>
       </div>

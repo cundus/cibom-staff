@@ -68,7 +68,7 @@ export default async function HistoryPage() {
     <div className="space-y-5 animate-fade-up sm:space-y-6">
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
         <div>
-          <div className="mb-1.5 flex items-center gap-2 text-[11px] font-bold tracking-[0.12em] text-brand uppercase">
+          <div className="mb-1.5 flex items-center gap-2 text-xs font-bold tracking-[0.12em] text-brand uppercase">
             <History className="size-3.5" />
             Catatan jualanmu
           </div>
@@ -101,15 +101,15 @@ export default async function HistoryPage() {
             <Store className="size-4.5" />
           </span>
           <div className="min-w-0 flex-1">
-            <p className="text-[10px] font-bold tracking-[0.08em] text-brand uppercase">
+            <p className="text-xs font-bold tracking-[0.08em] text-brand uppercase">
               Shift sedang berjalan
             </p>
-            <p className="mt-0.5 truncate text-[13px] font-bold text-ink">
+            <p className="mt-0.5 truncate text-sm font-bold text-ink">
               {activeShift.branch.name} ·{" "}
               {formatRupiah(activeShift.totals.totalSales)}
             </p>
           </div>
-          <span className="flex shrink-0 items-center gap-1 text-[11px] font-bold text-brand">
+          <span className="flex shrink-0 items-center gap-1 text-xs font-bold text-brand">
             Buka kasir
             <ChevronRight className="size-3.5 transition group-hover:translate-x-0.5" />
           </span>
@@ -164,10 +164,10 @@ export default async function HistoryPage() {
           {groups.map((group) => (
             <section key={group.label}>
               <div className="mb-2.5 flex items-center justify-between">
-                <h2 className="text-[11px] font-bold tracking-[0.1em] text-muted-foreground uppercase">
+                <h2 className="text-xs font-bold tracking-[0.1em] text-muted-foreground uppercase">
                   {group.label}
                 </h2>
-                <span className="text-[10px] text-muted-foreground">
+                <span className="text-xs text-muted-foreground">
                   {group.shifts.length} shift
                 </span>
               </div>
@@ -187,7 +187,7 @@ export default async function HistoryPage() {
                             day: "numeric",
                           }).format(new Date(shift.openedAt))}
                         </span>
-                        <span className="mt-0.5 text-[8px] font-semibold tracking-wide text-muted-foreground uppercase">
+                        <span className="mt-0.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
                           {new Intl.DateTimeFormat("id-ID", {
                             timeZone: "Asia/Jakarta",
                             month: "short",
@@ -197,7 +197,7 @@ export default async function HistoryPage() {
 
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <p className="truncate text-[13px] font-bold text-ink">
+                          <p className="truncate text-sm font-bold text-ink">
                             {shift.branchName}
                           </p>
                           <Badge
@@ -210,11 +210,11 @@ export default async function HistoryPage() {
                             <ReversalBadge
                               kind="reopened"
                               count={shift.reopenCount}
-                              className="px-1.5 py-0.5 text-[8px]"
+                              className="px-1.5 py-0.5 text-xs"
                             />
                           ) : null}
                         </div>
-                        <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-muted-foreground">
+                        <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
                           <span className="flex items-center gap-1">
                             <Clock3 className="size-3" />
                             {formatTime(shift.openedAt)}
@@ -233,8 +233,8 @@ export default async function HistoryPage() {
                         <p className="font-display text-base font-extrabold tracking-[-0.01em] text-ink sm:text-lg">
                           {formatRupiah(shift.totalSales)}
                         </p>
-                        <p className="mt-0.5 flex items-center justify-end gap-1 text-[9px] text-muted-foreground">
-                          <Wallet className="size-2.5" />
+                        <p className="mt-0.5 flex items-center justify-end gap-1 text-xs text-muted-foreground">
+                          <Wallet className="size-3" />
                           {difference === 0
                             ? "kas pas"
                             : `selisih ${formatRupiah(difference)}`}
@@ -248,8 +248,8 @@ export default async function HistoryPage() {
             </section>
           ))}
 
-          <div className="flex items-center justify-center gap-1.5 pb-2 text-[10px] text-muted-foreground">
-            <CalendarDays className="size-3.5" />
+          <div className="flex items-center justify-center gap-1.5 pb-2 text-xs text-muted-foreground">
+            <CalendarDays className="size-4" />
             Menampilkan {closedShifts.length} shift terakhir
           </div>
         </div>
@@ -274,7 +274,7 @@ function Summary({
   return (
     <div className={`card-flat p-3.5 ${className ?? ""}`}>
       <div className="flex items-center justify-between gap-2">
-        <p className="text-[10px] font-semibold text-muted-foreground">{label}</p>
+        <p className="text-xs font-semibold text-muted-foreground">{label}</p>
         <span className="grid size-7 place-items-center rounded-lg bg-[#f8f1e8] text-[#8d7662]">
           {icon}
         </span>
@@ -282,7 +282,7 @@ function Summary({
       <p className="mt-2 truncate font-display text-lg font-bold tracking-[-0.01em] text-ink sm:text-xl">
         {value}
       </p>
-      {hint ? <p className="mt-0.5 text-[9px] text-muted-foreground">{hint}</p> : null}
+      {hint ? <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p> : null}
     </div>
   );
 }

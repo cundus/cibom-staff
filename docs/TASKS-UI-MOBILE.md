@@ -12,7 +12,7 @@ Dokumen ini memfokuskan perbaikan keterbacaan teks dan intuisi navigasi/alur di 
 | --- | --- | --- | --- | --- | --- |
 | U01 | Fondasi Tipografi, Viewport & Komponen UI Inti | P1 | M | `layout.tsx`, `globals.css`, `ui/*` | [x] |
 | U02 | Navigasi Mobile & Sheet Menu yang Intuitif | P1 | M | `app-shell.tsx`, `report-mobile-nav.tsx`, `finance-page.tsx` | [x] |
-| U03 | Pengalaman Mobile Alur Kasir & Shift (POS, Buka/Tutup Shift, Pengeluaran) | P1 | L | `pos-screen.tsx`, `open-shift-form.tsx`, `close-shift-form.tsx`, `shift-expenses.tsx`, `dashboard`, `riwayat` | [ ] |
+| U03 | Pengalaman Mobile Alur Kasir & Shift (POS, Buka/Tutup Shift, Pengeluaran) | P1 | L | `pos-screen.tsx`, `open-shift-form.tsx`, `close-shift-form.tsx`, `shift-expenses.tsx`, `dashboard`, `riwayat` | [x] |
 | U04 | Filter, Kartu KPI & Tabel Mobile untuk Laporan & Keuangan | P1 | L | `report-page.tsx`, `finance-page.tsx`, `data-table.tsx`, `/admin/laporan/**`, `/admin/keuangan/**` | [ ] |
 | U05 | Halaman Admin Operasional Mobile (Ringkasan, Persetujuan & Data Master) | P2 | M | `/admin/page.tsx`, `/admin/persetujuan/**`, `/admin/produk`, `/admin/staff`, `/admin/cabang`, `/admin/kategori-pengeluaran` | [ ] |
 | U06 | Audit Akhir Mobile (Profil, Login, Detail Shift/Transaksi & Verifikasi Tanpa `text-[10px]`) | P2 | S | `login`, `profil`, `shifts/[id]`, `audit`, cek regresi | [ ] |
@@ -104,10 +104,10 @@ Urutan eksekusi yang disarankan: **U01 → U02 → U03 → U04 → U05 → U06**
    - Kartu riwayat shift di HP tampilkan 2–3 metrik kunci (tanggal/cabang, omzet, status setoran) dengan ukuran teks nyaman dibaca.
 
 ### Checklist U03
-- [ ] `pos-screen.tsx` bebas `text-[10px]`/`text-[11px]`; kartu produk, qty stepper, dan checkout nyaman dipakai 1 tangan di HP.
-- [ ] `open-shift-form.tsx`, `close-shift-form.tsx`, `shift-expenses.tsx` rapi & jelas di viewport `360px–430px`.
-- [ ] `dashboard/page.tsx` dan `riwayat/page.tsx` bebas teks kekecilan dan alur CTA langsung terbaca.
-- [ ] `pnpm typecheck`, `pnpm lint`, `pnpm build` lulus.
+- [x] `pos-screen.tsx` bebas `text-[10px]`/`text-[11px]`; kartu produk, qty stepper, dan checkout nyaman dipakai 1 tangan di HP.
+- [x] `open-shift-form.tsx`, `close-shift-form.tsx`, `shift-expenses.tsx` rapi & jelas di viewport `360px–430px`.
+- [x] `dashboard/page.tsx` dan `riwayat/page.tsx` bebas teks kekecilan dan alur CTA langsung terbaca.
+- [x] `pnpm typecheck`, `pnpm lint`, `pnpm build` lulus.
 
 ---
 

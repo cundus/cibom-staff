@@ -46,7 +46,7 @@ export default async function DashboardPage() {
     <div className="space-y-5 animate-fade-up sm:space-y-6">
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
         <div>
-          <div className="mb-1.5 flex items-center gap-2 text-[11px] font-bold tracking-[0.12em] text-brand uppercase">
+          <div className="mb-1.5 flex items-center gap-2 text-xs font-bold tracking-[0.12em] text-brand uppercase">
             <span className="size-1.5 rounded-full bg-brand" />
             {formatLongDate(new Date())}
           </div>
@@ -77,14 +77,14 @@ export default async function DashboardPage() {
           <div className="relative grid gap-6 lg:grid-cols-[1.35fr_1fr] lg:items-center">
             <div>
               <div className="flex flex-wrap items-center gap-2.5">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 text-[10px] font-bold tracking-[0.08em] text-white uppercase backdrop-blur">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 text-xs font-bold tracking-[0.08em] text-white uppercase backdrop-blur">
                   <span className="relative flex size-1.5">
                     <span className="absolute inline-flex size-full animate-ping rounded-full bg-[#7ce2b0] opacity-60" />
                     <span className="relative inline-flex size-1.5 rounded-full bg-[#7ce2b0]" />
                   </span>
                   Shift berjalan
                 </span>
-                <span className="text-[11px] text-white/45">
+                <span className="text-xs text-white/60">
                   {formatTime(activeShift.openedAt)} · {shiftDuration(activeShift.openedAt)}
                 </span>
               </div>
@@ -94,7 +94,7 @@ export default async function DashboardPage() {
                   <Store className="size-[18px]" />
                 </span>
                 <div>
-                  <p className="text-[11px] text-white/45">Cabang aktif</p>
+                  <p className="text-xs text-white/60">Cabang aktif</p>
                   <h2 className="font-display text-lg leading-tight font-bold text-white">
                     {activeShift.branch.name}
                   </h2>
@@ -102,7 +102,7 @@ export default async function DashboardPage() {
               </div>
 
               <div className="mt-6">
-                <p className="text-[11px] font-medium tracking-[0.06em] text-white/45 uppercase">
+                <p className="text-xs font-medium tracking-[0.06em] text-white/60 uppercase">
                   Omzet shift ini
                 </p>
                 <p className="mt-1 font-display text-[clamp(2.3rem,6vw,3.4rem)] leading-none font-extrabold tracking-[-0.035em] text-white">
@@ -166,13 +166,13 @@ export default async function DashboardPage() {
                     <item.icon className="size-4" />
                   </span>
                   <div className="min-w-0">
-                    <p className="text-[10px] leading-tight text-white/40">
+                    <p className="text-xs leading-tight text-white/55">
                       {item.label}
                     </p>
                     <p className="mt-0.5 truncate font-display text-[15px] leading-tight font-bold text-white sm:text-lg">
                       {item.value}
                     </p>
-                    <p className="mt-0.5 hidden text-[10px] text-white/30 sm:block">
+                    <p className="mt-0.5 hidden text-xs text-white/45 sm:block">
                       {item.sub}
                     </p>
                   </div>
@@ -194,7 +194,7 @@ export default async function DashboardPage() {
                 Siap jualan?
                 <br className="hidden sm:block" /> Buka shift dulu, yuk.
               </h2>
-              <p className="mt-2.5 max-w-md text-[13px] leading-relaxed text-[#7e6756] sm:text-sm">
+              <p className="mt-2.5 max-w-md text-sm leading-relaxed text-[#7e6756]">
                 Isi cabang, modal kas, dan stok hari ini. Setelah itu kamu
                 langsung bisa mencatat transaksi dari HP.
               </p>
@@ -207,7 +207,7 @@ export default async function DashboardPage() {
                   Buka shift sekarang
                   <ArrowRight className="size-4" />
                 </Link>
-                <span className="text-center text-[11px] text-[#9b8574] sm:text-left">
+                <span className="text-center text-xs text-[#9b8574] sm:text-left">
                   ± 2 menit · bisa tambah produk baru
                 </span>
               </div>
@@ -221,10 +221,10 @@ export default async function DashboardPage() {
                       <Store className="size-4" />
                     </span>
                     <div>
-                      <p className="text-[11px] font-bold text-ink">
+                      <p className="text-xs font-bold text-ink">
                         Buka shift
                       </p>
-                      <p className="text-[9px] text-muted-foreground">3 langkah singkat</p>
+                      <p className="text-xs text-muted-foreground">3 langkah singkat</p>
                     </div>
                   </div>
                   <Sparkles className="size-4 text-brand" />
@@ -240,7 +240,7 @@ export default async function DashboardPage() {
                       className="flex items-center gap-2.5 rounded-xl border border-[#f3e6d9] bg-[#fffbf5] px-2.5 py-2"
                     >
                       <span
-                        className={`grid size-5 place-items-center rounded-full text-[9px] font-bold ${
+                        className={`grid size-6 place-items-center rounded-full text-xs font-bold ${
                           step.done
                             ? "bg-leaf text-white"
                             : "border border-[#dec8b3] bg-white text-muted-foreground"
@@ -252,14 +252,14 @@ export default async function DashboardPage() {
                           index + 1
                         )}
                       </span>
-                      <span className="text-[10px] font-semibold text-ink">
+                      <span className="text-xs font-semibold text-ink">
                         {step.label}
                       </span>
                     </div>
                   ))}
                 </div>
               </div>
-              <div className="absolute -right-3 -bottom-3 rotate-[-4deg] rounded-xl bg-espresso px-3 py-2 text-[10px] font-bold text-white shadow-lg">
+              <div className="absolute -right-3 -bottom-3 rotate-[-4deg] rounded-xl bg-espresso px-3 py-2 text-xs font-bold text-white shadow-lg">
                 Siap dalam 2 menit ⚡
               </div>
             </div>
@@ -312,14 +312,14 @@ export default async function DashboardPage() {
               <h2 className="font-display text-base font-bold text-ink">
                 Transaksi terakhir
               </h2>
-              <p className="mt-0.5 text-[11px] text-muted-foreground">
+              <p className="mt-0.5 text-xs text-muted-foreground">
                 {activeShift ? activeShift.branch.name : "Belum ada shift aktif"}
               </p>
             </div>
             {activeShift ? (
               <Link
                 href="/shift/pos"
-                className="flex items-center gap-1 text-[11px] font-bold text-brand transition hover:text-brand-dark"
+                className="flex items-center gap-1 text-xs font-bold text-brand transition hover:text-brand-dark"
               >
                 Buka kasir
                 <ChevronRight className="size-3.5" />
@@ -338,22 +338,22 @@ export default async function DashboardPage() {
                     <ReceiptText className="size-4" />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-[13px] font-semibold text-ink">
+                    <p className="truncate text-sm font-semibold text-ink">
                       {transaction.items
                         .map((item) => `${item.productName} ×${item.quantity}`)
                         .join(", ") || "Transaksi"}
                     </p>
-                    <p className="mt-0.5 flex items-center gap-1.5 text-[10px] text-muted-foreground">
+                    <p className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
                       {formatTime(transaction.createdAt)}
                       <span className="size-0.5 rounded-full bg-muted/50" />
                       {transaction.invoiceNumber}
                     </p>
                   </div>
                   <div className="shrink-0 text-right">
-                    <p className="text-[13px] font-bold text-ink">
+                    <p className="text-sm font-bold text-ink">
                       {formatRupiah(transaction.total)}
                     </p>
-                    <span className="mt-1 inline-flex rounded-full bg-[#f5ede4] px-2 py-0.5 text-[9px] font-bold text-[#816b59]">
+                    <span className="mt-1 inline-flex rounded-full bg-[#f5ede4] px-2 py-0.5 text-xs font-bold text-[#816b59]">
                       {transaction.paymentMethod === "CASH" ? "Tunai" : "QRIS"}
                     </span>
                   </div>
@@ -405,7 +405,7 @@ export default async function DashboardPage() {
                   <h2 className="font-display text-base font-bold text-ink">
                     Shift terakhir
                   </h2>
-                  <p className="mt-0.5 text-[11px] text-muted-foreground">
+                  <p className="mt-0.5 text-xs text-muted-foreground">
                     {formatDate(data.lastClosed.openedAt)}
                   </p>
                 </div>
@@ -423,13 +423,13 @@ export default async function DashboardPage() {
               </div>
 
               <div className="mt-4 rounded-2xl bg-[#fff7ee] p-3.5">
-                <p className="text-[10px] font-semibold text-[#9b7e66]">
+                <p className="text-xs font-semibold text-[#9b7e66]">
                   Omzet shift
                 </p>
                 <p className="mt-1 font-display text-2xl font-extrabold tracking-[-0.02em] text-ink">
                   {formatRupiah(data.lastClosed.totalSales)}
                 </p>
-                <div className="mt-3 grid grid-cols-2 gap-2 text-[10px]">
+                <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
                   <div className="rounded-lg bg-white/80 px-2.5 py-2">
                     <p className="text-muted-foreground">Transaksi</p>
                     <p className="mt-0.5 font-bold text-ink">
@@ -452,13 +452,13 @@ export default async function DashboardPage() {
               </div>
 
               <div className="mt-3 flex items-center justify-between gap-2">
-                <span className="flex min-w-0 items-center gap-1.5 truncate text-[11px] text-muted-foreground">
+                <span className="flex min-w-0 items-center gap-1.5 truncate text-xs text-muted-foreground">
                   <Store className="size-3.5 shrink-0" />
                   {data.lastClosed.branchName}
                 </span>
                 <Link
                   href={`/shifts/${data.lastClosed.id}`}
-                  className="flex shrink-0 items-center gap-1 text-[11px] font-bold text-brand hover:text-brand-dark"
+                  className="flex shrink-0 items-center gap-1 text-xs font-bold text-brand hover:text-brand-dark"
                 >
                   Lihat ringkasan
                   <ChevronRight className="size-3.5" />
@@ -470,7 +470,7 @@ export default async function DashboardPage() {
               <h2 className="font-display text-base font-bold text-ink">
                 Persiapan hari ini
               </h2>
-              <p className="mt-1 text-[11px] text-muted-foreground">
+              <p className="mt-1 text-sm text-muted-foreground">
                 Tiga hal kecil sebelum mulai jualan.
               </p>
               <div className="mt-3.5 space-y-2.5">
@@ -481,7 +481,7 @@ export default async function DashboardPage() {
                 ].map((tip) => (
                   <div key={tip} className="flex items-start gap-2.5">
                     <CircleCheck className="mt-0.5 size-4 shrink-0 text-leaf" />
-                    <p className="text-[12px] leading-relaxed text-[#6f5b4c]">
+                    <p className="text-sm leading-relaxed text-[#6f5b4c]">
                       {tip}
                     </p>
                   </div>
@@ -499,7 +499,7 @@ export default async function DashboardPage() {
               <p className="mt-3 font-display text-[15px] leading-snug font-bold text-espresso">
                 Catat transaksi langsung setelah dibayar.
               </p>
-              <p className="mt-1 text-[11px] leading-relaxed text-espresso/65">
+              <p className="mt-1 text-sm leading-relaxed text-espresso/70">
                 Lebih cepat dicatat, lebih kecil kemungkinan ada pesanan yang
                 terlewat.
               </p>
