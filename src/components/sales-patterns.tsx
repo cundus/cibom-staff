@@ -20,7 +20,7 @@ export function SalesPatterns({ patterns }: { patterns: Patterns }) {
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] xl:gap-5">
       <section className="card p-4 sm:p-5">
         <h2 className="font-display text-base font-bold text-ink">Jam ramai</h2>
-        <p className="mt-0.5 text-[10px] text-muted-foreground">
+        <p className="mt-0.5 text-xs text-muted-foreground">
           {hasSales
             ? `Paling ramai pukul ${String(peak.hour).padStart(2, "0")}.00–${String(peak.hour + 1).padStart(2, "0")}.00 · total semua jam dalam periode`
             : "Belum ada penjualan pada periode ini"}
@@ -46,7 +46,7 @@ export function SalesPatterns({ patterns }: { patterns: Patterns }) {
             </div>
           ))}
         </div>
-        <div className="mt-1.5 flex gap-[3px] text-[8px] text-muted-foreground">
+        <div className="mt-1.5 flex gap-[3px] text-xs text-muted-foreground">
           {hours.map((h) => (
             <span key={h.hour} className="min-w-0 flex-1 text-center">
               {h.hour % 3 === 0 ? String(h.hour).padStart(2, "0") : ""}
@@ -57,7 +57,7 @@ export function SalesPatterns({ patterns }: { patterns: Patterns }) {
 
       <section className="card p-4 sm:p-5">
         <h2 className="font-display text-base font-bold text-ink">Hari dalam seminggu</h2>
-        <p className="mt-0.5 text-[10px] text-muted-foreground">
+        <p className="mt-0.5 text-xs text-muted-foreground">
           {hasSales
             ? `Rata-rata omzet per hari · terbaik hari ${busiestDay.label}`
             : "Belum ada penjualan pada periode ini"}
@@ -65,7 +65,7 @@ export function SalesPatterns({ patterns }: { patterns: Patterns }) {
         <div className="mt-4 space-y-2.5">
           {weekdays.map((d) => (
             <div key={d.weekday} title={`${d.days} hari ${d.label} · total ${formatRupiah(d.total)} · ${d.count} trx`}>
-              <div className="flex items-center justify-between gap-2 text-[11px]">
+              <div className="flex items-center justify-between gap-2 text-sm">
                 <span className="font-semibold text-ink">{d.label}</span>
                 <span className="text-muted-foreground">
                   <span className="font-semibold text-ink">{formatRupiah(d.averagePerDay)}</span>

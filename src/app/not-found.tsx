@@ -8,7 +8,7 @@ export default function NotFound() {
     <div className="flex min-h-dvh flex-col bg-canvas">
       <header className="flex items-center justify-between px-5 py-5 sm:px-8">
         <Logo compact />
-        <span className="rounded-full border border-line bg-white px-3 py-1.5 text-[10px] font-semibold text-muted-foreground">
+        <span className="rounded-full border border-line bg-white px-3 py-1.5 text-xs font-semibold text-muted-foreground">
           Halaman tidak ditemukan
         </span>
       </header>

@@ -33,7 +33,7 @@ export function DailySalesChart({
               title={`${dateLabel}: ${formatRupiah(day.total)}`}
             >
               {!dense ? (
-                <span className="block text-[8px] font-semibold text-muted-foreground sm:text-[9px]">
+                <span className="block text-xs font-semibold text-muted-foreground">
                   {day.total > 0 ? `${Math.round(day.total / 1000)}rb` : ""}
                 </span>
               ) : null}
@@ -50,7 +50,7 @@ export function DailySalesChart({
               </div>
               <span
                 className={cn(
-                  "max-w-full truncate text-[8px] font-medium text-muted-foreground sm:text-[9px]",
+                  "max-w-full truncate text-xs font-medium text-muted-foreground",
                   isLast && "font-bold text-brand",
                   dense && index % 3 !== 0 && "opacity-0",
                 )}

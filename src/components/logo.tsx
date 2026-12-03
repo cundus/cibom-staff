@@ -74,7 +74,7 @@ export function Logo({
         {showTagline ? (
           <span
             className={cn(
-              "mt-1 text-[10px] font-semibold tracking-[0.18em] uppercase",
+              "mt-1 text-xs font-semibold tracking-[0.16em] uppercase",
               variant === "light" ? "text-white/50" : "text-muted-foreground",
             )}
           >

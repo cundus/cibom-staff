@@ -35,7 +35,7 @@ export default async function LoginPage() {
         </div>
 
         <div className="relative z-10 my-10 max-w-[520px]">
-          <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/8 px-3 py-1.5 text-[11px] font-semibold text-white/75 backdrop-blur-sm">
+          <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/8 px-3 py-1.5 text-xs font-semibold text-white/75 backdrop-blur-sm">
             <span className="size-1.5 rounded-full bg-sun" />
             Catatan gerobak, tanpa ribet
           </div>
@@ -70,7 +70,7 @@ export default async function LoginPage() {
           <div className="mt-9 grid max-w-[450px] grid-cols-[1.08fr_1fr] gap-3">
             <div className="rounded-[22px] border border-white/10 bg-white/[0.075] p-4 backdrop-blur-sm">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-medium text-white/50">
+                <span className="text-xs font-medium text-white/50">
                   Omzet hari ini
                 </span>
                 <span className="grid size-7 place-items-center rounded-lg bg-leaf/25 text-[#8ce0b7]">
@@ -80,7 +80,7 @@ export default async function LoginPage() {
               <p className="mt-2 font-display text-2xl font-bold tracking-tight text-white">
                 {formatRupiah(428_000)}
               </p>
-              <p className="mt-1 flex items-center gap-1 text-[10px] text-[#8ce0b7]">
+              <p className="mt-1 flex items-center gap-1 text-xs text-[#8ce0b7]">
                 <span className="size-1 rounded-full bg-[#8ce0b7]" />
                 +18% dari kemarin
               </p>
@@ -101,36 +101,36 @@ export default async function LoginPage() {
                   <span className="grid size-7 place-items-center rounded-lg bg-brand-soft text-brand">
                     <ReceiptText className="size-3.5" />
                   </span>
-                  <span className="text-[11px] font-bold">Shift Rina</span>
+                  <span className="text-xs font-bold">Shift Rina</span>
                 </div>
-                <span className="rounded-full bg-leaf-soft px-2 py-1 text-[9px] font-bold text-leaf">
+                <span className="rounded-full bg-leaf-soft px-2 py-1 text-xs font-bold text-leaf">
                   AKTIF
                 </span>
               </div>
               <div className="mt-3 space-y-2 border-t border-dashed border-[#e7d8c8] pt-3">
-                <div className="flex justify-between text-[10px]">
+                <div className="flex justify-between text-xs">
                   <span className="text-muted-foreground">Cireng rujak × 2</span>
                   <span className="font-semibold">{formatRupiah(20_000)}</span>
                 </div>
-                <div className="flex justify-between text-[10px]">
+                <div className="flex justify-between text-xs">
                   <span className="text-muted-foreground">Es teh jumbo × 1</span>
                   <span className="font-semibold">{formatRupiah(5_000)}</span>
                 </div>
               </div>
               <div className="mt-3 flex items-center justify-between border-t border-dashed border-[#e7d8c8] pt-2.5">
-                <span className="text-[10px] text-muted-foreground">Total</span>
+                <span className="text-xs text-muted-foreground">Total</span>
                 <span className="font-display text-base font-bold">
                   {formatRupiah(25_000)}
                 </span>
               </div>
-              <div className="mt-2 flex items-center gap-1.5 rounded-lg bg-leaf-soft px-2 py-1.5 text-[9px] font-semibold text-leaf">
+              <div className="mt-2 flex items-center gap-1.5 rounded-lg bg-leaf-soft px-2 py-1.5 text-xs font-semibold text-leaf">
                 <Check className="size-3" /> Transaksi tersimpan
               </div>
             </div>
           </div>
         </div>
 
-        <div className="relative flex items-center justify-between border-t border-white/10 pt-5 text-[11px] text-white/35">
+        <div className="relative flex items-center justify-between border-t border-white/10 pt-5 text-xs text-white/35">
           <span>© 2026 CIBOM · Snack gerobak</span>
           <span className="flex items-center gap-1.5">
             <span className="size-1.5 rounded-full bg-leaf" />
@@ -143,7 +143,7 @@ export default async function LoginPage() {
       <section className="relative flex min-h-dvh flex-col px-5 py-7 sm:px-8 lg:px-12 lg:py-10 xl:px-20">
         <div className="flex items-center justify-between lg:hidden">
           <Logo compact showTagline />
-          <span className="rounded-full border border-line bg-white px-2.5 py-1 text-[10px] font-semibold text-muted-foreground">
+          <span className="rounded-full border border-line bg-white px-2.5 py-1 text-xs font-semibold text-muted-foreground">
             Staff & admin
           </span>
         </div>
@@ -152,7 +152,7 @@ export default async function LoginPage() {
           <LoginForm showDemo={showDemo} />
         </div>
 
-        <div className="mt-auto hidden items-center justify-between text-[11px] text-[#a89787] lg:flex">
+        <div className="mt-auto hidden items-center justify-between text-xs text-[#a89787] lg:flex">
           <span>Butuh bantuan? Hubungi admin CIBOM.</span>
           <span className="flex items-center gap-1.5">
             <span className="size-1.5 rounded-full bg-leaf" />

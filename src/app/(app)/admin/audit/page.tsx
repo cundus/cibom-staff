@@ -179,7 +179,7 @@ export default async function AuditLogPage() {
         title="Audit log"
         description="Jejak aksi sensitif: siapa yang melakukan, kapan, alasannya, dan nilai sebelum/sesudah. Data tidak bisa diubah dari halaman ini."
         actions={
-          <Badge tone="neutral" className="px-2.5 py-1 text-[10px]">
+          <Badge tone="neutral" className="px-2.5 py-1 text-xs">
             <ShieldCheck className="size-3.5" />
             {total} aktivitas
           </Badge>
@@ -211,13 +211,13 @@ export default async function AuditLogPage() {
                 <li key={row.id} className="px-4 py-4 sm:px-5">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <p className="flex flex-wrap items-center gap-1.5 text-[13px] font-bold text-ink">
+                      <p className="flex flex-wrap items-center gap-1.5 text-sm font-bold text-ink">
                         {ACTION_LABELS[row.action] ?? row.action}
-                        <Badge tone="warning" className="px-1.5 py-0.5 text-[8px]">
+                        <Badge tone="warning" className="px-1.5 py-0.5 text-xs">
                           {ENTITY_LABELS[row.entityType] ?? row.entityType}
                         </Badge>
                       </p>
-                      <p className="mt-0.5 text-[10px] text-muted-foreground">
+                      <p className="mt-0.5 text-xs text-muted-foreground">
                         {formatDateTime(row.createdAt)} ·{" "}
                         {row.actorName ?? "Sistem"} ·{" "}
                         {href ? (
@@ -236,7 +236,7 @@ export default async function AuditLogPage() {
                     </div>
                   </div>
 
-                  <p className="mt-2 rounded-xl bg-[#f8f1e8] px-3 py-2 text-[11px] leading-relaxed text-[#6f5b4c]">
+                  <p className="mt-2 rounded-xl bg-[#f8f1e8] px-3 py-2 text-sm leading-relaxed text-[#6f5b4c]">
                     <span className="font-semibold text-ink">Alasan:</span>{" "}
                     {row.reason}
                   </p>
@@ -246,7 +246,7 @@ export default async function AuditLogPage() {
                       {fields.slice(0, 6).map((field) => (
                         <span
                           key={field}
-                          className="rounded-lg border border-line/80 bg-white px-2 py-1 text-[9px] text-muted-foreground"
+                          className="rounded-lg border border-line/80 bg-white px-2 py-1 text-xs text-muted-foreground"
                         >
                           <span className="font-semibold text-ink">
                             {FIELD_LABELS[field] ?? field}

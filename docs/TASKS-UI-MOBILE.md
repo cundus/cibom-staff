@@ -15,7 +15,7 @@ Dokumen ini memfokuskan perbaikan keterbacaan teks dan intuisi navigasi/alur di 
 | U03 | Pengalaman Mobile Alur Kasir & Shift (POS, Buka/Tutup Shift, Pengeluaran) | P1 | L | `pos-screen.tsx`, `open-shift-form.tsx`, `close-shift-form.tsx`, `shift-expenses.tsx`, `dashboard`, `riwayat` | [x] |
 | U04 | Filter, Kartu KPI & Tabel Mobile untuk Laporan & Keuangan | P1 | L | `report-page.tsx`, `finance-page.tsx`, `data-table.tsx`, `/admin/laporan/**`, `/admin/keuangan/**` | [x] |
 | U05 | Halaman Admin Operasional Mobile (Ringkasan, Persetujuan & Data Master) | P2 | M | `/admin/page.tsx`, `/admin/persetujuan/**`, `/admin/produk`, `/admin/staff`, `/admin/cabang`, `/admin/kategori-pengeluaran` | [x] |
-| U06 | Audit Akhir Mobile (Profil, Login, Detail Shift/Transaksi & Verifikasi Tanpa `text-[10px]`) | P2 | S | `login`, `profil`, `shifts/[id]`, `audit`, cek regresi | [ ] |
+| U06 | Audit Akhir Mobile (Profil, Login, Detail Shift/Transaksi & Verifikasi Tanpa `text-[10px]`) | P2 | S | `login`, `profil`, `shifts/[id]`, `audit`, cek regresi | [x] |
 
 Urutan eksekusi yang disarankan: **U01 → U02 → U03 → U04 → U05 → U06**.
 
@@ -164,10 +164,10 @@ Urutan eksekusi yang disarankan: **U01 → U02 → U03 → U04 → U05 → U06**
    - `src/app/(app)/shifts/[id]/page.tsx` (+ modal actions)
    - `src/app/(app)/admin/audit/page.tsx`
    - `src/components/daily-sales-chart.tsx`, `sales-patterns.tsx`, `reversal-badge.tsx`, `reversal-dialog.tsx`
-2. Jalankan pemeriksaan grep untuk memastikan `text-\[(9|10|11)px\]` di `src/` sudah nol (atau hanya menyisakan pengecualian yang disengaja).
+2. Jalankan pemeriksaan grep untuk memastikan `text-\[(8|9|10|11)px\]` di `src/` sudah nol (atau hanya menyisakan pengecualian yang disengaja).
 3. Verifikasi penuh: `pnpm typecheck`, `pnpm lint`, `pnpm build`, dan uji tampilan di viewport mobile (`375px` & `390px`).
 
 ### Checklist U06
-- [ ] Halaman `login`, `profil`, `shifts/[id]`, dan `admin/audit` rapi di mobile.
-- [ ] Pemeriksaan `text-[(9|10|11)px]` di `src/` bersih.
-- [ ] `pnpm typecheck`, `pnpm lint`, `pnpm build` lulus.
+- [x] Halaman `login`, `profil`, `shifts/[id]`, dan `admin/audit` rapi di mobile.
+- [x] Pemeriksaan `text-[(8|9|10|11)px]` di `src/` bersih (0 match).
+- [x] `pnpm typecheck`, `pnpm lint`, `pnpm build` lulus.

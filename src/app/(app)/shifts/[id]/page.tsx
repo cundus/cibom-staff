@@ -115,10 +115,10 @@ export default async function ShiftDetailPage({
         <div className="flex items-start gap-3 rounded-2xl border border-leaf/15 bg-leaf-soft px-4 py-3.5">
           <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-leaf" />
           <div>
-            <p className="text-[13px] font-bold text-leaf">
+            <p className="text-sm font-bold text-leaf">
               Shift berhasil ditutup!
             </p>
-            <p className="mt-0.5 text-[11px] leading-relaxed text-[#4f7d67]">
+            <p className="mt-0.5 text-sm leading-relaxed text-[#4f7d67]">
               Semua transaksi dan hitungan kas sudah tersimpan. Ringkasan ini
               bisa dicetak atau dilihat lagi kapan saja.
             </p>
@@ -130,10 +130,10 @@ export default async function ShiftDetailPage({
         <div className="flex items-start gap-3 rounded-2xl border border-berry/15 bg-berry-soft px-4 py-3.5">
           <ShieldAlert className="mt-0.5 size-5 shrink-0 text-berry" />
           <div>
-            <p className="text-[13px] font-bold text-berry">
+            <p className="text-sm font-bold text-berry">
               Shift ditutup paksa
             </p>
-            <p className="mt-0.5 text-[11px] leading-relaxed text-berry">
+            <p className="mt-0.5 text-sm leading-relaxed text-berry">
               Ditutup oleh {shift.forceClosedByName ?? "admin"} pada{" "}
               {formatDateTime(shift.forceClosedAt)}.
               {shift.forceCloseReason
@@ -158,7 +158,7 @@ export default async function ShiftDetailPage({
                   : "Shift berjalan"}
             </Badge>
             {isClosed || isCancelled ? (
-              <span className="text-[11px] text-muted-foreground">
+              <span className="text-sm text-muted-foreground">
                 {formatDateTime(
                   shift.closedAt ?? shift.cancelledAt ?? shift.openedAt,
                   {
@@ -174,7 +174,7 @@ export default async function ShiftDetailPage({
           <h1 className="mt-2 font-display text-[clamp(1.8rem,5vw,2.4rem)] leading-tight font-extrabold tracking-[-0.03em] text-ink">
             Ringkasan shift
           </h1>
-          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted-foreground">
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
             <span className="flex items-center gap-1.5">
               <Store className="size-3.5 text-brand" />
               {shift.branch.name}
@@ -194,13 +194,21 @@ export default async function ShiftDetailPage({
             <>
               <Link
                 href="/shift/pos"
-                className={buttonClass({ variant: "secondary", size: "sm" })}
+                className={buttonClass({
+                  variant: "secondary",
+                  size: "sm",
+                  className: "min-h-11 sm:min-h-9",
+                })}
               >
                 Lanjut jualan
               </Link>
               <Link
                 href="/shift/close"
-                className={buttonClass({ variant: "dark", size: "sm" })}
+                className={buttonClass({
+                  variant: "dark",
+                  size: "sm",
+                  className: "min-h-11 sm:min-h-9",
+                })}
               >
                 Tutup shift
               </Link>
@@ -209,7 +217,11 @@ export default async function ShiftDetailPage({
           {user.role === "STAFF" && isClosed ? (
             <Link
               href="/shift/open"
-              className={buttonClass({ variant: "primary", size: "sm" })}
+              className={buttonClass({
+                variant: "primary",
+                size: "sm",
+                className: "min-h-11 sm:min-h-9",
+              })}
             >
               Buka shift baru
               <ArrowRight className="size-3.5" />
@@ -250,10 +262,10 @@ export default async function ShiftDetailPage({
             <div className="dotted-light pointer-events-none absolute inset-0 opacity-20" />
             <div className="relative">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-[10px] font-bold tracking-[0.1em] text-white/40 uppercase">
+                <p className="text-xs font-bold tracking-[0.1em] text-white/40 uppercase">
                   Total omzet
                 </p>
-                <span className="flex items-center gap-1.5 text-[10px] text-white/40">
+                <span className="flex items-center gap-1.5 text-xs text-white/40">
                   <Clock3 className="size-3" />
                   {formatTime(shift.openedAt)} —{" "}
                   {shift.closedAt ? formatTime(shift.closedAt) : "sekarang"}
@@ -264,31 +276,31 @@ export default async function ShiftDetailPage({
               </p>
               <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
                 <div className="rounded-xl border border-white/10 bg-white/[0.06] px-3 py-2.5">
-                  <p className="text-[9px] text-white/40">Transaksi</p>
-                  <p className="mt-0.5 text-[14px] font-bold">
+                  <p className="text-xs text-white/40">Transaksi</p>
+                  <p className="mt-0.5 text-sm font-bold">
                     {shift.totals.totalTransactions}×
                   </p>
                 </div>
                 <div className="rounded-xl border border-white/10 bg-white/[0.06] px-3 py-2.5">
-                  <p className="text-[9px] text-white/40">Item terjual</p>
-                  <p className="mt-0.5 text-[14px] font-bold">
+                  <p className="text-xs text-white/40">Item terjual</p>
+                  <p className="mt-0.5 text-sm font-bold">
                     {shift.totals.totalItemsSold}
                   </p>
                 </div>
                 <div className="rounded-xl border border-white/10 bg-white/[0.06] px-3 py-2.5">
-                  <p className="text-[9px] text-white/40">Tunai</p>
-                  <p className="mt-0.5 truncate text-[14px] font-bold">
+                  <p className="text-xs text-white/40">Tunai</p>
+                  <p className="mt-0.5 truncate text-sm font-bold">
                     {formatRupiah(shift.totals.totalCashSales)}
                   </p>
                 </div>
                 <div className="rounded-xl border border-white/10 bg-white/[0.06] px-3 py-2.5">
-                  <p className="text-[9px] text-white/40">QRIS</p>
-                  <p className="mt-0.5 truncate text-[14px] font-bold">
+                  <p className="text-xs text-white/40">QRIS</p>
+                  <p className="mt-0.5 truncate text-sm font-bold">
                     {formatRupiah(shift.totals.totalQrisSales)}
                   </p>
                 </div>
               </div>
-              <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-white/10 pt-3 text-[10px] text-white/35">
+              <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-white/10 pt-3 text-xs text-white/35">
                 <span className="flex items-center gap-1">
                   <CalendarClock className="size-3" />
                   Durasi {shiftDuration(shift.openedAt, shift.closedAt)}
@@ -333,7 +345,7 @@ export default async function ShiftDetailPage({
                 <h2 className="font-display text-base font-bold text-ink">
                   Daftar transaksi
                 </h2>
-                <p className="mt-0.5 text-[10px] text-muted-foreground">
+                <p className="mt-0.5 text-xs text-muted-foreground">
                   {shift.transactions.length} transaksi di shift ini
                 </p>
               </div>
@@ -349,20 +361,20 @@ export default async function ShiftDetailPage({
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="flex flex-wrap items-center gap-2 text-[12px] font-bold text-ink">
+                        <p className="flex flex-wrap items-center gap-2 text-sm font-bold text-ink">
                           {formatTime(transaction.createdAt)}
-                          <span className="text-[10px] font-normal text-muted-foreground">
+                          <span className="text-xs font-normal text-muted-foreground">
                             {transaction.invoiceNumber}
                           </span>
                           {transaction.paymentMethod === "QRIS" ? (
-                            <span className="text-[10px] font-normal text-muted-foreground">
+                            <span className="text-xs font-normal text-muted-foreground">
                               · {transaction.qrisReference ? `Ref ${transaction.qrisReference}` : "Tanpa ref"}
                             </span>
                           ) : null}
                           {transaction.status === "VOID" ? (
                             <ReversalBadge
                               kind="cancelled"
-                              className="px-1.5 py-0.5 text-[8px]"
+                              className="px-1.5 py-0.5 text-xs"
                             />
                           ) : null}
                         </p>
@@ -370,7 +382,7 @@ export default async function ShiftDetailPage({
                           {transaction.items.map((item, index) => (
                             <div
                               key={`${transaction.id}-${index}`}
-                              className="flex items-baseline justify-between gap-3 text-[11px]"
+                              className="flex items-baseline justify-between gap-3 text-sm"
                             >
                               <span className="text-[#6f5b4c]">
                                 {item.productName}{" "}
@@ -378,7 +390,7 @@ export default async function ShiftDetailPage({
                                   ×{item.quantity}
                                 </span>
                               </span>
-                              <span className="shrink-0 text-[10px] text-muted-foreground">
+                              <span className="shrink-0 text-xs text-muted-foreground">
                                 {formatRupiah(item.subtotal)}
                               </span>
                             </div>
@@ -387,7 +399,7 @@ export default async function ShiftDetailPage({
                       </div>
                       <div className="shrink-0 text-right">
                         <p
-                          className={`text-[13px] font-bold ${
+                          className={`text-sm font-bold ${
                             transaction.status === "VOID"
                               ? "text-muted-foreground line-through"
                               : "text-ink"
@@ -396,7 +408,7 @@ export default async function ShiftDetailPage({
                           {formatRupiah(transaction.total)}
                         </p>
                         <span
-                          className={`mt-1 inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[8px] font-bold ${
+                          className={`mt-1 inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-xs font-bold ${
                             transaction.paymentMethod === "CASH"
                               ? "bg-leaf-soft text-leaf"
                               : "bg-sky-50 text-sky-700"
@@ -413,13 +425,13 @@ export default async function ShiftDetailPage({
                     </div>
                     {transaction.paymentMethod === "CASH" &&
                     transaction.changeAmount > 0 ? (
-                      <p className="mt-1 text-right text-[9px] text-muted-foreground">
+                      <p className="mt-1 text-right text-xs text-muted-foreground">
                         Diterima {formatRupiah(transaction.cashReceived)} · kembali{" "}
                         {formatRupiah(transaction.changeAmount)}
                       </p>
                     ) : null}
                     {transaction.status === "VOID" && transaction.voidReason ? (
-                      <p className="mt-1 text-right text-[9px] text-berry">
+                      <p className="mt-1 text-right text-xs text-berry">
                         Dibatalkan: {transaction.voidReason}
                       </p>
                     ) : null}
@@ -457,15 +469,15 @@ export default async function ShiftDetailPage({
               />
               <Row label="Pengeluaran tunai" value={`− ${formatRupiah(shift.totals.totalExpenses)}`} icon={<Wallet className="size-3.5" />} />
               {shift.totals.pendingExpenses > 0 ? (
-                <p className="rounded-xl bg-sun-soft px-3 py-2 text-[11px] text-[#8a6107]">
+                <p className="rounded-xl bg-sun-soft px-3 py-2 text-sm text-[#8a6107]">
                   {formatRupiah(shift.totals.pendingExpenses)} pengeluaran menunggu persetujuan.
                 </p>
               ) : null}
               <div className="flex items-center justify-between border-t border-dashed border-line pt-3">
-                <span className="text-[12px] font-semibold text-ink">
+                <span className="text-sm font-semibold text-ink">
                   Kas seharusnya
                 </span>
-                <span className="font-display text-[15px] font-bold text-ink">
+                <span className="font-display text-base font-bold text-ink">
                   {formatRupiah(shift.expectedCash ?? 0)}
                 </span>
               </div>
@@ -486,7 +498,7 @@ export default async function ShiftDetailPage({
                     }`}
                   >
                     <span
-                      className={`text-[11px] font-semibold ${
+                      className={`text-sm font-semibold ${
                         difference === 0
                           ? "text-leaf"
                           : difference > 0
@@ -513,18 +525,18 @@ export default async function ShiftDetailPage({
                     </span>
                   </div>
                   {finalDifference !== null && finalDifference !== difference ? (
-                    <p className="rounded-xl bg-berry-soft px-3 py-2 text-[11px] leading-relaxed text-berry">
+                    <p className="rounded-xl bg-berry-soft px-3 py-2 text-sm leading-relaxed text-berry">
                       Ada pengeluaran yang ditolak atau QRIS bermasalah. Selisih
                       terhadap kewajiban setor final:{" "}
                       <span className="font-bold">{formatRupiah(finalDifference)}</span>.
                     </p>
                   ) : null}
                   <div className="rounded-xl border border-line/80 bg-[#fffaf3] p-3 space-y-1.5">
-                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <div className="flex items-center justify-between gap-2 text-sm">
                       <span className="font-semibold text-ink">Setoran aktual</span>
                       <Badge
                         tone={shift.settlementStatus === "VERIFIED" ? "success" : "warning"}
-                        className="px-1.5 py-0.5 text-[8px]"
+                        className="px-1.5 py-0.5 text-xs"
                       >
                         {shift.settlementStatus === "VERIFIED"
                           ? "Terverifikasi"
@@ -532,7 +544,7 @@ export default async function ShiftDetailPage({
                       </Badge>
                     </div>
                     {shift.settlementReopenCount > 0 ? (
-                      <div className="flex flex-wrap items-center gap-1.5 text-[10px] leading-relaxed text-[#8a6107]">
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs leading-relaxed text-[#8a6107]">
                         <ReversalBadge
                           kind={
                             shift.settlementStatus === "VERIFIED"
@@ -540,14 +552,14 @@ export default async function ShiftDetailPage({
                               : "awaiting-review"
                           }
                           count={shift.settlementReopenCount}
-                          className="px-1.5 py-0.5 text-[8px]"
+                          className="px-1.5 py-0.5 text-xs"
                         />
                         {shift.settlementReopenReason ? (
                           <span>{shift.settlementReopenReason}</span>
                         ) : null}
                       </div>
                     ) : null}
-                    <div className="flex items-center justify-between text-[11px]">
+                    <div className="flex items-center justify-between text-sm">
                       <span className="text-muted-foreground">Kewajiban setor final</span>
                       <span className="font-semibold text-ink">
                         {formatRupiah(finalObligation)}
@@ -555,14 +567,14 @@ export default async function ShiftDetailPage({
                     </div>
                     {shift.settlementStatus === "VERIFIED" ? (
                       <>
-                        <div className="flex items-center justify-between text-[11px]">
+                        <div className="flex items-center justify-between text-sm">
                           <span className="text-muted-foreground">Diterima admin</span>
                           <span className="font-bold text-ink">
                             {formatRupiah(shift.actualSettlement ?? 0)}
                           </span>
                         </div>
                         {settlementDifference !== null ? (
-                          <div className="flex items-center justify-between text-[11px]">
+                          <div className="flex items-center justify-between text-sm">
                             <span className="text-muted-foreground">Selisih setoran</span>
                             <span
                               className={`font-bold ${
@@ -574,7 +586,7 @@ export default async function ShiftDetailPage({
                           </div>
                         ) : null}
                         {shift.settlementNote ? (
-                          <p className="text-[10px] text-muted-foreground italic">
+                          <p className="text-xs text-muted-foreground italic">
                             “{shift.settlementNote}”
                             {shift.settlerName ? ` · ${shift.settlerName}` : ""}
                           </p>
@@ -592,7 +604,7 @@ export default async function ShiftDetailPage({
                       </>
                     ) : isAdmin ? (
                       <div className="no-print flex items-center justify-between border-t border-dashed border-line pt-2">
-                        <span className="text-[10px] text-muted-foreground">
+                        <span className="text-xs text-muted-foreground">
                           Verifikasi penerimaan kas:
                         </span>
                         <SettlementReviewActions
@@ -609,12 +621,12 @@ export default async function ShiftDetailPage({
                   </div>
                 </>
               ) : isCancelled ? (
-                <div className="rounded-xl bg-berry-soft px-3 py-2.5 text-[10px] leading-relaxed text-berry">
+                <div className="rounded-xl bg-berry-soft px-3 py-2.5 text-sm leading-relaxed text-berry">
                   Shift dibatalkan sebelum ada transaksi atau setoran.
                   {shift.cancelReason ? ` Alasan: ${shift.cancelReason}` : ""}
                 </div>
               ) : (
-                <div className="rounded-xl bg-sun-soft px-3 py-2.5 text-[10px] leading-relaxed text-[#81631b]">
+                <div className="rounded-xl bg-sun-soft px-3 py-2.5 text-sm leading-relaxed text-[#81631b]">
                   Uang fisik belum dihitung. Lakukan saat menutup shift.
                 </div>
               )}
@@ -628,10 +640,10 @@ export default async function ShiftDetailPage({
 
             {shift.notes ? (
               <div className="mt-3 rounded-xl bg-[#f8f1e8] px-3 py-2.5">
-                <p className="text-[9px] font-bold tracking-wide text-muted-foreground uppercase">
+                <p className="text-xs font-bold tracking-wide text-muted-foreground uppercase">
                   Catatan staff
                 </p>
-                <p className="mt-1 text-[11px] leading-relaxed text-[#6f5b4c]">
+                <p className="mt-1 text-sm leading-relaxed text-[#6f5b4c]">
                   {shift.notes}
                 </p>
               </div>
@@ -643,7 +655,7 @@ export default async function ShiftDetailPage({
               <h2 className="font-display text-base font-bold text-ink">
                 Rekap stok
               </h2>
-              <span className="text-[10px] text-muted-foreground">
+              <span className="text-xs text-muted-foreground">
                 {initialStock - shift.totals.totalItemsSold} dari {initialStock} sisa
               </span>
             </div>
@@ -654,10 +666,10 @@ export default async function ShiftDetailPage({
                   className="flex items-center justify-between gap-3 px-4 py-2.5"
                 >
                   <div className="min-w-0">
-                    <p className="truncate text-[11px] font-semibold text-ink">
+                    <p className="truncate text-sm font-semibold text-ink">
                       {item.productName}
                     </p>
-                    <p className="mt-0.5 text-[9px] text-muted-foreground">
+                    <p className="mt-0.5 text-xs text-muted-foreground">
                       {formatRupiah(item.unitPrice)} · {item.soldQty} terjual
                       {item.physicalStock !== null
                         ? ` · fisik ${item.physicalStock} pcs`
@@ -666,7 +678,7 @@ export default async function ShiftDetailPage({
                   </div>
                   <div className="shrink-0 text-right">
                     <span
-                      className={`inline-flex rounded-full px-2 py-1 text-[9px] font-bold ${
+                      className={`inline-flex rounded-full px-2 py-1 text-xs font-bold ${
                         item.remaining === 0
                           ? "bg-berry-soft text-berry"
                           : "bg-[#f5ede4] text-[#816b59]"
@@ -675,7 +687,7 @@ export default async function ShiftDetailPage({
                       {item.remaining === 0 ? "Habis" : `${item.remaining} sisa`}
                     </span>
                     {item.stockDifference !== null && item.stockDifference !== 0 ? (
-                      <p className="mt-0.5 text-[9px] font-semibold text-berry">
+                      <p className="mt-0.5 text-xs font-semibold text-berry">
                         Selisih fisik {item.stockDifference > 0 ? `+${item.stockDifference}` : item.stockDifference}
                       </p>
                     ) : null}
@@ -692,15 +704,15 @@ export default async function ShiftDetailPage({
             <div className="mt-3 flex items-center gap-2.5">
               <Avatar name={shift.staff.name} size="sm" />
               <div className="min-w-0">
-                <p className="truncate text-[12px] font-semibold text-ink">
+                <p className="truncate text-sm font-semibold text-ink">
                   {shift.staff.name}
                 </p>
-                <p className="text-[10px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   @{shift.staff.username}
                 </p>
               </div>
             </div>
-            <div className="mt-3 space-y-2 border-t border-dashed border-line pt-3 text-[10px]">
+            <div className="mt-3 space-y-2 border-t border-dashed border-line pt-3 text-xs">
               <div className="flex justify-between gap-2">
                 <span className="text-muted-foreground">Cabang</span>
                 <span className="text-right font-semibold text-ink">
@@ -726,11 +738,11 @@ export default async function ShiftDetailPage({
                 </span>
               </div>
               {shift.reopenCount > 0 ? (
-                <div className="flex flex-wrap items-center gap-1.5 rounded-xl bg-sun-soft px-2.5 py-2 text-[10px] leading-relaxed text-[#8a6107]">
+                <div className="flex flex-wrap items-center gap-1.5 rounded-xl bg-sun-soft px-2.5 py-2 text-xs leading-relaxed text-[#8a6107]">
                   <ReversalBadge
                     kind="reopened"
                     count={shift.reopenCount}
-                    className="px-1.5 py-0.5 text-[8px]"
+                    className="px-1.5 py-0.5 text-xs"
                   />
                   {shift.reopenReason ? <span>{shift.reopenReason}</span> : null}
                 </div>
@@ -758,10 +770,10 @@ function MiniStat({
     <div className="card-flat p-3">
       <div className="flex items-center gap-1.5 text-muted-foreground">
         {icon}
-        <p className="text-[9px] font-semibold">{label}</p>
+        <p className="text-xs font-semibold">{label}</p>
       </div>
       <p
-        className={`mt-1.5 truncate font-display text-[15px] font-bold ${
+        className={`mt-1.5 truncate font-display text-base font-bold ${
           tone === "success"
             ? "text-leaf"
             : tone === "danger"
@@ -787,7 +799,7 @@ function Row({
   muted?: boolean;
 }) {
   return (
-    <div className="flex items-center justify-between gap-3 text-[11px]">
+    <div className="flex items-center justify-between gap-3 text-sm">
       <span className="flex items-center gap-2 text-muted-foreground">
         {icon}
         {label}

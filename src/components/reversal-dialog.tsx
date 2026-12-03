@@ -138,7 +138,7 @@ function ReversalDialogContent({
     >
       <div className="space-y-3">
         {impact && impact.length > 0 ? (
-          <dl className="space-y-1 rounded-xl border border-line/80 bg-[#fffaf3] px-3 py-2.5 text-[11px]">
+          <dl className="space-y-1 rounded-xl border border-line/80 bg-[#fffaf3] px-3 py-2.5 text-sm">
             {impact.map((item) => (
               <div
                 key={item.label}
@@ -161,7 +161,7 @@ function ReversalDialogContent({
         {warning ? (
           <div
             className={cn(
-              "flex items-start gap-2 rounded-xl px-3 py-2.5 text-[11px] leading-relaxed",
+              "flex items-start gap-2 rounded-xl px-3 py-2.5 text-sm leading-relaxed",
               warningTone === "danger"
                 ? "bg-berry-soft text-berry"
                 : "bg-sun-soft text-[#8a6107]",
@@ -187,7 +187,7 @@ function ReversalDialogContent({
           />
         </Field>
         {error ? (
-          <p role="alert" className="text-[11px] font-semibold text-berry">
+          <p role="alert" className="text-sm font-semibold text-berry">
             {error}
           </p>
         ) : null}
@@ -225,7 +225,7 @@ export function ReversalAction({
         type="button"
         variant={triggerVariant}
         size={triggerSize}
-        className={triggerClassName}
+        className={cn("min-h-11 sm:min-h-9", triggerClassName)}
         disabled={disabled}
         onClick={() => setOpen(true)}
       >

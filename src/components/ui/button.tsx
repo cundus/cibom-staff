@@ -26,7 +26,7 @@ const buttonVariants = cva("btn [&_svg]:pointer-events-none [&_svg]:shrink-0", {
       link: "h-auto px-0 text-brand underline-offset-4 hover:underline",
     },
     size: {
-      sm: "min-h-10 px-3 text-[13px] sm:min-h-9",
+      sm: "min-h-11 px-3 text-sm sm:min-h-9",
       md: "min-h-11 px-4 text-sm sm:min-h-10",
       lg: "min-h-12 px-5 text-[15px]",
       icon: "size-10 shrink-0",

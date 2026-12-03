@@ -25,7 +25,7 @@ export default function AppError({
           beranda bila masih bermasalah.
         </p>
         {error.digest ? (
-          <p className="mt-3 rounded-lg bg-[#f8f1e8] px-3 py-2 text-[10px] text-muted-foreground">
+          <p className="mt-3 rounded-lg bg-[#f8f1e8] px-3 py-2 text-xs text-muted-foreground">
             Kode kendala: {error.digest}
           </p>
         ) : null}

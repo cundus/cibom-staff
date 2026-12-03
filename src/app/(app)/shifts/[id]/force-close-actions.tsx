@@ -79,6 +79,7 @@ export function ForceCloseShiftActions({
       <Button
         variant="danger"
         size="sm"
+        className="min-h-11 sm:min-h-9"
         onClick={openModal}
         aria-label={`Tutup paksa shift ${staffName}`}
       >
@@ -117,7 +118,7 @@ export function ForceCloseShiftActions({
         }
       >
         <div className="space-y-3.5">
-          <div className="flex items-start gap-2 rounded-xl bg-berry-soft px-3 py-2.5 text-[11px] leading-relaxed text-berry">
+          <div className="flex items-start gap-2 rounded-xl bg-berry-soft px-3 py-2.5 text-sm leading-relaxed text-berry">
             <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
             <span>
               Shift langsung ditutup dan masuk antrian verifikasi setoran.
@@ -125,7 +126,7 @@ export function ForceCloseShiftActions({
             </span>
           </div>
 
-          <div className="space-y-1 rounded-xl bg-[#fff8ef] px-3.5 py-2.5 text-[11px]">
+          <div className="space-y-1 rounded-xl bg-[#fff8ef] px-3.5 py-2.5 text-sm">
             <div className="flex justify-between gap-3">
               <span className="text-muted-foreground">Kas seharusnya</span>
               <span className="font-bold text-ink">
@@ -157,7 +158,7 @@ export function ForceCloseShiftActions({
 
           <div
             className={cn(
-              "flex items-center justify-between rounded-xl px-3 py-2 text-[11px]",
+              "flex items-center justify-between rounded-xl px-3 py-2 text-sm",
               difference === 0
                 ? "bg-leaf-soft text-leaf"
                 : difference > 0
@@ -214,7 +215,7 @@ export function ForceCloseShiftActions({
           </Field>
 
           {error ? (
-            <p role="alert" className="flex items-center gap-1.5 text-[11px] font-semibold text-berry">
+            <p role="alert" className="flex items-center gap-1.5 text-sm font-semibold text-berry">
               <LockKeyhole className="size-3.5 shrink-0" />
               {error}
             </p>
