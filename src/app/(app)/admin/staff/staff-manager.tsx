@@ -200,7 +200,7 @@ export function StaffManager({ initialStaff }: { initialStaff: StaffMember[] }) 
     <div className="space-y-5 animate-fade-up sm:space-y-6">
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
         <div>
-          <div className="mb-1.5 flex items-center gap-2 text-[11px] font-bold tracking-[0.12em] text-brand uppercase">
+          <div className="mb-1.5 flex items-center gap-2 text-xs font-bold tracking-[0.12em] text-brand uppercase">
             <UsersRound className="size-3.5" />
             Tim CIBOM
           </div>
@@ -211,7 +211,11 @@ export function StaffManager({ initialStaff }: { initialStaff: StaffMember[] }) 
             Buat akun penjual, atur akses, dan pantau performa tim.
           </p>
         </div>
-        <Button onClick={openCreate} size="sm" className="w-fit">
+        <Button
+          onClick={openCreate}
+          size="sm"
+          className="min-h-11 w-fit text-sm sm:min-h-9"
+        >
           <CirclePlus className="size-4" />
           Tambah staff
         </Button>
@@ -245,7 +249,7 @@ export function StaffManager({ initialStaff }: { initialStaff: StaffMember[] }) 
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder="Cari nama, username, kontak..."
-              className="h-10 rounded-lg pl-9 text-[12px]"
+              className="min-h-11 rounded-lg pl-9 text-base sm:min-h-10 sm:text-sm"
               aria-label="Cari staff"
             />
           </div>
@@ -260,7 +264,7 @@ export function StaffManager({ initialStaff }: { initialStaff: StaffMember[] }) 
                 type="button"
                 onClick={() => setStatusFilter(filter.value)}
                 className={cn(
-                  "rounded-full border px-2.5 py-1.5 text-[10px] font-semibold transition",
+                  "inline-flex min-h-10 items-center justify-center rounded-full border px-3 text-xs font-semibold transition",
                   statusFilter === filter.value
                     ? "border-espresso bg-espresso text-white"
                     : "border-line bg-white text-muted-foreground hover:border-[#d8c5b4] hover:text-ink",
@@ -269,7 +273,7 @@ export function StaffManager({ initialStaff }: { initialStaff: StaffMember[] }) 
                 {filter.label}
               </button>
             ))}
-            <span className="ml-1 text-[9px] text-muted-foreground">
+            <span className="ml-1 text-xs text-muted-foreground">
               {filtered.length} akun
             </span>
           </div>
@@ -277,7 +281,7 @@ export function StaffManager({ initialStaff }: { initialStaff: StaffMember[] }) 
 
         {filtered.length > 0 ? (
           <>
-            <div className="hidden grid-cols-[1.4fr_1.2fr_0.65fr_0.7fr_0.6fr_auto] gap-3 border-b border-line/70 bg-[#fffaf3] px-5 py-2 text-[9px] font-bold tracking-wide text-muted-foreground uppercase lg:grid">
+            <div className="hidden grid-cols-[1.4fr_1.2fr_0.65fr_0.7fr_0.6fr_auto] gap-3 border-b border-line/70 bg-[#fffaf3] px-5 py-2 text-xs font-bold tracking-wide text-muted-foreground uppercase lg:grid">
               <span>Staff</span>
               <span>Kontak</span>
               <span>Status</span>
@@ -294,20 +298,20 @@ export function StaffManager({ initialStaff }: { initialStaff: StaffMember[] }) 
                   <div className="flex min-w-0 flex-1 items-center gap-2.5 lg:flex-none">
                     <Avatar name={member.name} size="md" tone="brand" />
                     <div className="min-w-0">
-                      <p className="truncate text-[12px] font-bold text-ink">
+                      <p className="truncate text-sm font-bold text-ink">
                         {member.name}
                       </p>
-                      <p className="mt-0.5 truncate text-[10px] text-muted-foreground">
+                      <p className="mt-0.5 truncate text-xs text-muted-foreground">
                         @{member.username}
                       </p>
                     </div>
                   </div>
 
                   <div className="hidden min-w-0 lg:block">
-                    <p className="truncate text-[10px] text-ink">
+                    <p className="truncate text-xs text-ink">
                       {member.email ?? "Tanpa email"}
                     </p>
-                    <p className="mt-0.5 truncate text-[9px] text-muted-foreground">
+                    <p className="mt-0.5 truncate text-xs text-muted-foreground">
                       {member.phone ? formatPhone(member.phone) : "Tanpa no. HP"}
                     </p>
                   </div>
@@ -318,7 +322,7 @@ export function StaffManager({ initialStaff }: { initialStaff: StaffMember[] }) 
                     </Badge>
                   </div>
 
-                  <div className="hidden text-[10px] text-muted-foreground lg:block">
+                  <div className="hidden text-xs text-muted-foreground lg:block">
                     <p className="font-semibold text-ink">
                       {member.totalShifts} shift
                     </p>
@@ -328,10 +332,10 @@ export function StaffManager({ initialStaff }: { initialStaff: StaffMember[] }) 
                   </div>
 
                   <div className="hidden text-right lg:block">
-                    <p className="text-[11px] font-bold text-ink">
+                    <p className="text-sm font-bold text-ink">
                       {formatRupiah(member.totalSales)}
                     </p>
-                    <p className="mt-0.5 text-[9px] text-muted-foreground">total omzet</p>
+                    <p className="mt-0.5 text-xs text-muted-foreground">total omzet</p>
                   </div>
 
                   <div className="ml-auto flex items-center gap-1.5 lg:ml-0 lg:justify-end">
@@ -345,14 +349,14 @@ export function StaffManager({ initialStaff }: { initialStaff: StaffMember[] }) 
                     <button
                       type="button"
                       onClick={() => openEdit(member)}
-                      className="grid size-8 place-items-center rounded-lg border border-line bg-white text-muted-foreground transition hover:border-[#d8c5b4] hover:text-ink"
+                      className="grid size-11 place-items-center rounded-lg border border-line bg-white text-muted-foreground transition hover:border-[#d8c5b4] hover:text-ink sm:size-8"
                       aria-label={`Edit ${member.name}`}
                     >
                       <Pencil className="size-3.5" />
                     </button>
                   </div>
 
-                  <div className="flex w-full items-center gap-3 border-t border-dashed border-line/70 pt-2 text-[10px] lg:hidden">
+                  <div className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 border-t border-dashed border-line/70 pt-2 text-xs lg:hidden">
                     <span className="text-muted-foreground">
                       {member.email ?? member.phone ?? "Kontak belum diisi"}
                     </span>
@@ -376,7 +380,11 @@ export function StaffManager({ initialStaff }: { initialStaff: StaffMember[] }) 
               }
               action={
                 staff.length === 0 ? (
-                  <Button size="sm" onClick={openCreate}>
+                  <Button
+                    size="sm"
+                    onClick={openCreate}
+                    className="min-h-11 text-sm sm:min-h-9"
+                  >
                     <CirclePlus className="size-3.5" />
                     Tambah staff
                   </Button>
@@ -389,7 +397,7 @@ export function StaffManager({ initialStaff }: { initialStaff: StaffMember[] }) 
 
       <div className="flex items-start gap-2.5 rounded-2xl border border-line bg-white px-4 py-3">
         <ShieldCheck className="mt-0.5 size-4 shrink-0 text-leaf" />
-        <p className="text-[10px] leading-relaxed text-muted-foreground">
+        <p className="text-xs leading-relaxed text-muted-foreground">
           Staff bisa masuk dengan username, email, atau nomor HP. Hanya admin
           yang dapat membuat akun, mengubah data, dan menonaktifkan akses.
           Total omzet dihitung dari shift yang sudah ditutup.
@@ -526,10 +534,10 @@ export function StaffManager({ initialStaff }: { initialStaff: StaffMember[] }) 
           {editing ? (
             <div className="flex items-center justify-between rounded-xl border border-line bg-[#fffaf3] px-3.5 py-3">
               <div>
-                <p className="text-[11px] font-semibold text-ink">
+                <p className="text-sm font-semibold text-ink">
                   Akses akun aktif
                 </p>
-                <p className="mt-0.5 text-[9px] text-muted-foreground">
+                <p className="mt-0.5 text-xs text-muted-foreground">
                   Nonaktifkan untuk membekukan akses segera. Shift yang masih
                   berjalan tetap terbuka dan bisa ditutup paksa dari halaman
                   detail shift.
@@ -563,10 +571,10 @@ export function StaffManager({ initialStaff }: { initialStaff: StaffMember[] }) 
           {editing ? (
             <div className="flex items-center justify-between gap-3 rounded-xl border border-line bg-[#fffaf3] px-3.5 py-3">
               <div>
-                <p className="text-[11px] font-semibold text-ink">
+                <p className="text-sm font-semibold text-ink">
                   Keluarkan dari semua perangkat
                 </p>
-                <p className="mt-0.5 text-[9px] text-muted-foreground">
+                <p className="mt-0.5 text-xs text-muted-foreground">
                   Pakai jika HP hilang atau akun dipakai orang lain. Ganti
                   password juga otomatis mengeluarkan semua perangkat.
                 </p>
@@ -575,6 +583,7 @@ export function StaffManager({ initialStaff }: { initialStaff: StaffMember[] }) 
                 type="button"
                 size="sm"
                 variant="outline"
+                className="min-h-11 shrink-0 text-sm sm:min-h-9"
                 disabled={revoking}
                 onClick={() => void revokeSessions(editing)}
               >
@@ -584,13 +593,13 @@ export function StaffManager({ initialStaff }: { initialStaff: StaffMember[] }) 
           ) : null}
 
           {error ? (
-            <div className="flex items-start gap-2 rounded-xl bg-berry-soft px-3 py-2.5 text-[11px] leading-relaxed text-berry">
+            <div className="flex items-start gap-2 rounded-xl bg-berry-soft px-3 py-2.5 text-xs leading-relaxed text-berry">
               <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
               <span>{error}</span>
             </div>
           ) : null}
 
-          <div className="flex items-start gap-2 rounded-xl bg-[#f8f1e8] px-3 py-2.5 text-[10px] leading-relaxed text-muted-foreground">
+          <div className="flex items-start gap-2 rounded-xl bg-[#f8f1e8] px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
             <KeyRound className="mt-0.5 size-3.5 shrink-0" />
             Staff hanya bisa melihat shift miliknya sendiri. Admin tetap bisa
             memantau semua laporan.
@@ -627,7 +636,7 @@ function Summary({
         {icon}
       </span>
       <div>
-        <p className="text-[9px] font-semibold text-muted-foreground">{label}</p>
+        <p className="text-xs font-semibold text-muted-foreground">{label}</p>
         <p className="font-display text-lg leading-tight font-bold text-ink">
           {value}
         </p>

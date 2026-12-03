@@ -14,7 +14,7 @@ Dokumen ini memfokuskan perbaikan keterbacaan teks dan intuisi navigasi/alur di 
 | U02 | Navigasi Mobile & Sheet Menu yang Intuitif | P1 | M | `app-shell.tsx`, `report-mobile-nav.tsx`, `finance-page.tsx` | [x] |
 | U03 | Pengalaman Mobile Alur Kasir & Shift (POS, Buka/Tutup Shift, Pengeluaran) | P1 | L | `pos-screen.tsx`, `open-shift-form.tsx`, `close-shift-form.tsx`, `shift-expenses.tsx`, `dashboard`, `riwayat` | [x] |
 | U04 | Filter, Kartu KPI & Tabel Mobile untuk Laporan & Keuangan | P1 | L | `report-page.tsx`, `finance-page.tsx`, `data-table.tsx`, `/admin/laporan/**`, `/admin/keuangan/**` | [x] |
-| U05 | Halaman Admin Operasional Mobile (Ringkasan, Persetujuan & Data Master) | P2 | M | `/admin/page.tsx`, `/admin/persetujuan/**`, `/admin/produk`, `/admin/staff`, `/admin/cabang`, `/admin/kategori-pengeluaran` | [ ] |
+| U05 | Halaman Admin Operasional Mobile (Ringkasan, Persetujuan & Data Master) | P2 | M | `/admin/page.tsx`, `/admin/persetujuan/**`, `/admin/produk`, `/admin/staff`, `/admin/cabang`, `/admin/kategori-pengeluaran` | [x] |
 | U06 | Audit Akhir Mobile (Profil, Login, Detail Shift/Transaksi & Verifikasi Tanpa `text-[10px]`) | P2 | S | `login`, `profil`, `shifts/[id]`, `audit`, cek regresi | [ ] |
 
 Urutan eksekusi yang disarankan: **U01 → U02 → U03 → U04 → U05 → U06**.
@@ -147,9 +147,9 @@ Urutan eksekusi yang disarankan: **U01 → U02 → U03 → U04 → U05 → U06**
    - Pastikan info HPP, Margin, Harga Jual, dan tombol Edit/Status pada kartu mobile rapi dan tidak bertumpuk.
 
 ### Checklist U05
-- [ ] `/admin/page.tsx` dan 3 halaman `/admin/persetujuan/**` nyaman di-tap & dibaca di HP.
-- [ ] 4 halaman Data Master bebas `text-[10px]`/`text-[11px]` dan kartu mobile lega.
-- [ ] `pnpm typecheck`, `pnpm lint`, `pnpm build` lulus.
+- [x] `/admin/page.tsx` dan 3 halaman `/admin/persetujuan/**` nyaman di-tap & dibaca di HP.
+- [x] 4 halaman Data Master bebas `text-[10px]`/`text-[11px]` dan kartu mobile lega.
+- [x] `pnpm typecheck`, `pnpm lint`, `pnpm build` lulus.
 
 ---
 

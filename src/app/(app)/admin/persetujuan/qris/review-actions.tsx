@@ -71,10 +71,11 @@ export function QrisReviewActions({
 
   return (
     <>
-      <div className="flex justify-end gap-1.5">
+      <div className="flex flex-wrap items-center justify-end gap-2">
         <Button
           size="sm"
           variant="secondary"
+          className="min-h-11 text-sm sm:min-h-9"
           onClick={() => openModal("DISPUTED")}
           disabled={saving !== null}
           aria-label={`Tandai QRIS ${invoiceNumber} bermasalah`}
@@ -84,6 +85,7 @@ export function QrisReviewActions({
         </Button>
         <Button
           size="sm"
+          className="min-h-11 text-sm sm:min-h-9"
           onClick={() =>
             initialReference ? void submit("VERIFIED", initialReference) : openModal("VERIFIED")
           }
@@ -169,7 +171,7 @@ export function QrisReviewActions({
           </Field>
         </div>
         {error ? (
-          <p role="alert" className="mt-2 flex items-center gap-1.5 text-[11px] text-berry">
+          <p role="alert" className="mt-2 flex items-center gap-1.5 text-xs text-berry">
             <CircleAlert className="size-3.5" />
             {error}
           </p>

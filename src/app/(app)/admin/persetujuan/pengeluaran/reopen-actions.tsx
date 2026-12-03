@@ -21,6 +21,7 @@ export function ReopenExpenseReviewActions({
     <ReversalAction
       triggerLabel="Buka kembali"
       triggerIcon={<RotateCcw className="size-3.5" />}
+      triggerClassName="min-h-11 text-sm sm:min-h-9"
       title="Buka kembali keputusan"
       description={`${description} senilai ${formatRupiah(amount)} akan kembali ke antrian persetujuan.`}
       impact={[

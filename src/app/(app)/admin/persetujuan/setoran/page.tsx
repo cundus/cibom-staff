@@ -48,7 +48,7 @@ function baseColumns(status: "PENDING" | "VERIFIED"): DataTableColumn<Row>[] {
               {row.staffName} · {row.branchName}
             </Link>
             {row.stockVarianceItems > 0 ? (
-              <Badge tone="warning" className="px-1.5 py-0.5 text-[8px]">
+              <Badge tone="warning" className="px-1.5 py-0.5 text-xs">
                 <TriangleAlert className="size-2.5" />
                 {row.stockVarianceItems} selisih stok
               </Badge>
@@ -59,18 +59,18 @@ function baseColumns(status: "PENDING" | "VERIFIED"): DataTableColumn<Row>[] {
                   status === "VERIFIED" ? "reopened" : "awaiting-review"
                 }
                 count={row.settlementReopenCount}
-                className="px-1.5 py-0.5 text-[8px]"
+                className="px-1.5 py-0.5 text-xs"
               />
             ) : null}
           </p>
-          <p className="mt-0.5 text-[9px] text-muted-foreground">
+          <p className="mt-0.5 text-xs text-muted-foreground">
             Ditutup {formatDateTime(row.closedAt ?? row.openedAt)}
             {row.settledAt
               ? ` · diterima ${formatDateTime(row.settledAt)}${row.settlerName ? ` oleh ${row.settlerName}` : ""}`
               : ""}
           </p>
           {row.pendingExpenses > 0 || row.pendingQrisSales > 0 ? (
-            <p className="mt-0.5 text-[9px] text-[#8a6107]">
+            <p className="mt-0.5 text-xs text-[#8a6107]">
               Menunggu cek:{" "}
               {row.pendingExpenses > 0 ? (
                 <Link
@@ -92,12 +92,12 @@ function baseColumns(status: "PENDING" | "VERIFIED"): DataTableColumn<Row>[] {
             </p>
           ) : null}
           {row.settlementNote ? (
-            <p className="mt-0.5 text-[9px] text-muted-foreground italic">
+            <p className="mt-0.5 text-xs text-muted-foreground italic">
               “{row.settlementNote}”
             </p>
           ) : null}
           {row.settlementReopenReason ? (
-            <p className="mt-0.5 text-[9px] text-[#8a6107]">
+            <p className="mt-0.5 text-xs text-[#8a6107]">
               Dibuka kembali: {row.settlementReopenReason}
             </p>
           ) : null}
@@ -128,7 +128,7 @@ function baseColumns(status: "PENDING" | "VERIFIED"): DataTableColumn<Row>[] {
             {row.settlementDifference !== null ? (
               <span
                 className={cn(
-                  "block text-[9px] font-semibold",
+                  "block text-xs font-semibold",
                   row.settlementDifference === 0
                     ? "text-leaf"
                     : "text-berry",
@@ -145,7 +145,7 @@ function baseColumns(status: "PENDING" | "VERIFIED"): DataTableColumn<Row>[] {
             <span className="font-bold">
               {formatRupiah(row.closingCash ?? 0)}
             </span>
-            <span className="block text-[9px] text-muted-foreground">
+            <span className="block text-xs text-muted-foreground">
               wajib {formatRupiah(row.finalObligation)}
             </span>
           </>
@@ -244,7 +244,7 @@ export default async function SettlementApprovalPage({
                   scroll={false}
                   aria-current={active ? "true" : undefined}
                   className={cn(
-                    "rounded-full px-2.5 py-1 text-[10px] font-semibold transition",
+                    "inline-flex min-h-10 items-center justify-center rounded-full px-3 text-xs font-semibold transition",
                     active
                       ? "bg-espresso text-white"
                       : "text-muted-foreground hover:text-ink",

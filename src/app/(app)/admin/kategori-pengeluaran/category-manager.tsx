@@ -134,7 +134,7 @@ export function ExpenseCategoryManager({
     <div className="space-y-5 animate-fade-up sm:space-y-6">
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
         <div>
-          <div className="mb-1.5 flex items-center gap-2 text-[11px] font-bold tracking-[0.12em] text-brand uppercase">
+          <div className="mb-1.5 flex items-center gap-2 text-xs font-bold tracking-[0.12em] text-brand uppercase">
             <Tags className="size-3.5" />
             Data master
           </div>
@@ -146,7 +146,11 @@ export function ExpenseCategoryManager({
             tidak bisa dipilih lagi, tapi catatan lama tetap memakainya.
           </p>
         </div>
-        <Button size="sm" onClick={openCreate} className="w-fit">
+        <Button
+          size="sm"
+          onClick={openCreate}
+          className="min-h-11 w-fit text-sm sm:min-h-9"
+        >
           <CirclePlus className="size-4" />
           Tambah kategori
         </Button>
@@ -158,7 +162,7 @@ export function ExpenseCategoryManager({
             {categories.map((category) => (
               <li
                 key={category.id}
-                className="flex items-center gap-3 px-4 py-3 sm:px-5"
+                className="flex flex-wrap items-center gap-3 px-4 py-3 sm:px-5"
               >
                 <span
                   className={cn(
@@ -171,8 +175,8 @@ export function ExpenseCategoryManager({
                   <Tags className="size-4" />
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-[13px] font-bold text-ink">{category.name}</p>
-                  <p className="mt-0.5 text-[10px] text-muted-foreground">
+                  <p className="truncate text-sm font-bold text-ink">{category.name}</p>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
                     Urutan {category.sortOrder} · batas wajar{" "}
                     {formatRupiah(category.maxAmount ?? DEFAULT_EXPENSE_LIMIT)}
                     {category.maxAmount === null ? " (bawaan)" : ""} · dipakai{" "}
@@ -185,7 +189,7 @@ export function ExpenseCategoryManager({
                 <button
                   type="button"
                   onClick={() => openEdit(category)}
-                  className="flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-semibold text-muted-foreground transition hover:bg-[#f5ece2] hover:text-ink"
+                  className="inline-flex min-h-11 items-center gap-1 rounded-lg px-3 text-sm font-semibold text-muted-foreground transition hover:bg-[#f5ece2] hover:text-ink sm:min-h-9"
                 >
                   <Pencil className="size-3" />
                   Edit
@@ -200,7 +204,11 @@ export function ExpenseCategoryManager({
               title="Belum ada kategori"
               description="Staff butuh minimal satu kategori aktif untuk mencatat pengeluaran."
               action={
-                <Button size="sm" onClick={openCreate}>
+                <Button
+                  size="sm"
+                  onClick={openCreate}
+                  className="min-h-11 text-sm sm:min-h-9"
+                >
                   <CirclePlus className="size-3.5" />
                   Tambah kategori
                 </Button>
@@ -273,8 +281,8 @@ export function ExpenseCategoryManager({
           {editing ? (
             <label className="flex items-center justify-between rounded-xl border border-line bg-[#fffaf3] px-3.5 py-3">
               <span>
-                <span className="block text-[11px] font-semibold text-ink">Kategori aktif</span>
-                <span className="mt-0.5 block text-[9px] text-muted-foreground">
+                <span className="block text-sm font-semibold text-ink">Kategori aktif</span>
+                <span className="mt-0.5 block text-xs text-muted-foreground">
                   Nonaktifkan bila tidak boleh dipilih staff lagi.
                 </span>
               </span>
@@ -287,7 +295,7 @@ export function ExpenseCategoryManager({
             </label>
           ) : null}
           {error ? (
-            <div className="flex items-start gap-2 rounded-xl bg-berry-soft px-3 py-2.5 text-[11px] leading-relaxed text-berry">
+            <div className="flex items-start gap-2 rounded-xl bg-berry-soft px-3 py-2.5 text-xs leading-relaxed text-berry">
               <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
               <span>{error}</span>
             </div>

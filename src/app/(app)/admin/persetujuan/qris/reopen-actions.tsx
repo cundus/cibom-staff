@@ -21,6 +21,7 @@ export function ReopenQrisReviewActions({
     <ReversalAction
       triggerLabel="Buka kembali"
       triggerIcon={<RotateCcw className="size-3.5" />}
+      triggerClassName="min-h-11 text-sm sm:min-h-9"
       title="Buka kembali rekonsiliasi"
       description={`${invoiceNumber} senilai ${formatRupiah(total)} akan kembali ke antrian rekonsiliasi QRIS.`}
       impact={[

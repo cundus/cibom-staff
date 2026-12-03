@@ -61,7 +61,7 @@ export default async function AdminDashboardPage() {
     <div className="space-y-5 animate-fade-up sm:space-y-6">
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
         <div>
-          <div className="mb-1.5 flex items-center gap-2 text-[11px] font-bold tracking-[0.12em] text-brand uppercase">
+          <div className="mb-1.5 flex items-center gap-2 text-xs font-bold tracking-[0.12em] text-brand uppercase">
             <span className="size-1.5 rounded-full bg-brand" />
             {formatLongDate(new Date())}
           </div>
@@ -76,12 +76,16 @@ export default async function AdminDashboardPage() {
         <div className="flex flex-wrap items-center gap-2">
           <Link
             href="/admin/laporan"
-            className={buttonClass({ size: "sm", variant: "secondary" })}
+            className={buttonClass({
+              size: "sm",
+              variant: "secondary",
+              className: "min-h-11 text-sm sm:min-h-9",
+            })}
           >
             <ChartNoAxesColumnIncreasing className="size-3.5" />
             Laporan lengkap
           </Link>
-          <span className="hidden items-center gap-1.5 rounded-full border border-line bg-white px-3 py-2 text-[10px] font-semibold text-muted-foreground sm:flex">
+          <span className="hidden items-center gap-1.5 rounded-full border border-line bg-white px-3 py-2 text-xs font-semibold text-muted-foreground sm:flex">
             <CloudSun className="size-3.5 text-sun" />
             {formatTime(new Date())} WIB
           </span>
@@ -95,7 +99,7 @@ export default async function AdminDashboardPage() {
           {pendingExpenses.count > 0 ? (
             <Link
               href="/admin/persetujuan/pengeluaran"
-              className="flex items-center justify-between gap-3 rounded-2xl border border-sun/30 bg-sun-soft px-4 py-3 text-[12px] text-[#8a6107] transition hover:border-sun/60"
+              className="flex items-center justify-between gap-3 rounded-2xl border border-sun/30 bg-sun-soft px-4 py-3 text-sm text-[#8a6107] transition hover:border-sun/60"
             >
               <span>
                 <span className="font-bold">{pendingExpenses.count} pengeluaran</span>{" "}
@@ -111,7 +115,7 @@ export default async function AdminDashboardPage() {
           {pendingQris.count > 0 ? (
             <Link
               href="/admin/persetujuan/qris"
-              className="flex items-center justify-between gap-3 rounded-2xl border border-sun/30 bg-sun-soft px-4 py-3 text-[12px] text-[#8a6107] transition hover:border-sun/60"
+              className="flex items-center justify-between gap-3 rounded-2xl border border-sun/30 bg-sun-soft px-4 py-3 text-sm text-[#8a6107] transition hover:border-sun/60"
             >
               <span>
                 <span className="font-bold">{pendingQris.count} QRIS</span> senilai{" "}
@@ -127,7 +131,7 @@ export default async function AdminDashboardPage() {
           {pendingSettlements.count > 0 ? (
             <Link
               href="/admin/persetujuan/setoran"
-              className="flex items-center justify-between gap-3 rounded-2xl border border-sun/30 bg-sun-soft px-4 py-3 text-[12px] text-[#8a6107] transition hover:border-sun/60"
+              className="flex items-center justify-between gap-3 rounded-2xl border border-sun/30 bg-sun-soft px-4 py-3 text-sm text-[#8a6107] transition hover:border-sun/60"
             >
               <span>
                 <span className="font-bold">{pendingSettlements.count} setoran shift</span>{" "}
@@ -139,7 +143,7 @@ export default async function AdminDashboardPage() {
         </div>
       ) : null}
 
-      <div className="grid grid-cols-2 gap-2.5 xl:grid-cols-4 sm:gap-4">
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
         <StatCard
           label="Omzet hari ini"
           value={formatRupiah(data.today.totalSales)}
@@ -182,7 +186,7 @@ export default async function AdminDashboardPage() {
                 <h2 className="font-display text-lg font-bold tracking-[-0.01em] text-ink">
                   Omzet 7 hari terakhir
                 </h2>
-                <p className="mt-0.5 text-[11px] text-muted-foreground">
+                <p className="mt-0.5 text-xs text-muted-foreground">
                   Akumulasi semua cabang
                 </p>
               </div>
@@ -190,7 +194,7 @@ export default async function AdminDashboardPage() {
                 <p className="font-display text-xl font-extrabold tracking-[-0.02em] text-ink sm:text-2xl">
                   {formatRupiah(data.week.totalSales)}
                 </p>
-                <p className="mt-0.5 text-[10px] text-muted-foreground">
+                <p className="mt-0.5 text-xs text-muted-foreground">
                   {data.week.totalTransactions} transaksi
                 </p>
               </div>
@@ -209,7 +213,7 @@ export default async function AdminDashboardPage() {
                     className="group flex min-w-0 flex-1 flex-col items-center justify-end gap-2"
                     title={`${formatDate(`${day.date}T12:00:00+07:00`)}: ${formatRupiah(day.total)}`}
                   >
-                    <span className="block text-[8px] font-semibold text-muted-foreground group-hover:block sm:text-[9px]">
+                    <span className="block text-xs font-semibold text-muted-foreground group-hover:block">
                       {day.total > 0 ? `${Math.round(day.total / 1000)}rb` : ""}
                     </span>
                     <div className="flex w-full flex-1 items-end">
@@ -223,7 +227,7 @@ export default async function AdminDashboardPage() {
                       />
                     </div>
                     <span
-                      className={`text-[9px] font-semibold sm:text-[10px] ${
+                      className={`text-xs font-semibold ${
                         isToday ? "text-brand" : "text-muted-foreground"
                       }`}
                     >
@@ -245,13 +249,13 @@ export default async function AdminDashboardPage() {
                   <span className="absolute inline-flex size-full animate-ping rounded-full bg-leaf opacity-50" />
                   <span className="relative inline-flex size-2 rounded-full bg-leaf" />
                 </span>
-                <span className="text-[10px] text-muted-foreground">
+                <span className="text-xs text-muted-foreground">
                   {data.activeShiftCount} aktif
                 </span>
               </div>
               <Link
                 href="/admin/laporan"
-                className="flex items-center gap-1 text-[11px] font-bold text-brand transition hover:text-brand-dark"
+                className="flex min-h-9 items-center gap-1 text-sm font-bold text-brand transition hover:text-brand-dark"
               >
                 Lihat laporan
                 <ChevronRight className="size-3.5" />
@@ -268,10 +272,10 @@ export default async function AdminDashboardPage() {
                   >
                     <Avatar name={shift.staffName} size="sm" tone="brand" />
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-[12px] font-bold text-ink">
+                      <p className="truncate text-sm font-bold text-ink">
                         {shift.staffName}
                       </p>
-                      <p className="mt-0.5 flex items-center gap-1 truncate text-[10px] text-muted-foreground">
+                      <p className="mt-0.5 flex items-center gap-1 truncate text-xs text-muted-foreground">
                         <Store className="size-3" />
                         {shift.branchName}
                         <span className="mx-1 size-0.5 rounded-full bg-[#cdbcaa]" />
@@ -279,10 +283,10 @@ export default async function AdminDashboardPage() {
                       </p>
                     </div>
                     <div className="shrink-0 text-right">
-                      <p className="text-[13px] font-bold text-ink">
+                      <p className="text-sm font-bold text-ink">
                         {formatRupiah(shift.sales)}
                       </p>
-                      <p className="mt-0.5 text-[9px] text-muted-foreground">
+                      <p className="mt-0.5 text-xs text-muted-foreground">
                         {shift.transactionCount} trx ·{" "}
                         {shiftDuration(shift.openedAt)}
                       </p>
@@ -310,7 +314,7 @@ export default async function AdminDashboardPage() {
               </h2>
               <Link
                 href="/admin/laporan"
-                className="flex items-center gap-1 text-[11px] font-bold text-brand hover:text-brand-dark"
+                className="flex min-h-9 items-center gap-1 text-sm font-bold text-brand hover:text-brand-dark"
               >
                 Semua transaksi
                 <ArrowUpRight className="size-3" />
@@ -327,18 +331,18 @@ export default async function AdminDashboardPage() {
                       <ReceiptText className="size-3.5" />
                     </span>
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-[11px] font-semibold text-ink">
+                      <p className="truncate text-sm font-semibold text-ink">
                         {transaction.invoiceNumber}
                       </p>
-                      <p className="mt-0.5 truncate text-[9px] text-muted-foreground">
+                      <p className="mt-0.5 truncate text-xs text-muted-foreground">
                         {transaction.staffName} · {transaction.branchName} ·{" "}
                         {formatTime(transaction.createdAt)}
                       </p>
                     </div>
-                    <span className="hidden rounded-full bg-[#f5ede4] px-2 py-0.5 text-[8px] font-bold text-[#816b59] min-[390px]:inline">
+                    <span className="hidden rounded-full bg-[#f5ede4] px-2 py-0.5 text-xs font-bold text-[#816b59] min-[390px]:inline">
                       {transaction.paymentMethod === "CASH" ? "Tunai" : "QRIS"}
                     </span>
-                    <p className="shrink-0 text-[12px] font-bold text-ink">
+                    <p className="shrink-0 text-sm font-bold text-ink">
                       {formatRupiah(transaction.total)}
                     </p>
                   </div>
@@ -364,7 +368,7 @@ export default async function AdminDashboardPage() {
                 <h2 className="font-display text-base font-bold text-ink">
                   Produk terlaris
                 </h2>
-                <p className="mt-0.5 text-[10px] text-muted-foreground">Hari ini</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">Hari ini</p>
               </div>
               <span className="grid size-8 place-items-center rounded-lg bg-brand-soft text-brand-dark">
                 <Cookie className="size-4" />
@@ -376,13 +380,13 @@ export default async function AdminDashboardPage() {
                 {data.topProducts.map((product, index) => (
                   <div key={product.productKey}>
                     <div className="flex items-center gap-2">
-                      <span className="grid size-5 shrink-0 place-items-center rounded-md bg-[#f5ede4] text-[9px] font-bold text-[#846d59]">
+                      <span className="grid size-5 shrink-0 place-items-center rounded-md bg-[#f5ede4] text-xs font-bold text-[#846d59]">
                         {index + 1}
                       </span>
-                      <p className="min-w-0 flex-1 truncate text-[11px] font-semibold text-ink">
+                      <p className="min-w-0 flex-1 truncate text-sm font-semibold text-ink">
                         {product.productName}
                       </p>
-                      <span className="shrink-0 text-[9px] text-muted-foreground">
+                      <span className="shrink-0 text-xs text-muted-foreground">
                         {product.quantity} pcs
                       </span>
                     </div>
@@ -398,7 +402,7 @@ export default async function AdminDashboardPage() {
                           }}
                         />
                       </div>
-                      <span className="w-16 shrink-0 text-right text-[9px] font-semibold text-ink">
+                      <span className="w-20 shrink-0 text-right text-xs font-semibold text-ink">
                         {formatRupiah(product.revenue)}
                       </span>
                     </div>
@@ -420,7 +424,7 @@ export default async function AdminDashboardPage() {
             <div className="dotted-light pointer-events-none absolute inset-0 opacity-20" />
             <div className="relative">
               <div className="flex items-center justify-between">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 text-[9px] font-bold tracking-[0.08em] text-white/65 uppercase">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 text-xs font-bold tracking-[0.08em] text-white/65 uppercase">
                   <CircleCheck className="size-3 text-[#7ce2b0]" />
                   Operasional
                 </span>
@@ -431,21 +435,21 @@ export default async function AdminDashboardPage() {
                   ? `${data.activeShiftCount} gerobak sedang jualan`
                   : "Semua gerobak sedang istirahat"}
               </p>
-              <p className="mt-1.5 text-[11px] leading-relaxed text-white/45">
+              <p className="mt-1.5 text-xs leading-relaxed text-white/45">
                 {data.closedToday} shift sudah ditutup hari ini. Pantau selisih
                 kas di laporan agar setoran tetap rapi.
               </p>
               <div className="mt-4 grid grid-cols-2 gap-2">
                 <Link
                   href="/admin/staff"
-                  className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.06] px-3 py-2.5 text-[11px] font-semibold text-white/80 transition hover:bg-white/10"
+                  className="flex min-h-11 items-center gap-2 rounded-xl border border-white/10 bg-white/[0.06] px-3 py-2.5 text-sm font-semibold text-white/80 transition hover:bg-white/10"
                 >
                   <UsersRound className="size-3.5 text-sun" />
                   Kelola staff
                 </Link>
                 <Link
                   href="/admin/produk"
-                  className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.06] px-3 py-2.5 text-[11px] font-semibold text-white/80 transition hover:bg-white/10"
+                  className="flex min-h-11 items-center gap-2 rounded-xl border border-white/10 bg-white/[0.06] px-3 py-2.5 text-sm font-semibold text-white/80 transition hover:bg-white/10"
                 >
                   <Cookie className="size-3.5 text-sun" />
                   Master produk
@@ -482,7 +486,7 @@ export default async function AdminDashboardPage() {
             </div>
             <Link
               href="/admin/laporan"
-              className="mt-3 flex items-center justify-center gap-1.5 rounded-xl bg-brand-soft px-3 py-2.5 text-[11px] font-bold text-brand-dark transition hover:bg-[#ffe4d5]"
+              className="mt-3 flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-brand-soft px-3 py-2.5 text-sm font-bold text-brand-dark transition hover:bg-[#ffe4d5]"
             >
               Unduh rekap penjualan
               <ArrowRight className="size-3.5" />
@@ -511,7 +515,7 @@ function QuickLink({
       <span className="grid size-7 place-items-center rounded-lg bg-white text-[#896f59] shadow-sm">
         {icon}
       </span>
-      <span className="text-[11px] font-semibold text-ink">{label}</span>
+      <span className="text-sm font-semibold text-ink">{label}</span>
     </Link>
   );
 }

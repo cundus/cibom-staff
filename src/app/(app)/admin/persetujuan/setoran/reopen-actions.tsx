@@ -23,6 +23,7 @@ export function ReopenSettlementActions({
     <ReversalAction
       triggerLabel="Buka kembali"
       triggerIcon={<RotateCcw className="size-3.5" />}
+      triggerClassName="min-h-11 text-sm sm:min-h-9"
       title="Buka kembali setoran"
       description={`Setoran ${staffName} akan dikembalikan ke antrian verifikasi.`}
       impact={[

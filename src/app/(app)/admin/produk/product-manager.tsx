@@ -185,7 +185,7 @@ export function ProductManager({
     <div className="space-y-5 animate-fade-up sm:space-y-6">
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
         <div>
-          <div className="mb-1.5 flex items-center gap-2 text-[11px] font-bold tracking-[0.12em] text-brand uppercase">
+          <div className="mb-1.5 flex items-center gap-2 text-xs font-bold tracking-[0.12em] text-brand uppercase">
             <Cookie className="size-3.5" />
             Master produk
           </div>
@@ -197,7 +197,11 @@ export function ProductManager({
             staff saat membuka shift.
           </p>
         </div>
-        <Button size="sm" onClick={openCreate} className="w-fit">
+        <Button
+          size="sm"
+          onClick={openCreate}
+          className="min-h-11 w-fit text-sm sm:min-h-9"
+        >
           <CirclePlus className="size-4" />
           Tambah produk
         </Button>
@@ -209,7 +213,7 @@ export function ProductManager({
             <Cookie className="size-4" />
           </span>
           <div>
-            <p className="text-[9px] font-semibold text-muted-foreground">Total produk</p>
+            <p className="text-xs font-semibold text-muted-foreground">Total produk</p>
             <p className="font-display text-lg leading-tight font-bold text-ink">
               {products.length}
             </p>
@@ -220,7 +224,7 @@ export function ProductManager({
             <Cookie className="size-4" />
           </span>
           <div>
-            <p className="text-[9px] font-semibold text-muted-foreground">Aktif</p>
+            <p className="text-xs font-semibold text-muted-foreground">Aktif</p>
             <p className="font-display text-lg leading-tight font-bold text-ink">
               {activeCount}
             </p>
@@ -231,7 +235,7 @@ export function ProductManager({
             <Cookie className="size-4" />
           </span>
           <div>
-            <p className="text-[9px] font-semibold text-muted-foreground">Kategori</p>
+            <p className="text-xs font-semibold text-muted-foreground">Kategori</p>
             <p className="font-display text-lg leading-tight font-bold text-ink">
               {categoryCount}
             </p>
@@ -247,7 +251,7 @@ export function ProductManager({
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder="Cari produk..."
-              className="h-10 rounded-lg pl-9 text-[12px]"
+              className="min-h-11 rounded-lg pl-9 text-base sm:min-h-10 sm:text-sm"
               aria-label="Cari produk"
             />
           </div>
@@ -258,7 +262,7 @@ export function ProductManager({
                 type="button"
                 onClick={() => setCategoryFilter(category)}
                 className={cn(
-                  "shrink-0 rounded-full border px-2.5 py-1.5 text-[10px] font-semibold transition",
+                  "inline-flex min-h-10 shrink-0 items-center rounded-full border px-3 text-xs font-semibold transition",
                   categoryFilter === category
                     ? "border-espresso bg-espresso text-white"
                     : "border-line bg-white text-muted-foreground hover:border-[#d8c5b4] hover:text-ink",
@@ -290,7 +294,7 @@ export function ProductManager({
                     </span>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-start justify-between gap-1.5">
-                        <p className="line-clamp-2 text-[13px] leading-snug font-bold text-ink">
+                        <p className="line-clamp-2 text-sm leading-snug font-bold text-ink">
                           {product.name}
                         </p>
                         <Badge
@@ -301,40 +305,40 @@ export function ProductManager({
                           {product.isActive ? "Aktif" : "Nonaktif"}
                         </Badge>
                       </div>
-                      <p className="mt-1 text-[10px] text-muted-foreground">
+                      <p className="mt-1 text-xs text-muted-foreground">
                         {product.category}
                       </p>
                     </div>
                   </div>
-                  <div className="mt-3 flex items-end justify-between gap-2">
+                  <div className="mt-3 grid grid-cols-2 gap-2">
                     <div>
-                      <p className="text-[8px] text-muted-foreground">Harga jual</p>
+                      <p className="text-xs text-muted-foreground">Harga jual</p>
                       <p className="mt-0.5 font-display text-lg font-bold text-ink">
                         {formatRupiah(product.sellPrice)}
                       </p>
                     </div>
                     <div className="text-right">
-                      <p className="text-[8px] text-muted-foreground">HPP</p>
-                      <p className="mt-0.5 text-[11px] font-bold text-muted-foreground">
+                      <p className="text-xs text-muted-foreground">HPP</p>
+                      <p className="mt-0.5 text-sm font-bold text-muted-foreground">
                         {formatRupiah(product.hpp)}
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => openEdit(product)}
-                      className="flex items-center gap-1 rounded-lg border border-line px-2 py-1.5 text-[10px] font-semibold text-muted-foreground transition hover:border-[#d8c5b4] hover:bg-[#fffaf3] hover:text-ink"
-                    >
-                      <Pencil className="size-3" />
-                      Edit
-                    </button>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => openEdit(product)}
+                    className="mt-2 inline-flex min-h-11 w-full items-center justify-center gap-1 rounded-lg border border-line px-3 text-sm font-semibold text-muted-foreground transition hover:border-[#d8c5b4] hover:bg-[#fffaf3] hover:text-ink sm:min-h-9"
+                  >
+                    <Pencil className="size-3.5" />
+                    Edit
+                  </button>
                   <div
                     className={cn(
-                      "mt-2.5 flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5",
+                      "mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg px-2.5 py-1.5",
                       belowCost ? "bg-berry-soft/60" : "bg-[#fffaf3]",
                     )}
                   >
-                    <span className="text-[9px] text-muted-foreground">
+                    <span className="text-xs text-muted-foreground">
                       Laba/unit{" "}
                       <strong
                         className={cn(
@@ -349,12 +353,12 @@ export function ProductManager({
                       tone={
                         belowCost ? "danger" : product.hpp > 0 ? "success" : "neutral"
                       }
-                      className="px-1.5 py-0.5 text-[8px]"
+                      className="px-1.5 py-0.5 text-xs"
                     >
                       Margin {formatMargin(product.sellPrice, product.hpp)}
                     </Badge>
                   </div>
-                  <p className="mt-2.5 border-t border-dashed border-line pt-2 text-[9px] text-muted-foreground">
+                  <p className="mt-2.5 border-t border-dashed border-line pt-2 text-xs text-muted-foreground">
                     Ditambahkan {formatDate(product.createdAt)}
                     {product.createdByName
                       ? ` · ${product.createdByName}`
@@ -376,7 +380,11 @@ export function ProductManager({
               }
               action={
                 products.length === 0 ? (
-                  <Button size="sm" onClick={openCreate}>
+                  <Button
+                    size="sm"
+                    onClick={openCreate}
+                    className="min-h-11 text-sm sm:min-h-9"
+                  >
                     <CirclePlus className="size-3.5" />
                     Tambah produk
                   </Button>
@@ -389,7 +397,7 @@ export function ProductManager({
 
       <div className="flex items-start gap-2.5 rounded-2xl border border-line bg-white px-4 py-3">
         <CircleAlert className="mt-0.5 size-4 shrink-0 text-[#a98f79]" />
-        <p className="text-[10px] leading-relaxed text-muted-foreground">
+        <p className="text-xs leading-relaxed text-muted-foreground">
           Staff juga bisa menambahkan produk baru langsung dari langkah stok
           saat buka shift. Setelah itu produk akan muncul di master ini dan bisa
           dirapikan admin.
@@ -509,7 +517,7 @@ export function ProductManager({
           >
             <div className="flex items-center justify-between gap-2">
               <div>
-                <p className="text-[11px] font-semibold text-ink">
+                <p className="text-sm font-semibold text-ink">
                   Estimasi laba / unit
                 </p>
                 <p
@@ -522,7 +530,7 @@ export function ProductManager({
                 </p>
               </div>
               <div className="text-right">
-                <p className="text-[11px] font-semibold text-ink">Margin</p>
+                <p className="text-sm font-semibold text-ink">Margin</p>
                 <p
                   className={cn(
                     "mt-0.5 font-display text-lg font-bold",
@@ -534,7 +542,7 @@ export function ProductManager({
               </div>
             </div>
             {formBelowCost ? (
-              <p className="mt-2 flex items-start gap-1.5 text-[10px] leading-relaxed text-[#8a6107]">
+              <p className="mt-2 flex items-start gap-1.5 text-xs leading-relaxed text-[#8a6107]">
                 <CircleAlert className="mt-0.5 size-3 shrink-0" />
                 HPP lebih tinggi dari harga jual. Produk ini berpotensi rugi
                 setiap terjual.
@@ -545,10 +553,10 @@ export function ProductManager({
           {editing ? (
             <div className="flex items-center justify-between rounded-xl border border-line bg-[#fffaf3] px-3.5 py-3">
               <div>
-                <p className="text-[11px] font-semibold text-ink">
+                <p className="text-sm font-semibold text-ink">
                   Produk aktif
                 </p>
-                <p className="mt-0.5 text-[9px] text-muted-foreground">
+                <p className="mt-0.5 text-xs text-muted-foreground">
                   Produk nonaktif tidak muncul saat buka shift.
                 </p>
               </div>
@@ -578,7 +586,7 @@ export function ProductManager({
           ) : null}
 
           {error ? (
-            <div className="flex items-start gap-2 rounded-xl bg-berry-soft px-3 py-2.5 text-[11px] leading-relaxed text-berry">
+            <div className="flex items-start gap-2 rounded-xl bg-berry-soft px-3 py-2.5 text-xs leading-relaxed text-berry">
               <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
               <span>{error}</span>
             </div>

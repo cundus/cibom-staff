@@ -49,11 +49,11 @@ function baseColumns(): DataTableColumn<Row>[] {
               {row.invoiceNumber}
             </Link>
             {row.qrisReference ? (
-              <Badge tone="neutral" className="px-1.5 py-0.5 text-[8px]">
+              <Badge tone="neutral" className="px-1.5 py-0.5 text-xs">
                 Ref {row.qrisReference}
               </Badge>
             ) : (
-              <Badge tone="warning" className="px-1.5 py-0.5 text-[8px]">
+              <Badge tone="warning" className="px-1.5 py-0.5 text-xs">
                 <TriangleAlert className="size-2.5" />
                 Tanpa referensi
               </Badge>
@@ -62,21 +62,21 @@ function baseColumns(): DataTableColumn<Row>[] {
               <ReversalBadge
                 kind={row.qrisStatus === "PENDING" ? "awaiting-review" : "reopened"}
                 count={row.qrisReopenCount}
-                className="px-1.5 py-0.5 text-[8px]"
+                className="px-1.5 py-0.5 text-xs"
               />
             ) : null}
           </p>
-          <p className="mt-0.5 text-[9px] text-muted-foreground">
+          <p className="mt-0.5 text-xs text-muted-foreground">
             {row.staffName} · {row.branchName}
             {row.shiftStatus === "CLOSED" ? " · shift ditutup" : " · shift berjalan"}
           </p>
           {row.qrisReviewNote ? (
-            <p className="mt-0.5 text-[9px] text-muted-foreground italic">
+            <p className="mt-0.5 text-xs text-muted-foreground italic">
               “{row.qrisReviewNote}”
             </p>
           ) : null}
           {row.qrisReopenReason ? (
-            <p className="mt-0.5 text-[9px] text-[#8a6107]">
+            <p className="mt-0.5 text-xs text-[#8a6107]">
               Dibuka kembali: {row.qrisReopenReason}
             </p>
           ) : null}
@@ -92,7 +92,7 @@ function baseColumns(): DataTableColumn<Row>[] {
         <>
           {formatDateTime(row.createdAt)}
           {row.qrisReviewedAt ? (
-            <span className="block text-[9px] text-muted-foreground">
+            <span className="block text-xs text-muted-foreground">
               diproses {formatDateTime(row.qrisReviewedAt)}
               {row.reviewerName ? ` · ${row.reviewerName}` : ""}
             </span>
@@ -172,7 +172,7 @@ export default async function QrisApprovalPage({
         row.settlementStatus === "VERIFIED" ? (
           <Link
             href="/admin/persetujuan/setoran?status=terverifikasi"
-            className="text-[9px] font-semibold text-muted-foreground underline hover:text-ink"
+            className="text-sm font-semibold text-muted-foreground underline hover:text-ink"
             title="Buka kembali setoran terlebih dahulu sebelum mengoreksi rekonsiliasi"
           >
             Setoran terverifikasi
@@ -218,7 +218,7 @@ export default async function QrisApprovalPage({
                     scroll={false}
                     aria-current={active ? "true" : undefined}
                     className={cn(
-                      "rounded-full px-2.5 py-1 text-[10px] font-semibold transition",
+                      "inline-flex min-h-10 items-center justify-center rounded-full px-3 text-xs font-semibold transition",
                       active
                         ? "bg-espresso text-white"
                         : "text-muted-foreground hover:text-ink",
@@ -237,7 +237,7 @@ export default async function QrisApprovalPage({
               scroll={false}
               aria-current={missingRefOnly ? "true" : undefined}
               className={cn(
-                "rounded-full border px-2.5 py-1 text-[10px] font-semibold transition",
+                "inline-flex min-h-10 items-center justify-center rounded-full border px-3 text-xs font-semibold transition",
                 missingRefOnly
                   ? "border-espresso bg-espresso text-white"
                   : "border-line bg-white text-muted-foreground hover:text-ink",

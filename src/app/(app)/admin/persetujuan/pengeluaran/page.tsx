@@ -52,22 +52,22 @@ function baseColumns(): DataTableColumn<Row>[] {
           <div className="min-w-0">
             <p className="flex flex-wrap items-center gap-1.5 font-semibold">
               <span className="break-words">{row.description}</span>
-              <Badge tone="neutral" className="px-1.5 py-0.5 text-[8px]">
+              <Badge tone="neutral" className="px-1.5 py-0.5 text-xs">
                 {row.categoryName ?? "Tanpa kategori"}
               </Badge>
               {flags.includes("ABOVE_LIMIT") ? (
-                <Badge tone="warning" className="px-1.5 py-0.5 text-[8px]">
+                <Badge tone="warning" className="px-1.5 py-0.5 text-xs">
                   <TriangleAlert className="size-2.5" />
                   Di atas batas
                 </Badge>
               ) : null}
               {flags.includes("REPEATED") ? (
-                <Badge tone="warning" className="px-1.5 py-0.5 text-[8px]">
+                <Badge tone="warning" className="px-1.5 py-0.5 text-xs">
                   Berulang ({row.shiftExpenseCount}×)
                 </Badge>
               ) : null}
               {flags.includes("NEAR_CLOSE") ? (
-                <Badge tone="danger" className="px-1.5 py-0.5 text-[8px]">
+                <Badge tone="danger" className="px-1.5 py-0.5 text-xs">
                   Jelang tutup shift
                 </Badge>
               ) : null}
@@ -75,24 +75,24 @@ function baseColumns(): DataTableColumn<Row>[] {
                 <ReversalBadge
                   kind={row.status === "PENDING" ? "awaiting-review" : "reopened"}
                   count={row.reviewReopenCount}
-                  className="px-1.5 py-0.5 text-[8px]"
+                  className="px-1.5 py-0.5 text-xs"
                 />
               ) : null}
             </p>
-            <p className="mt-0.5 text-[9px] text-muted-foreground">
+            <p className="mt-0.5 text-xs text-muted-foreground">
               {row.staffName} · {row.branchName}
               {row.shiftStatus === "CLOSED" ? " · shift sudah ditutup" : " · shift berjalan"}
             </p>
             {row.limitReason ? (
-              <p className="mt-0.5 text-[9px] text-[#8a6107]">
+              <p className="mt-0.5 text-xs text-[#8a6107]">
                 Alasan nominal besar: “{row.limitReason}”
               </p>
             ) : null}
             {row.reviewNote ? (
-              <p className="mt-0.5 text-[9px] text-muted-foreground italic">“{row.reviewNote}”</p>
+              <p className="mt-0.5 text-xs text-muted-foreground italic">“{row.reviewNote}”</p>
             ) : null}
             {row.reviewReopenReason ? (
-              <p className="mt-0.5 text-[9px] text-[#8a6107]">
+              <p className="mt-0.5 text-xs text-[#8a6107]">
                 Dibuka kembali: {row.reviewReopenReason}
               </p>
             ) : null}
@@ -109,7 +109,7 @@ function baseColumns(): DataTableColumn<Row>[] {
         <>
           {formatDateTime(row.createdAt)}
           {row.reviewedAt ? (
-            <span className="block text-[9px] text-muted-foreground">
+            <span className="block text-xs text-muted-foreground">
               diproses {formatDateTime(row.reviewedAt)}
               {row.reviewerName ? ` · ${row.reviewerName}` : ""}
             </span>
@@ -164,7 +164,7 @@ export default async function ExpenseApprovalPage({
       header: "Keputusan",
       align: "right",
       cell: (row) => (
-        <div className="flex justify-end gap-1.5">
+        <div className="flex flex-wrap items-center justify-end gap-2">
           <CancelExpenseActions
             expenseId={row.id}
             description={row.description}
@@ -187,7 +187,7 @@ export default async function ExpenseApprovalPage({
         row.settlementStatus === "VERIFIED" ? (
           <Link
             href="/admin/persetujuan/setoran?status=terverifikasi"
-            className="text-[9px] font-semibold text-muted-foreground underline hover:text-ink"
+            className="text-sm font-semibold text-muted-foreground underline hover:text-ink"
             title="Buka kembali setoran terlebih dahulu sebelum mengoreksi review"
           >
             Setoran terverifikasi
@@ -228,7 +228,7 @@ export default async function ExpenseApprovalPage({
                   scroll={false}
                   aria-current={active ? "true" : undefined}
                   className={cn(
-                    "rounded-full px-2.5 py-1 text-[10px] font-semibold transition",
+                    "inline-flex min-h-10 items-center justify-center rounded-full px-3 text-xs font-semibold transition",
                     active ? "bg-espresso text-white" : "text-muted-foreground hover:text-ink",
                   )}
                 >

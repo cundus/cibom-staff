@@ -78,6 +78,7 @@ export function SettlementReviewActions({
     <>
       <Button
         size="sm"
+        className="min-h-11 text-sm sm:min-h-9"
         onClick={openModal}
         disabled={blocked}
         title={
@@ -116,7 +117,7 @@ export function SettlementReviewActions({
         }
       >
         <div className="space-y-3.5">
-          <div className="rounded-xl bg-[#fff8ef] px-3.5 py-2.5 text-[11px] space-y-1">
+          <div className="space-y-1 rounded-xl bg-[#fff8ef] px-3.5 py-2.5 text-sm">
             <div className="flex justify-between">
               <span className="text-muted-foreground">Kewajiban setor final</span>
               <span className="font-bold text-ink">{formatRupiah(finalObligation)}</span>
@@ -145,7 +146,7 @@ export function SettlementReviewActions({
 
           <div
             className={cn(
-              "flex items-center justify-between rounded-xl px-3 py-2 text-[11px]",
+              "flex items-center justify-between rounded-xl px-3 py-2 text-sm",
               difference === 0
                 ? "bg-leaf-soft text-leaf"
                 : difference > 0
@@ -188,7 +189,7 @@ export function SettlementReviewActions({
         </div>
 
         {error ? (
-          <p role="alert" className="mt-2 flex items-center gap-1.5 text-[11px] text-berry">
+          <p role="alert" className="mt-2 flex items-center gap-1.5 text-xs text-berry">
             <CircleAlert className="size-3.5" />
             {error}
           </p>

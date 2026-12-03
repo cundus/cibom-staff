@@ -18,6 +18,7 @@ export function CancelExpenseActions({
     <ReversalAction
       triggerLabel="Batalkan"
       triggerIcon={<Ban className="size-3.5" />}
+      triggerClassName="min-h-11 text-sm sm:min-h-9"
       title="Batalkan pengeluaran"
       description={`${description} senilai ${formatRupiah(amount)} akan dibatalkan.`}
       impact={[
