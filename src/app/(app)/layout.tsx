@@ -1,9 +1,11 @@
 import { AppShell } from "@/components/app-shell";
 import { requireUser } from "@/lib/auth";
 import { formatDate } from "@/lib/format";
+import { getPendingNavBadges } from "@/queries/nav-badges";
 
 export default async function AppLayout({ children }: LayoutProps<"/">) {
   const user = await requireUser();
+  const navBadges = await getPendingNavBadges(user.role, user.permissions);
 
   return (
     <AppShell
@@ -14,6 +16,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
         role: user.role,
         permissions: user.permissions,
       }}
+      navBadges={navBadges}
       todayLabel={formatDate(new Date(), {
         weekday: "short",
         day: "numeric",

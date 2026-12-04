@@ -14,7 +14,9 @@
     "db:seed": "tsx src/db/seed.ts",
     "db:setup": "pnpm db:generate && pnpm db:migrate && pnpm db:seed",
     "db:studio": "drizzle-kit studio",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node scripts/run-tests.mjs unit",
+    "test:integration": "node --env-file-if-exists=.env scripts/run-tests.mjs all"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1184.0",

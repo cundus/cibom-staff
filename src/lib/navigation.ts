@@ -1,9 +1,11 @@
 import type { LucideIcon } from "lucide-react";
 import {
+  Activity,
   CalendarDays,
   CalendarRange,
   ChartNoAxesColumnIncreasing,
   ClipboardCheck,
+  ClipboardList,
   Boxes,
   Coins,
   Cookie,
@@ -140,6 +142,12 @@ export const navGroups: NavGroup[] = [
         permission: "admin:dashboard",
         mobile: true,
         match: (p) => p === "/admin",
+      },
+      {
+        href: "/admin/shift-berjalan",
+        label: "Shift berjalan",
+        icon: Activity,
+        permission: "admin:dashboard",
       },
       {
         href: "/admin/alokasi-stok",
@@ -284,6 +292,12 @@ export const navGroups: NavGroup[] = [
         href: "/admin/persetujuan/setoran",
         label: "Setoran shift",
         icon: Coins,
+        permission: "approvals:manage",
+      },
+      {
+        href: "/admin/persetujuan/master",
+        label: "Pengajuan master",
+        icon: ClipboardList,
         permission: "approvals:manage",
       },
     ],

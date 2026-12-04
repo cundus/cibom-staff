@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { jakartaDateKey } from "@/lib/format";
+import { jakartaDateKey, PRODUCT_CATEGORIES } from "@/lib/format";
 import { PERMISSIONS, USER_ROLES } from "@/lib/permissions";
 import { isProofKeyInFolder, type ProofFolder } from "@/lib/proof-image";
 
@@ -114,7 +114,7 @@ export const branchUpdateSchema = branchSchema.extend({
 
 export const productSchema = z.object({
   name: z.string().trim().min(2, "Nama produk minimal 2 karakter").max(80),
-  category: z.enum(["Gorengan", "Snack", "Minuman", "Lainnya"]),
+  category: z.enum(PRODUCT_CATEGORIES),
   sellPrice: z
     .number()
     .int("Harga harus bilangan bulat")
@@ -132,6 +132,91 @@ export const productSchema = z.object({
 export const productUpdateSchema = productSchema.extend({
   isActive: z.boolean(),
 });
+
+/** Catatan pengajuan master opsional; string kosong dianggap tidak dikirim. */
+const optionalMasterNote = z.preprocess(
+  (value) =>
+    typeof value === "string" && value.trim() === "" ? undefined : value,
+  z.string().trim().max(300, "Catatan maksimal 300 karakter").optional(),
+);
+
+/**
+ * Pengajuan produk/cabang baru dari staff (H08). Harga jual pada pengajuan
+ * hanya estimasi (`>= 0`); Admin dapat mengoreksi saat menyetujui.
+ */
+export const masterRequestCreateSchema = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("PRODUCT"),
+    name: z.string().trim().min(2, "Nama produk minimal 2 karakter").max(80),
+    category: z.enum(PRODUCT_CATEGORIES),
+    sellPrice: z
+      .number()
+      .int("Harga harus bilangan bulat")
+      .min(0, "Harga tidak boleh negatif")
+      .max(10_000_000, "Harga terlalu besar"),
+    note: optionalMasterNote,
+  }),
+  z.object({
+    type: z.literal("BRANCH"),
+    name: z.string().trim().min(2, "Nama cabang minimal 2 karakter").max(60),
+    address: z.preprocess(
+      (value) =>
+        typeof value === "string" && value.trim() === "" ? undefined : value,
+      z.string().trim().max(160, "Alamat maksimal 160 karakter").optional(),
+    ),
+    note: optionalMasterNote,
+  }),
+]);
+
+/**
+ * Keputusan Admin atas pengajuan master. Untuk APPROVED, field nama/harga/
+ * alamat boleh dikoreksi dan field yang tidak dikirim memakai isian staff.
+ * Untuk REJECTED, alasan wajib minimal 3 karakter.
+ */
+export const masterRequestReviewSchema = z
+  .object({
+    decision: z.enum(["APPROVED", "REJECTED"]),
+    name: z
+      .string()
+      .trim()
+      .min(2, "Nama minimal 2 karakter")
+      .max(80, "Nama maksimal 80 karakter")
+      .optional(),
+    category: z.enum(PRODUCT_CATEGORIES).optional(),
+    sellPrice: z
+      .number()
+      .int("Harga harus bilangan bulat")
+      .min(0, "Harga tidak boleh negatif")
+      .max(10_000_000, "Harga terlalu besar")
+      .optional(),
+    hpp: z
+      .number()
+      .int("HPP harus bilangan bulat")
+      .min(0, "HPP tidak boleh negatif")
+      .max(10_000_000, "HPP terlalu besar")
+      .optional(),
+    address: z.preprocess(
+      (value) =>
+        typeof value === "string" && value.trim() === "" ? undefined : value,
+      z.string().trim().max(160, "Alamat maksimal 160 karakter").optional(),
+    ),
+    note: z
+      .string()
+      .trim()
+      .max(300, "Catatan maksimal 300 karakter")
+      .optional()
+      .transform((value) => (value ? value : undefined)),
+  })
+  .superRefine((value, ctx) => {
+    if (value.decision !== "REJECTED") return;
+    if ((value.note?.trim().length ?? 0) < 3) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["note"],
+        message: "Tulis alasan penolakan minimal 3 karakter",
+      });
+    }
+  });
 
 export const openShiftSchema = z
   .object({

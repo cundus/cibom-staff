@@ -16,10 +16,10 @@ Acuan konteks bisnis & aturan lengkap: [`docs/future/PRD-FASE1-HARDENING.md`](fu
 | H05 | Restock Tengah Shift (2 Arah: Request Staff & Kirim Admin) + Retur/Waste Tutup Shift | P1 | L | H03, H04 | [x] |
 | H06 | Koreksi Metode Pembayaran Mandiri Berpagar (`CASH ↔ QRIS`, 15 Menit & Audit) | P1 | M | H02 | [x] |
 | H07 | Pencatatan Setoran H+1 (*Tanggal Uang Diterima* & Antrian Belum Disetor) | P1 | S | — | [x] |
-| H08 | Pengajuan Master (`PENDING`) untuk Produk & Cabang dari Staff (`F02`) | P2 | M | — | [ ] |
-| H09 | Halaman Live *Shift Berjalan* (`/admin/shift-berjalan`) | P2 | M | H03, H05 | [ ] |
-| H10 | Badge Counter Antrian di Menu Persetujuan & Alokasi (`AppShell`) | P2 | S | H03, H05, H08 | [ ] |
-| H11 | Pagination Detail Shift & Laporan + `pnpm test` & CI (`TECH-FIXES` T24–T26) | P2 | M | — | [ ] |
+| H08 | Pengajuan Master (`PENDING`) untuk Produk & Cabang dari Staff (`F02`) | P2 | M | — | [x] |
+| H09 | Halaman Live *Shift Berjalan* (`/admin/shift-berjalan`) | P2 | M | H03, H05 | [x] |
+| H10 | Badge Counter Antrian di Menu Persetujuan & Alokasi (`AppShell`) | P2 | S | H03, H05, H08 | [x] |
+| H11 | Pagination Detail Shift & Laporan + `pnpm test` & CI (`TECH-FIXES` T24–T26) | P2 | M | — | [x] |
 
 Urutan eksekusi yang disarankan:
 - **Gelombang 1 (Alokasi & Alur Shift Inti):** `H03 → H04 → H05` *(dampak operasional paling besar untuk client)*
@@ -288,10 +288,10 @@ Urutan eksekusi yang disarankan:
    - Di `/shift/open` (mode fallback): ubah tombol *Tambah produk/cabang* menjadi *Ajukan produk/cabang ke Admin*.
 
 ### Checklist H08
-- [ ] Migrasi DB `master_requests`.
-- [ ] Tutup celah `POST /api/products` & `POST /api/branches` dari non-`master:manage`.
-- [ ] Service, API, dan UI `/admin/persetujuan/master` + audit log.
-- [ ] Test otorisasi & alur pengajuan → approve/reject.
+- [x] Migrasi DB `master_requests`.
+- [x] Tutup celah `POST /api/products` & `POST /api/branches` dari non-`master:manage`.
+- [x] Service, API, dan UI `/admin/persetujuan/master` + audit log.
+- [x] Test otorisasi & alur pengajuan → approve/reject.
 
 ---
 
@@ -307,9 +307,9 @@ Urutan eksekusi yang disarankan:
    - Kartu/baris per shift aktif dengan indikator anomali yang mencolok, tombol **Refresh**, serta aksi cepat: *Kirim Restock*, *Lihat Detail*, dan *Tutup Paksa*.
 
 ### Checklist H09
-- [ ] Query `getLiveOpenShifts()`.
-- [ ] Halaman `/admin/shift-berjalan` + menu navigasi.
-- [ ] Verifikasi desktop & mobile.
+- [x] Query `getLiveOpenShifts()`.
+- [x] Halaman `/admin/shift-berjalan` + menu navigasi.
+- [x] Verifikasi desktop & mobile.
 
 ---
 
@@ -335,9 +335,9 @@ Urutan eksekusi yang disarankan:
    - Pastikan badge otomatis terbarui saat Admin menyelesaikan aksi persetujuan (`router.refresh()`).
 
 ### Checklist H10
-- [ ] Query `getPendingNavBadges` efisien (paralel & hanya jalan untuk role yang punya `approvals:manage`).
-- [ ] Badge tampil rapi di sidebar desktop (terbuka & ciut) serta sheet Menu & bottom nav mobile.
-- [ ] Badge langsung berkurang setelah aksi approve/reject/verify (`router.refresh()`).
+- [x] Query `getPendingNavBadges` efisien (paralel & hanya jalan untuk role yang punya `approvals:manage`).
+- [x] Badge tampil rapi di sidebar desktop (terbuka & ciut) serta sheet Menu & bottom nav mobile.
+- [x] Badge langsung berkurang setelah aksi approve/reject/verify (`router.refresh()`).
 
 ---
 
@@ -354,6 +354,6 @@ Urutan eksekusi yang disarankan:
    - Tambah workflow `.github/workflows/ci.yml` yang menjalankan `pnpm typecheck`, `pnpm lint`, `pnpm test`, dan `pnpm build` pada setiap push/PR.
 
 ### Checklist H11
-- [ ] Pagination detail shift & verifikasi laporan besar.
-- [ ] Script `pnpm test` berjalan bersih tanpa butuh DB untuk unit test.
-- [ ] `.github/workflows/ci.yml` aktif dan lulus.
+- [x] Pagination detail shift & verifikasi laporan besar.
+- [x] Script `pnpm test` berjalan bersih tanpa butuh DB untuk unit test.
+- [x] `.github/workflows/ci.yml` aktif dan lulus.

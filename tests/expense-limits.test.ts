@@ -8,7 +8,7 @@ import {
   effectiveExpenseLimit,
   isExpenseNearShiftClose,
 } from "../src/lib/expense-rules";
-import { parseExpenseListFilter } from "../src/services/reports";
+import { parseExpenseListFilter } from "../src/lib/report-filter-params";
 import { expenseCategorySchema, shiftExpenseSchema } from "../src/lib/validation";
 import { randomUUID } from "node:crypto";
 

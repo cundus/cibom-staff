@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { ProofThumbnail } from "@/components/proof-thumbnail";
 import { ChangePaymentMethodDialog } from "@/components/change-payment-method-dialog";
+import { ForceCloseShiftDialog } from "@/components/force-close-shift-dialog";
 import { PaymentMethodChangeBadge } from "@/components/payment-method-change-badge";
 import { ShiftExpenses } from "@/components/shift-expenses";
 import { AllocationAnomalyBadges } from "@/components/allocation-anomaly-badges";
@@ -29,7 +30,22 @@ import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { buttonClass } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import {
+  Pagination,
+  PaginationContent,
+  PaginationEllipsis,
+  PaginationItem,
+  PaginationLink,
+  PaginationNext,
+  PaginationPrevious,
+} from "@/components/ui/pagination";
 import { requireAnyPermission } from "@/lib/auth";
+import {
+  pageWindow,
+  tableHref,
+  type RawSearchParams,
+} from "@/lib/data-table";
+import { parseShiftTxPage } from "@/lib/shift-transactions";
 import { hasAnyPermission, hasPermission } from "@/lib/permissions";
 import {
   dayOffsetLabel,
@@ -44,7 +60,6 @@ import { isUuid } from "@/lib/validation";
 import { ReopenSettlementActions } from "@/app/(app)/admin/persetujuan/setoran/reopen-actions";
 import { SettlementReviewActions } from "@/app/(app)/admin/persetujuan/setoran/review-actions";
 import { CancelShiftActions } from "./cancel-shift-actions";
-import { ForceCloseShiftActions } from "./force-close-actions";
 import { ReopenShiftActions } from "./reopen-shift-actions";
 
 export const metadata: Metadata = {
@@ -56,7 +71,7 @@ export default async function ShiftDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ closed?: string }>;
+  searchParams: Promise<RawSearchParams>;
 }) {
   const user = await requireAnyPermission([
     "shift:operate",
@@ -89,15 +104,20 @@ export default async function ShiftDetailPage({
     user.permissions,
   );
   // Staff penjualan hanya boleh melihat shift miliknya; filter di query.
+  const txPage = parseShiftTxPage(query.txPage ?? query.page);
   const shift = await getShiftDetail(
     id,
     canViewAllShifts ? undefined : user.id,
+    { txPage },
   );
   if (!shift) notFound();
   // Staff hanya boleh mengoreksi transaksi shift miliknya yang masih OPEN (H06).
   const canCorrectOwnTransactions =
     canOperate && shift.status === "OPEN" && shift.staff.id === user.id;
-  const justClosed = query.closed === "1";
+  const closedParam = Array.isArray(query.closed)
+    ? query.closed[0]
+    : query.closed;
+  const justClosed = closedParam === "1";
   const isClosed = shift.status === "CLOSED";
   const isCancelled = shift.status === "CANCELLED";
   const difference = shift.cashDifference ?? 0;
@@ -151,6 +171,19 @@ export default async function ShiftDetailPage({
   const uncountedStockItems = shift.stock.filter(
     (item) => item.physicalStock === null,
   ).length;
+  const txFirst =
+    shift.transactionTotalCount === 0
+      ? 0
+      : (shift.txPage - 1) * shift.txPageSize + 1;
+  const txLast =
+    shift.transactionTotalCount === 0
+      ? 0
+      : txFirst + shift.transactions.length - 1;
+  const txPageHref = (page: number) =>
+    tableHref(`/shifts/${shift.id}`, query, {
+      txPage: page > 1 ? page : null,
+      page: null,
+    });
 
   return (
     <div className="space-y-5 animate-fade-up sm:space-y-6">
@@ -275,7 +308,7 @@ export default async function ShiftDetailPage({
               {shift.staff.name}
             </span>
             <span className="size-1 rounded-full bg-[#cdbcaa]" />
-            <span>{shift.transactions.length} transaksi</span>
+            <span>{shift.transactionTotalCount} transaksi</span>
           </div>
         </div>
 
@@ -327,7 +360,7 @@ export default async function ShiftDetailPage({
           {canManageReversal &&
           !isClosed &&
           !isCancelled &&
-          shift.transactions.length === 0 &&
+          shift.transactionTotalCount === 0 &&
           shift.expenses.length === 0 ? (
             <CancelShiftActions
               shiftId={shift.id}
@@ -335,7 +368,7 @@ export default async function ShiftDetailPage({
             />
           ) : null}
           {canManageReversal && shift.status === "OPEN" ? (
-            <ForceCloseShiftActions
+            <ForceCloseShiftDialog
               shiftId={shift.id}
               staffName={shift.staff.name}
               expectedCash={shift.expectedCash ?? 0}
@@ -436,14 +469,15 @@ export default async function ShiftDetailPage({
                   Daftar transaksi
                 </h2>
                 <p className="mt-0.5 text-xs text-muted-foreground">
-                  {shift.transactions.length} transaksi di shift ini
+                  {shift.transactionTotalCount} transaksi di shift ini
                 </p>
               </div>
               <Badge tone="neutral">{shift.totals.totalItemsSold} item</Badge>
             </div>
 
             {shift.transactions.length > 0 ? (
-              <div className="divide-y divide-line/70">
+              <>
+                <div className="divide-y divide-line/70">
                 {shift.transactions.map((transaction) => (
                   <div
                     key={transaction.id}
@@ -551,7 +585,54 @@ export default async function ShiftDetailPage({
                     ) : null}
                   </div>
                 ))}
-              </div>
+                </div>
+
+                <div className="print:hidden flex flex-col gap-2 border-t border-line/80 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+                  <p className="text-xs text-muted-foreground">
+                    Menampilkan {txFirst}–{txLast} dari{" "}
+                    {shift.transactionTotalCount} transaksi
+                  </p>
+                  {shift.txTotalPages > 1 ? (
+                    <Pagination className="mx-0 w-auto justify-start sm:justify-end">
+                      <PaginationContent className="flex-wrap">
+                        {shift.txPage > 1 ? (
+                          <PaginationItem>
+                            <PaginationPrevious
+                              href={txPageHref(shift.txPage - 1)}
+                              text="Sebelumnya"
+                            />
+                          </PaginationItem>
+                        ) : null}
+                        {pageWindow(shift.txPage, shift.txTotalPages).map(
+                          (page, index) =>
+                            page === "…" ? (
+                              <PaginationItem key={`gap-${index}`}>
+                                <PaginationEllipsis />
+                              </PaginationItem>
+                            ) : (
+                              <PaginationItem key={page}>
+                                <PaginationLink
+                                  href={txPageHref(page)}
+                                  isActive={page === shift.txPage}
+                                >
+                                  {page}
+                                </PaginationLink>
+                              </PaginationItem>
+                            ),
+                        )}
+                        {shift.txPage < shift.txTotalPages ? (
+                          <PaginationItem>
+                            <PaginationNext
+                              href={txPageHref(shift.txPage + 1)}
+                              text="Berikutnya"
+                            />
+                          </PaginationItem>
+                        ) : null}
+                      </PaginationContent>
+                    </Pagination>
+                  ) : null}
+                </div>
+              </>
             ) : (
               <div className="p-4 sm:p-5">
                 <EmptyState

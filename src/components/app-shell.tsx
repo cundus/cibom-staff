@@ -21,11 +21,13 @@ import {
 } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/format";
+import { formatBadgeCount } from "@/lib/nav-badges";
 import {
   getMobileNavForRole,
   getNavForRole,
   hrefWithParams,
   isNavActive,
+  type NavGroup,
   type NavItem,
   type Role,
 } from "@/lib/navigation";
@@ -56,6 +58,39 @@ const sidebarToggleClass =
 
 const railItemClass =
   "group relative flex size-11 items-center justify-center rounded-xl transition focus-visible:ring-2 focus-visible:ring-sun/60 focus-visible:outline-none";
+
+/** Pill badge kontras untuk sidebar terbuka & sheet Menu mobile. */
+function NavBadge({ count }: { count: number }) {
+  const label = formatBadgeCount(count);
+  if (!label) return null;
+  return (
+    <span
+      aria-label={`${count} menunggu tindakan`}
+      className="inline-flex min-w-6 shrink-0 items-center justify-center rounded-full bg-brand px-1.5 py-0.5 text-xs leading-none font-bold text-white"
+    >
+      {label}
+    </span>
+  );
+}
+
+/** Badge ringkas di sudut ikon sidebar ciut (icon rail). */
+function RailBadge({ count }: { count: number }) {
+  const label = formatBadgeCount(count);
+  if (!label) return null;
+  return (
+    <span
+      aria-label={`${count} menunggu tindakan`}
+      className="absolute -top-1 -right-1 inline-flex min-w-[18px] items-center justify-center rounded-full bg-brand px-1 text-xs leading-[18px] font-bold text-white shadow-[0_2px_6px_rgba(43,27,18,0.35)]"
+    >
+      {label}
+    </span>
+  );
+}
+
+/** Label tooltip rail yang ikut menampilkan jumlah antrian. */
+function tooltipLabel(label: string, count: number) {
+  return count > 0 ? `${label} (${count})` : label;
+}
 
 type SidebarPreferences = {
   collapsed: boolean;
@@ -168,11 +203,14 @@ function writeSidebarMenu(href: string, nextExpanded: boolean) {
 export function AppShell({
   user,
   todayLabel,
+  navBadges,
   children,
 }: {
   user: ShellUser;
   /** Tanggal hari ini (WIB), diformat di server agar SSR dan klien identik. */
   todayLabel: string;
+  /** Jumlah antrian per href menu (hanya key dengan nilai > 0). */
+  navBadges?: Record<string, number>;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -197,6 +235,26 @@ export function AppShell({
     user.permissions,
   );
   const groups = getNavForRole(user.role, user.permissions);
+  const badgeCount = (href: string) => {
+    const value = navBadges?.[href];
+    return typeof value === "number" && Number.isFinite(value) && value > 0
+      ? Math.trunc(value)
+      : 0;
+  };
+  /** Badge item = milik sendiri + seluruh sub-menu (untuk parent collapsed). */
+  const badgeCountForItem = (item: NavItem) =>
+    badgeCount(item.href) +
+    (item.children?.reduce(
+      (sum, child) => sum + badgeCount(child.href),
+      0,
+    ) ?? 0);
+  const badgeCountForGroup = (group: NavGroup) =>
+    group.items.reduce((sum, item) => sum + badgeCountForItem(item), 0);
+  /** Total antrian yang tampil di sheet Menu (termasuk sub-menu). */
+  const menuBadgeTotal = groups.reduce(
+    (sum, group) => sum + badgeCountForGroup(group),
+    0,
+  );
   const { primary: mobileItems, needsMenu } = getMobileNavForRole(
     user.role,
     user.permissions,
@@ -313,14 +371,21 @@ export function AppShell({
                   )}
                 />
               ) : null}
-              <p
+              <div
                 className={cn(
-                  "mb-2 px-3 text-xs font-bold tracking-[0.16em] text-white/35 uppercase",
+                  "mb-2 flex items-center gap-2 px-3",
                   collapsed && "sr-only",
                 )}
               >
-                {group.label}
-              </p>
+                <p className="text-xs font-bold tracking-[0.16em] text-white/35 uppercase">
+                  {group.label}
+                </p>
+                {badgeCountForGroup(group) > 0 ? (
+                  <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-brand/90 px-1.5 py-0.5 text-xs leading-none font-bold text-white">
+                    {formatBadgeCount(badgeCountForGroup(group))}
+                  </span>
+                ) : null}
+              </div>
               <div className="space-y-1.5">
                 {group.items.map((item) => {
                   const active = isNavActive(item, pathname);
@@ -357,24 +422,36 @@ export function AppShell({
                                 <PopoverTrigger asChild>
                                   <button
                                     type="button"
-                                    aria-label={item.label}
+                                    aria-label={tooltipLabel(
+                                      item.label,
+                                      badgeCountForItem(item),
+                                    )}
                                     aria-haspopup="menu"
                                     className={cn(railItemClass, itemTone)}
                                   >
                                     {icon}
-                                    <span
-                                      className={cn(
-                                        "absolute top-1.5 right-1.5 size-1.5 rounded-full",
-                                        active || childActive
-                                          ? "bg-espresso/45"
-                                          : "bg-sun",
-                                      )}
-                                    />
+                                    {badgeCountForItem(item) > 0 ? (
+                                      <RailBadge
+                                        count={badgeCountForItem(item)}
+                                      />
+                                    ) : (
+                                      <span
+                                        className={cn(
+                                          "absolute top-1.5 right-1.5 size-1.5 rounded-full",
+                                          active || childActive
+                                            ? "bg-espresso/45"
+                                            : "bg-sun",
+                                        )}
+                                      />
+                                    )}
                                   </button>
                                 </PopoverTrigger>
                               </TooltipTrigger>
                               <TooltipContent side="right" sideOffset={10}>
-                                {item.label}
+                                {tooltipLabel(
+                                  item.label,
+                                  badgeCountForItem(item),
+                                )}
                               </TooltipContent>
                             </Tooltip>
                             <PopoverContent
@@ -415,6 +492,9 @@ export function AppShell({
                                         <span className="truncate">
                                           {child.label}
                                         </span>
+                                        <NavBadge
+                                          count={badgeCount(child.href)}
+                                        />
                                       </Link>
                                     </PopoverClose>
                                   );
@@ -432,15 +512,19 @@ export function AppShell({
                           <TooltipTrigger asChild>
                             <Link
                               href={item.href}
-                              aria-label={item.label}
+                              aria-label={tooltipLabel(
+                                item.label,
+                                badgeCount(item.href),
+                              )}
                               aria-current={active ? "page" : undefined}
                               className={cn(railItemClass, itemTone)}
                             >
                               {icon}
+                              <RailBadge count={badgeCount(item.href)} />
                             </Link>
                           </TooltipTrigger>
                           <TooltipContent side="right" sideOffset={10}>
-                            {item.label}
+                            {tooltipLabel(item.label, badgeCount(item.href))}
                           </TooltipContent>
                         </Tooltip>
                       </div>
@@ -494,6 +578,13 @@ export function AppShell({
                           <span className="min-w-0 flex-1 truncate">
                             {item.label}
                           </span>
+                          <NavBadge
+                            count={
+                              submenuOpen
+                                ? badgeCount(item.href)
+                                : badgeCountForItem(item)
+                            }
+                          />
                           {active && !childActive ? (
                             <span className="size-1.5 shrink-0 rounded-full bg-espresso/70" />
                           ) : null}
@@ -526,6 +617,7 @@ export function AppShell({
                           <span className="min-w-0 flex-1 truncate">
                             {item.label}
                           </span>
+                          <NavBadge count={badgeCount(item.href)} />
                           {active ? (
                             <span className="size-1.5 shrink-0 rounded-full bg-espresso/70" />
                           ) : null}
@@ -561,6 +653,7 @@ export function AppShell({
                                   strokeWidth={2}
                                 />
                                 <span className="truncate">{child.label}</span>
+                                <NavBadge count={badgeCount(child.href)} />
                               </Link>
                             );
                           })}
@@ -705,13 +798,28 @@ export function AppShell({
                 >
                   <span
                     className={cn(
-                      "grid h-7 min-w-11 place-items-center rounded-full transition",
+                      "relative grid h-7 min-w-11 place-items-center rounded-full transition",
                       menuActive && "bg-brand-soft",
                     )}
                   >
                     <Menu className="size-[19px]" strokeWidth={2.1} />
+                    {menuBadgeTotal > 0 ? (
+                      <span
+                        aria-label={`${menuBadgeTotal} antrian menunggu tindakan`}
+                        className="absolute -top-1 right-0.5 inline-flex min-w-[18px] items-center justify-center rounded-full bg-brand px-1 text-xs leading-[18px] font-bold text-white shadow-[0_2px_6px_rgba(43,27,18,0.25)]"
+                      >
+                        {formatBadgeCount(menuBadgeTotal)}
+                      </span>
+                    ) : null}
                   </span>
-                  <span>Menu</span>
+                  <span>
+                    Menu
+                    {menuBadgeTotal > 0 ? (
+                      <span className="sr-only">
+                        , {menuBadgeTotal} antrian menunggu tindakan
+                      </span>
+                    ) : null}
+                  </span>
                 </button>
               ) : null}
             </div>
@@ -798,6 +906,13 @@ export function AppShell({
                               <span className="min-w-0 flex-1 truncate">
                                 {item.label}
                               </span>
+                              <NavBadge
+                                count={
+                                  submenuOpen
+                                    ? badgeCount(item.href)
+                                    : badgeCountForItem(item)
+                                }
+                              />
                               <ChevronDown
                                 className={cn(
                                   "size-4 shrink-0 transition-transform duration-200",
@@ -837,6 +952,9 @@ export function AppShell({
                                       <span className="truncate">
                                         {child.label}
                                       </span>
+                                      <NavBadge
+                                        count={badgeCount(child.href)}
+                                      />
                                     </Link>
                                   );
                                 })}
@@ -866,6 +984,7 @@ export function AppShell({
                           <span className="min-w-0 flex-1 truncate">
                             {item.label}
                           </span>
+                          <NavBadge count={badgeCount(item.href)} />
                           {active ? (
                             <span className="size-1.5 shrink-0 rounded-full bg-brand" />
                           ) : null}

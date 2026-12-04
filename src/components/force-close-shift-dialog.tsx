@@ -16,15 +16,21 @@ import { cn, formatRupiah } from "@/lib/format";
  * Tutup paksa shift yang masih OPEN oleh admin (AUDIT F05), mis. staff
  * berhenti mendadak atau tidak bisa mengakses akunnya. Admin mengisi kas fisik
  * dan stok dihitung, lalu shift masuk antrian verifikasi setoran.
+ *
+ * Dipakai di detail shift dan kartu Live Shift Berjalan (H09).
  */
-export function ForceCloseShiftActions({
+export function ForceCloseShiftDialog({
   shiftId,
   staffName,
   expectedCash,
+  triggerLabel = "Tutup paksa shift",
+  triggerClassName,
 }: {
   shiftId: string;
   staffName: string;
   expectedCash: number;
+  triggerLabel?: string;
+  triggerClassName?: string;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -79,12 +85,12 @@ export function ForceCloseShiftActions({
       <Button
         variant="danger"
         size="sm"
-        className="min-h-11 sm:min-h-9"
+        className={cn("min-h-11 sm:min-h-9", triggerClassName)}
         onClick={openModal}
         aria-label={`Tutup paksa shift ${staffName}`}
       >
         <ShieldAlert className="size-3.5" />
-        Tutup paksa shift
+        {triggerLabel}
       </Button>
 
       <Modal
@@ -215,7 +221,10 @@ export function ForceCloseShiftActions({
           </Field>
 
           {error ? (
-            <p role="alert" className="flex items-center gap-1.5 text-sm font-semibold text-berry">
+            <p
+              role="alert"
+              className="flex items-center gap-1.5 text-sm font-semibold text-berry"
+            >
               <LockKeyhole className="size-3.5 shrink-0" />
               {error}
             </p>

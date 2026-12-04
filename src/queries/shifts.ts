@@ -11,6 +11,7 @@ import {
   users,
 } from "@/db/schema";
 import { calculateExpectedCash } from "@/lib/shift-cash";
+import { shiftTransactionPaging } from "@/lib/shift-transactions";
 import {
   approvedExpense,
   cashToQrisChangeCount,
@@ -132,6 +133,7 @@ export async function getShiftTotals(
 async function getTransactionSummaries(
   shiftId: string,
   limit = 20,
+  offset = 0,
 ): Promise<TransactionSummary[]> {
   const rows = await db
     .select({
@@ -157,8 +159,10 @@ async function getTransactionSummaries(
     })
     .from(transactions)
     .where(eq(transactions.shiftId, shiftId))
-    .orderBy(desc(transactions.createdAt))
-    .limit(limit);
+    // `id` menjadi tie-breaker agar urutan stabil antar-halaman.
+    .orderBy(desc(transactions.createdAt), desc(transactions.id))
+    .limit(limit)
+    .offset(offset);
 
   if (rows.length === 0) return [];
 
@@ -198,6 +202,18 @@ async function getTransactionSummaries(
       row.paymentMethodChangedAt?.toISOString() ?? null,
     items: itemsByTransaction.get(row.id) ?? [],
   }));
+}
+
+/**
+ * Total seluruh transaksi shift — termasuk yang sudah `VOID` — sesuai daftar
+ * transaksi di detail shift. Agregat omzet tetap memakai `getShiftTotals`.
+ */
+async function getShiftTransactionCount(shiftId: string): Promise<number> {
+  const [row] = await db
+    .select({ count: sql<number>`count(*)`.mapWith(Number) })
+    .from(transactions)
+    .where(eq(transactions.shiftId, shiftId));
+  return row?.count ?? 0;
 }
 
 async function getShiftExpenses(shiftId: string) {
@@ -381,16 +397,30 @@ export type ShiftDetail = {
     stockDifference: number | null;
   }[];
   transactions: TransactionSummary[];
+  /** Total seluruh transaksi shift, bukan hanya halaman yang dimuat. */
+  transactionTotalCount: number;
+  txPage: number;
+  txPageSize: number;
+  txTotalPages: number;
   expenses: ShiftExpense[];
+};
+
+export type ShiftDetailOptions = {
+  txPage?: number;
+  txPageSize?: number;
 };
 
 /**
  * Detail lengkap satu shift. Isi `ownerId` untuk membatasi ke shift milik
  * staff tersebut; shift milik orang lain dianggap tidak ada.
+ *
+ * Transaksi dipaginasi (`txPage`, bawaan 1; `txPageSize`, bawaan 50), tetapi
+ * seluruh ringkasan/agregat tetap dihitung dari SEMUA transaksi shift.
  */
 export async function getShiftDetail(
   shiftId: string,
   ownerId?: string,
+  options: ShiftDetailOptions = {},
 ): Promise<ShiftDetail | null> {
   const settler = sql<string | null>`(select ${users.name} from ${users} where ${users.id} = ${shifts.settledById})`;
   const forceCloser = sql<string | null>`(select ${users.name} from ${users} where ${users.id} = ${shifts.forceClosedById})`;
@@ -428,12 +458,22 @@ export async function getShiftDetail(
 
   if (!row) return null;
 
-  const [stock, totals, shiftTransactions, expenses] = await Promise.all([
+  const [stock, totals, transactionTotalCount, expenses] = await Promise.all([
     getShiftStock(shiftId),
     getShiftTotals(shiftId),
-    getTransactionSummaries(shiftId, 200),
+    getShiftTransactionCount(shiftId),
     getShiftExpenses(shiftId),
   ]);
+  const txPaging = shiftTransactionPaging(
+    transactionTotalCount,
+    options.txPage,
+    options.txPageSize,
+  );
+  const shiftTransactions = await getTransactionSummaries(
+    shiftId,
+    txPaging.txPageSize,
+    txPaging.txOffset,
+  );
 
   totals.expectedCash =
     row.shift.expectedCash ??
@@ -513,6 +553,10 @@ export async function getShiftDetail(
       };
     }),
     transactions: shiftTransactions,
+    transactionTotalCount,
+    txPage: txPaging.txPage,
+    txPageSize: txPaging.txPageSize,
+    txTotalPages: txPaging.txTotalPages,
     expenses,
   };
 }

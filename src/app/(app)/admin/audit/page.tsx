@@ -51,6 +51,9 @@ const ACTION_LABELS: Record<string, string> = {
   RESTOCK_SEND: "Kirim restock",
   RESTOCK_CONFIRM: "Konfirmasi terima restock",
   TRANSACTION_PAYMENT_METHOD_CHANGE: "Ubah metode pembayaran (staff)",
+  MASTER_REQUEST_CREATE: "Ajukan master baru",
+  MASTER_REQUEST_APPROVE: "Setujui pengajuan master",
+  MASTER_REQUEST_REJECT: "Tolak pengajuan master",
 };
 
 const ENTITY_LABELS: Record<string, string> = {
@@ -65,6 +68,7 @@ const ENTITY_LABELS: Record<string, string> = {
   ROLE_PERMISSION: "Hak akses role",
   STOCK_ALLOCATION: "Alokasi stok",
   RESTOCK_REQUEST: "Request restock",
+  MASTER_REQUEST: "Pengajuan master",
 };
 
 function entityHref(entityType: string, entityId: string) {
@@ -80,6 +84,7 @@ function entityHref(entityType: string, entityId: string) {
   if (entityType === "ROLE_PERMISSION") return "/admin/role";
   if (entityType === "STOCK_ALLOCATION") return "/admin/alokasi-stok";
   if (entityType === "RESTOCK_REQUEST") return "/admin/alokasi-stok";
+  if (entityType === "MASTER_REQUEST") return "/admin/persetujuan/master";
   return null;
 }
 
@@ -138,6 +143,8 @@ const FIELD_LABELS: Record<string, string> = {
   discrepancyNote: "Catatan selisih",
   handleNote: "Catatan admin",
   allocationId: "Alokasi",
+  type: "Tipe",
+  createdEntityId: "ID master dibuat",
 };
 
 /** Field nominal ditampilkan sebagai rupiah agar diff audit mudah dibaca. */

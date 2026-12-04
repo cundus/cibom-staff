@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
-import { parseTransactionListFilter } from "../src/services/reports";
+import { parseTransactionListFilter } from "../src/lib/report-filter-params";
 import { qrisReviewSchema, transactionSchema } from "../src/lib/validation";
 
 test("transactionSchema accepts optional clean QRIS reference and rejects invalid characters", () => {

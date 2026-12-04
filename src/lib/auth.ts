@@ -122,6 +122,16 @@ export async function requirePermission(permission: Permission) {
   return user;
 }
 
+/** Seperti {@link requirePermission}, tetapi wajib memiliki semua permission. */
+export async function requirePermissions(permissions: readonly Permission[]) {
+  const user = await requireUser();
+  const allowed = permissions.every((permission) =>
+    hasPermission(user.role, permission, user.permissions),
+  );
+  if (!allowed) redirect(homePathForRole(user.role));
+  return user;
+}
+
 /** Seperti {@link requirePermission}, tetapi cukup salah satu permission. */
 export async function requireAnyPermission(
   permissions: readonly Permission[],
@@ -210,6 +220,29 @@ export async function requireApiUser(): Promise<ApiAuthResult> {
     return {
       user: null,
       error: unauthorized("Sesi berakhir. Silakan masuk kembali.", 401),
+    };
+  }
+  return { user, error: null };
+}
+
+/** Seperti {@link requireApiPermission}, tetapi wajib semua permission. */
+export async function requireApiPermissions(
+  permissions: readonly Permission[],
+): Promise<ApiAuthResult> {
+  const user = await getApiUser();
+  if (!user) {
+    return {
+      user: null,
+      error: unauthorized("Sesi berakhir. Silakan masuk kembali.", 401),
+    };
+  }
+  const allowed = permissions.every((permission) =>
+    hasPermission(user.role, permission, user.permissions),
+  );
+  if (!allowed) {
+    return {
+      user: null,
+      error: unauthorized("Anda tidak memiliki izin untuk aksi ini.", 403),
     };
   }
   return { user, error: null };

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { requirePermission } from "@/lib/auth";
 import { jakartaDateKey } from "@/lib/format";
+import { hasPermission } from "@/lib/permissions";
 import {
   getActiveShift,
   getAvailableAllocationsForStaff,
@@ -31,6 +32,11 @@ export default async function OpenShiftPage() {
       branches={branches}
       products={products}
       allocations={allocations}
+      canManageMaster={hasPermission(
+        user.role,
+        "master:manage",
+        user.permissions,
+      )}
     />
   );
 }

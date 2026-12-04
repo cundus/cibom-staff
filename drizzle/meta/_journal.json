@@ -211,6 +211,20 @@
       "when": 1796400006000,
       "tag": "0029_eager_living_tribunal",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1796401823588,
+      "tag": "0030_nasty_leech",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1796401842881,
+      "tag": "0031_sour_famine",
+      "breakpoints": true
     }
   ]
 }

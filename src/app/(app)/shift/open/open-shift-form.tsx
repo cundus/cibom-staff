@@ -34,6 +34,7 @@ import {
   formatRupiah,
 } from "@/lib/format";
 import type { AvailableAllocation } from "@/queries/allocations";
+import { MasterRequestDialog } from "./master-request-dialog";
 
 type BranchOption = {
   id: string;
@@ -52,6 +53,8 @@ type OpenShiftFormProps = {
   branches: BranchOption[];
   products: ProductOption[];
   allocations: AvailableAllocation[];
+  /** Admin/Owner boleh menambah master langsung; staff memakai pengajuan. */
+  canManageMaster: boolean;
 };
 
 function QtyStepper({
@@ -180,6 +183,7 @@ export function OpenShiftForm({
   branches,
   products,
   allocations,
+  canManageMaster,
 }: OpenShiftFormProps) {
   const router = useRouter();
   const [mode, setMode] = useState<"allocation" | "manual">(
@@ -708,8 +712,21 @@ export function OpenShiftForm({
               </div>
               {branches.length === 0 ? (
                 <p className="mt-2 text-xs text-berry">
-                  Belum ada cabang aktif. Hubungi admin untuk menambahkan cabang.
+                  Belum ada cabang aktif. Ajukan cabang baru ke admin lewat
+                  tombol di bawah.
                 </p>
+              ) : null}
+              {!canManageMaster ? (
+                <div className="mt-3 border-t border-dashed border-line pt-3">
+                  <p className="mb-2 text-xs text-muted-foreground">
+                    Cabang belum terdaftar? Ajukan ke Admin — cabang baru aktif
+                    setelah disetujui.
+                  </p>
+                  <MasterRequestDialog
+                    kind="BRANCH"
+                    label="Ajukan cabang ke Admin"
+                  />
+                </div>
               ) : null}
             </section>
 
@@ -733,6 +750,14 @@ export function OpenShiftForm({
                     aria-label="Cari produk manual"
                   />
                 </div>
+                {!canManageMaster ? (
+                  <div className="mt-2.5">
+                    <MasterRequestDialog
+                      kind="PRODUCT"
+                      label="Ajukan produk ke Admin"
+                    />
+                  </div>
+                ) : null}
               </div>
 
               {manualFiltered.length > 0 ? (

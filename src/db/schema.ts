@@ -94,6 +94,16 @@ export const restockRequestStatusEnum = pgEnum("restock_request_status", [
   "REJECTED",
   "CANCELLED",
 ]);
+/** Jenis data master yang diajukan staff untuk disetujui Admin/Owner (H08). */
+export const masterRequestTypeEnum = pgEnum("master_request_type", [
+  "PRODUCT",
+  "BRANCH",
+]);
+export const masterRequestStatusEnum = pgEnum("master_request_status", [
+  "PENDING",
+  "APPROVED",
+  "REJECTED",
+]);
 
 export const users = pgTable(
   "users",
@@ -648,6 +658,70 @@ export const restockRequests = pgTable(
   ],
 );
 
+export type MasterRequestProductPayload = {
+  name: string;
+  category: string;
+  sellPrice: number;
+  note?: string;
+};
+
+export type MasterRequestBranchPayload = {
+  name: string;
+  address?: string;
+  note?: string;
+};
+
+export type MasterRequestPayload =
+  | MasterRequestProductPayload
+  | MasterRequestBranchPayload;
+
+/**
+ * Pengajuan data master dari staff (H08). Staff tidak lagi bisa langsung
+ * membuat produk/cabang; pengajuan disimpan `PENDING` sampai Admin/Owner
+ * menyetujui (record baru dibuat) atau menolak dengan alasan.
+ */
+export const masterRequests = pgTable(
+  "master_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    type: masterRequestTypeEnum("type").notNull(),
+    status: masterRequestStatusEnum("status").notNull().default("PENDING"),
+    /** Snapshot isian staff; Admin boleh melengkapi/mengoreksi saat review. */
+    payload: jsonb("payload").$type<MasterRequestPayload>().notNull(),
+    requestedById: uuid("requested_by_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    reviewedById: uuid("reviewed_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+    reviewNote: text("review_note"),
+    /** ID `products.id` atau `branches.id` yang dibuat saat APPROVED. */
+    createdEntityId: uuid("created_entity_id"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("master_requests_status_created_idx").on(
+      table.status,
+      table.createdAt,
+    ),
+    // Partial index ringan untuk badge counter antrian PENDING (H10).
+    index("master_requests_pending_idx")
+      .on(table.createdAt)
+      .where(sql`${table.status} = 'PENDING'`),
+    index("master_requests_requested_by_created_idx").on(
+      table.requestedById,
+      table.createdAt,
+    ),
+    check(
+      "master_requests_review_consistent",
+      sql`(${table.status} = 'PENDING') = (${table.reviewedAt} is null)`,
+    ),
+  ],
+);
+
 export const transactions = pgTable(
   "transactions",
   {
@@ -915,3 +989,4 @@ export type FinanceEntry = typeof financeEntries.$inferSelect;
 export type StockAllocation = typeof stockAllocations.$inferSelect;
 export type StockAllocationItem = typeof stockAllocationItems.$inferSelect;
 export type RestockRequest = typeof restockRequests.$inferSelect;
+export type MasterRequest = typeof masterRequests.$inferSelect;

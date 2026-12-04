@@ -1,0 +1,609 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  Check,
+  CircleAlert,
+  ClipboardList,
+  Cookie,
+  Store,
+  X,
+} from "lucide-react";
+import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Field, Input, Select, Textarea } from "@/components/ui/field";
+import { MoneyInput } from "@/components/ui/money-input";
+import { Modal } from "@/components/ui/modal";
+import { apiRequest } from "@/lib/client-api";
+import { formatDateTime, formatRupiah, PRODUCT_CATEGORIES } from "@/lib/format";
+import type { MasterRequestRow } from "@/queries/master-requests";
+
+type ProductPayload = {
+  name: string;
+  category: string;
+  sellPrice: number;
+  note?: string;
+};
+
+type BranchPayload = {
+  name: string;
+  address?: string;
+  note?: string;
+};
+
+type Props = {
+  requests: MasterRequestRow[];
+  mode: "pending" | "history";
+};
+
+function typeLabel(type: MasterRequestRow["type"]) {
+  return type === "PRODUCT" ? "Produk" : "Cabang";
+}
+
+function statusBadge(status: MasterRequestRow["status"]) {
+  if (status === "APPROVED") {
+    return (
+      <Badge tone="success" dot>
+        Disetujui
+      </Badge>
+    );
+  }
+  if (status === "REJECTED") {
+    return (
+      <Badge tone="danger" dot>
+        Ditolak
+      </Badge>
+    );
+  }
+  return (
+    <Badge tone="warning" dot>
+      Menunggu
+    </Badge>
+  );
+}
+
+export function MasterRequestManager({ requests, mode }: Props) {
+  const router = useRouter();
+  const [approveRow, setApproveRow] = useState<MasterRequestRow | null>(null);
+  const [rejectRow, setRejectRow] = useState<MasterRequestRow | null>(null);
+  const [name, setName] = useState("");
+  const [category, setCategory] = useState<string>(PRODUCT_CATEGORIES[0]);
+  const [sellPrice, setSellPrice] = useState(0);
+  const [hpp, setHpp] = useState(0);
+  const [address, setAddress] = useState("");
+  const [note, setNote] = useState("");
+  const [rejectNote, setRejectNote] = useState("");
+  const [fields, setFields] = useState<Record<string, string>>({});
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState<"APPROVED" | "REJECTED" | null>(null);
+
+  function openApprove(row: MasterRequestRow) {
+    if (row.type === "PRODUCT") {
+      const payload = row.payload as ProductPayload;
+      setName(payload.name);
+      setCategory(payload.category);
+      setSellPrice(payload.sellPrice);
+      setHpp(0);
+      setAddress("");
+    } else {
+      const payload = row.payload as BranchPayload;
+      setName(payload.name);
+      setCategory(PRODUCT_CATEGORIES[0]);
+      setSellPrice(0);
+      setHpp(0);
+      setAddress(payload.address ?? "");
+    }
+    setNote("");
+    setFields({});
+    setError(null);
+    setApproveRow(row);
+  }
+
+  function openReject(row: MasterRequestRow) {
+    setRejectNote("");
+    setFields({});
+    setError(null);
+    setRejectRow(row);
+  }
+
+  async function submitApprove() {
+    if (!approveRow || saving) return;
+    setSaving("APPROVED");
+    setError(null);
+    setFields({});
+
+    const body =
+      approveRow.type === "PRODUCT"
+        ? {
+            decision: "APPROVED",
+            name,
+            category,
+            sellPrice,
+            hpp,
+            note: note.trim() || undefined,
+          }
+        : {
+            decision: "APPROVED",
+            name,
+            address: address.trim() || undefined,
+            note: note.trim() || undefined,
+          };
+
+    const result = await apiRequest<{ request: MasterRequestRow }>(
+      `/api/admin/master-requests/${approveRow.id}/review`,
+      { method: "POST", json: body },
+    );
+    setSaving(null);
+
+    if (!result.ok) {
+      setError(result.error);
+      setFields(result.fields ?? {});
+      return;
+    }
+
+    toast.success(
+      approveRow.type === "PRODUCT"
+        ? "Pengajuan disetujui. Produk baru sudah dibuat."
+        : "Pengajuan disetujui. Cabang baru sudah dibuat.",
+    );
+    setApproveRow(null);
+    router.refresh();
+  }
+
+  async function submitReject() {
+    if (!rejectRow || saving) return;
+    setSaving("REJECTED");
+    setError(null);
+    setFields({});
+
+    const result = await apiRequest(
+      `/api/admin/master-requests/${rejectRow.id}/review`,
+      {
+        method: "POST",
+        json: { decision: "REJECTED", note: rejectNote.trim() },
+      },
+    );
+    setSaving(null);
+
+    if (!result.ok) {
+      setError(result.fields?.note ?? result.error);
+      setFields(result.fields ?? {});
+      return;
+    }
+
+    toast.success("Pengajuan ditolak. Alasan sudah dicatat.");
+    setRejectRow(null);
+    router.refresh();
+  }
+
+  if (requests.length === 0) {
+    return (
+      <div className="card p-4 sm:p-5">
+        <EmptyState
+          icon={<ClipboardList className="size-5" />}
+          title={
+            mode === "pending"
+              ? "Tidak ada pengajuan menunggu"
+              : "Belum ada riwayat pengajuan"
+          }
+          description={
+            mode === "pending"
+              ? "Semua pengajuan produk dan cabang sudah diproses."
+              : "Pengajuan yang sudah disetujui atau ditolak akan tampil di sini."
+          }
+        />
+      </div>
+    );
+  }
+
+  return (
+    <>
+      {/* Desktop table */}
+      <section className="card hidden overflow-hidden md:block">
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[680px] border-collapse text-left">
+            <thead className="bg-[#fffaf3]">
+              <tr className="border-b border-line/70 text-xs font-bold tracking-wide text-muted-foreground uppercase">
+                <th className="px-4 py-3 sm:px-5">Pengajuan</th>
+                <th className="px-3 py-3">Pemohon</th>
+                <th className="px-3 py-3">Diajukan</th>
+                <th className="px-3 py-3">Status</th>
+                {mode === "pending" ? (
+                  <th className="px-4 py-3 text-right sm:px-5">Keputusan</th>
+                ) : (
+                  <th className="px-4 py-3 sm:px-5">Catatan admin</th>
+                )}
+              </tr>
+            </thead>
+            <tbody>
+              {requests.map((row) => {
+                const payload =
+                  row.type === "PRODUCT"
+                    ? (row.payload as ProductPayload)
+                    : (row.payload as BranchPayload);
+                return (
+                  <tr
+                    key={row.id}
+                    className="border-b border-line/60 align-top last:border-0 hover:bg-[#fffaf3]"
+                  >
+                    <td className="px-4 py-4 sm:px-5">
+                      <div className="flex items-start gap-2.5">
+                        <span className="mt-0.5 grid size-9 shrink-0 place-items-center rounded-xl bg-[#f8f1e8] text-[#8d7662]">
+                          {row.type === "PRODUCT" ? (
+                            <Cookie className="size-4" />
+                          ) : (
+                            <Store className="size-4" />
+                          )}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="flex flex-wrap items-center gap-1.5 font-semibold text-ink">
+                            <span className="break-words">{payload.name}</span>
+                            <Badge tone="neutral" className="px-1.5 py-0.5 text-xs">
+                              {typeLabel(row.type)}
+                            </Badge>
+                          </p>
+                          <p className="mt-0.5 text-xs text-muted-foreground">
+                            {row.type === "PRODUCT" ? (
+                              <>
+                                {(payload as ProductPayload).category} · estimasi{" "}
+                                {formatRupiah((payload as ProductPayload).sellPrice)}
+                              </>
+                            ) : (
+                              (payload as BranchPayload).address || "Alamat belum diisi"
+                            )}
+                          </p>
+                          {payload.note ? (
+                            <p className="mt-0.5 text-xs text-muted-foreground italic">
+                              “{payload.note}”
+                            </p>
+                          ) : null}
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-3 py-4 text-sm text-ink">
+                      {row.requestedByName ?? "Staff"}
+                    </td>
+                    <td className="px-3 py-4 text-sm text-muted-foreground">
+                      {formatDateTime(row.createdAt)}
+                    </td>
+                    <td className="px-3 py-4">
+                      <div className="space-y-1">
+                        {statusBadge(row.status)}
+                        {row.reviewedAt ? (
+                          <p className="text-xs text-muted-foreground">
+                            {row.reviewedByName ?? "Admin"} ·{" "}
+                            {formatDateTime(row.reviewedAt)}
+                          </p>
+                        ) : null}
+                      </div>
+                    </td>
+                    {mode === "pending" ? (
+                      <td className="px-4 py-4 sm:px-5">
+                        <div className="flex flex-wrap items-center justify-end gap-2">
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            className="min-h-11 text-sm sm:min-h-9"
+                            onClick={() => openReject(row)}
+                            disabled={saving !== null}
+                          >
+                            <X className="size-3.5" />
+                            Tolak
+                          </Button>
+                          <Button
+                            size="sm"
+                            className="min-h-11 text-sm sm:min-h-9"
+                            onClick={() => openApprove(row)}
+                            disabled={saving !== null}
+                          >
+                            <Check className="size-3.5" />
+                            Setujui &amp; Buat
+                          </Button>
+                        </div>
+                      </td>
+                    ) : (
+                      <td className="px-4 py-4 text-sm text-muted-foreground sm:px-5">
+                        {row.reviewNote ? (
+                          <span className="italic">“{row.reviewNote}”</span>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* Mobile cards */}
+      <div className="space-y-3 md:hidden">
+        {requests.map((row) => {
+          const payload =
+            row.type === "PRODUCT"
+              ? (row.payload as ProductPayload)
+              : (row.payload as BranchPayload);
+          return (
+            <article key={row.id} className="card p-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex min-w-0 items-start gap-2.5">
+                  <span className="mt-0.5 grid size-9 shrink-0 place-items-center rounded-xl bg-[#f8f1e8] text-[#8d7662]">
+                    {row.type === "PRODUCT" ? (
+                      <Cookie className="size-4" />
+                    ) : (
+                      <Store className="size-4" />
+                    )}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="break-words text-sm font-bold text-ink">
+                      {payload.name}
+                    </p>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      {typeLabel(row.type)} · diajukan{" "}
+                      {row.requestedByName ?? "Staff"}
+                    </p>
+                  </div>
+                </div>
+                {statusBadge(row.status)}
+              </div>
+
+              <div className="mt-3 rounded-xl bg-[#fffaf3] px-3 py-2 text-sm text-ink">
+                {row.type === "PRODUCT" ? (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted-foreground">
+                      {(payload as ProductPayload).category}
+                    </span>
+                    <span className="font-semibold">
+                      Estimasi {formatRupiah((payload as ProductPayload).sellPrice)}
+                    </span>
+                  </div>
+                ) : (
+                  <span className="text-muted-foreground">
+                    {(payload as BranchPayload).address || "Alamat belum diisi"}
+                  </span>
+                )}
+              </div>
+
+              {payload.note ? (
+                <p className="mt-2 text-xs text-muted-foreground italic">
+                  “{payload.note}”
+                </p>
+              ) : null}
+
+              <p className="mt-2 text-xs text-muted-foreground">
+                {formatDateTime(row.createdAt)}
+                {row.reviewedAt
+                  ? ` · diproses ${formatDateTime(row.reviewedAt)}${
+                      row.reviewedByName ? ` oleh ${row.reviewedByName}` : ""
+                    }`
+                  : ""}
+              </p>
+
+              {mode === "pending" ? (
+                <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+                  <Button
+                    variant="secondary"
+                    className="min-h-11 flex-1"
+                    onClick={() => openReject(row)}
+                    disabled={saving !== null}
+                  >
+                    <X className="size-4" />
+                    Tolak
+                  </Button>
+                  <Button
+                    className="min-h-11 flex-1"
+                    onClick={() => openApprove(row)}
+                    disabled={saving !== null}
+                  >
+                    <Check className="size-4" />
+                    Setujui &amp; Buat
+                  </Button>
+                </div>
+              ) : row.reviewNote ? (
+                <p className="mt-2 rounded-xl bg-[#fffaf3] px-3 py-2 text-sm text-muted-foreground italic">
+                  Catatan admin: “{row.reviewNote}”
+                </p>
+              ) : null}
+            </article>
+          );
+        })}
+      </div>
+
+      {/* Approve modal */}
+      <Modal
+        open={approveRow !== null}
+        onClose={() => {
+          if (!saving) setApproveRow(null);
+        }}
+        title={
+          approveRow?.type === "PRODUCT"
+            ? "Setujui & buat produk"
+            : "Setujui & buat cabang"
+        }
+        description={
+          approveRow?.type === "PRODUCT"
+            ? "Lengkapi harga jual resmi dan HPP sebelum produk dibuat. Nama & kategori boleh dikoreksi."
+            : "Lengkapi nama & alamat cabang sebelum cabang dibuat."
+        }
+        size="sm"
+        footer={
+          <div className="flex gap-2">
+            <Button
+              variant="secondary"
+              className="flex-1"
+              onClick={() => setApproveRow(null)}
+              disabled={saving !== null}
+            >
+              Batal
+            </Button>
+            <Button
+              className="flex-1"
+              onClick={submitApprove}
+              loading={saving === "APPROVED"}
+              disabled={saving !== null}
+            >
+              Setujui &amp; Buat
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-3.5">
+          <Field
+            label={approveRow?.type === "PRODUCT" ? "Nama produk" : "Nama cabang"}
+            htmlFor="master-approve-name"
+            required
+            error={fields.name}
+          >
+            <Input
+              id="master-approve-name"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              maxLength={approveRow?.type === "PRODUCT" ? 80 : 60}
+              autoFocus
+            />
+          </Field>
+
+          {approveRow?.type === "PRODUCT" ? (
+            <>
+              <Field label="Kategori" htmlFor="master-approve-category" required>
+                <Select
+                  id="master-approve-category"
+                  value={category}
+                  onChange={(event) => setCategory(event.target.value)}
+                >
+                  {PRODUCT_CATEGORIES.map((item) => (
+                    <option key={item} value={item}>
+                      {item}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field
+                label="Harga jual resmi"
+                htmlFor="master-approve-price"
+                required
+                error={fields.sellPrice}
+              >
+                <MoneyInput
+                  id="master-approve-price"
+                  value={sellPrice}
+                  onValueChange={setSellPrice}
+                />
+              </Field>
+              <Field
+                label="HPP"
+                htmlFor="master-approve-hpp"
+                hint="Harga pokok per unit; boleh 0 bila belum diketahui."
+                error={fields.hpp}
+              >
+                <MoneyInput
+                  id="master-approve-hpp"
+                  value={hpp}
+                  onValueChange={setHpp}
+                />
+              </Field>
+            </>
+          ) : (
+            <Field
+              label="Alamat cabang"
+              htmlFor="master-approve-address"
+              optional
+              error={fields.address}
+            >
+              <Input
+                id="master-approve-address"
+                value={address}
+                onChange={(event) => setAddress(event.target.value)}
+                maxLength={160}
+                placeholder="mis. Jl. Melati No. 8"
+              />
+            </Field>
+          )}
+
+          <Field
+            label="Catatan admin"
+            htmlFor="master-approve-note"
+            optional
+            error={fields.note}
+          >
+            <Textarea
+              id="master-approve-note"
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
+              maxLength={300}
+              placeholder="mis. Harga resmi menyesuaikan biaya bahan"
+              className="min-h-[72px]"
+            />
+          </Field>
+
+          {error ? (
+            <p role="alert" className="flex items-start gap-1.5 text-sm text-berry">
+              <CircleAlert className="mt-0.5 size-4 shrink-0" />
+              <span>{error}</span>
+            </p>
+          ) : null}
+        </div>
+      </Modal>
+
+      {/* Reject modal */}
+      <Modal
+        open={rejectRow !== null}
+        onClose={() => {
+          if (!saving) setRejectRow(null);
+        }}
+        title="Tolak pengajuan"
+        description="Pengajuan akan ditandai ditolak dan tidak membuat data master baru. Alasan wajib diisi agar staff tahu apa yang perlu diperbaiki."
+        size="sm"
+        footer={
+          <div className="flex gap-2">
+            <Button
+              variant="secondary"
+              className="flex-1"
+              onClick={() => setRejectRow(null)}
+              disabled={saving !== null}
+            >
+              Batal
+            </Button>
+            <Button
+              variant="danger"
+              className="flex-1"
+              onClick={submitReject}
+              loading={saving === "REJECTED"}
+              disabled={saving !== null}
+            >
+              Tolak pengajuan
+            </Button>
+          </div>
+        }
+      >
+        <Field
+          label="Alasan penolakan"
+          htmlFor="master-reject-note"
+          required
+          error={fields.note}
+        >
+          <Textarea
+            id="master-reject-note"
+            value={rejectNote}
+            onChange={(event) => setRejectNote(event.target.value)}
+            maxLength={300}
+            placeholder="mis. Produk serupa sudah ada dengan harga lebih murah"
+            className="min-h-[88px]"
+            autoFocus
+          />
+        </Field>
+        {error ? (
+          <p role="alert" className="mt-2 flex items-start gap-1.5 text-sm text-berry">
+            <CircleAlert className="mt-0.5 size-4 shrink-0" />
+            <span>{error}</span>
+          </p>
+        ) : null}
+      </Modal>
+    </>
+  );
+}
