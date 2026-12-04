@@ -13,7 +13,13 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 
-export const userRoleEnum = pgEnum("user_role", ["ADMIN", "STAFF"]);
+export const userRoleEnum = pgEnum("user_role", [
+  "STAFF_PENJUALAN",
+  "STAFF_PRODUKSI",
+  "ADMIN",
+  "OWNER",
+  "DEVELOPER",
+]);
 export const shiftStatusEnum = pgEnum("shift_status", [
   "OPEN",
   "CLOSED",
@@ -78,7 +84,7 @@ export const users = pgTable(
     email: text("email"),
     phone: text("phone"),
     passwordHash: text("password_hash").notNull(),
-    role: userRoleEnum("role").notNull().default("STAFF"),
+    role: userRoleEnum("role").notNull().default("STAFF_PENJUALAN"),
     isActive: boolean("is_active").notNull().default(true),
     /** Dinaikkan untuk membatalkan semua sesi (JWT) milik user ini. */
     sessionVersion: integer("session_version").notNull().default(0),

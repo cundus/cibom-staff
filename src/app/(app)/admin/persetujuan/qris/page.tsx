@@ -5,7 +5,8 @@ import { DataTable, type DataTableColumn } from "@/components/data-table";
 import { ReversalBadge } from "@/components/reversal-badge";
 import { Badge } from "@/components/ui/badge";
 import { PageHeader } from "@/components/ui/page-header";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
+import { hasPermission } from "@/lib/permissions";
 import {
   parseTableParams,
   tableHref,
@@ -129,7 +130,8 @@ export default async function QrisApprovalPage({
 }: {
   searchParams: Promise<RawSearchParams>;
 }) {
-  await requireAdmin();
+  const user = await requirePermission("approvals:manage");
+  const canManageReversal = hasPermission(user.role, "reversal:manage");
   const params = await searchParams;
   const rawStatus = firstValue(params.status);
   const missingRefOnly = firstValue(params.tanpaRef) === "1";
@@ -163,7 +165,7 @@ export default async function QrisApprovalPage({
         />
       ),
     });
-  } else {
+  } else if (canManageReversal) {
     columns.push({
       id: "actions",
       header: "Koreksi",

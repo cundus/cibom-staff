@@ -13,7 +13,7 @@ Dokumen ini mencatat adjustment dan fitur baru beserta rencana implementasi tekn
 | E01 | Sidebar Desktop Collapsible & Sub-menu Accordion | P1 | M | — | [x] |
 | E02 | Kolom HPP Produk & Snapshot HPP Transaksi | P1 | M | — | [x] |
 | E03 | Fitur Keuangan Sederhana (Laba Rugi Kasar & Buku Kas) | P1 | L | E02 | [x] |
-| E04 | Sistem 5 Role & Permission Level (`STAFF_PENJUALAN`, `STAFF_PRODUKSI`, `ADMIN`, `OWNER`, `DEVELOPER`) | P1 | XL | E01, E02, E03 | [ ] |
+| E04 | Sistem 5 Role & Permission Level (`STAFF_PENJUALAN`, `STAFF_PRODUKSI`, `ADMIN`, `OWNER`, `DEVELOPER`) | P1 | XL | E01, E02, E03 | [x] |
 
 Urutan eksekusi yang disepakati: **E01 → E02 → E03 → E04**.
 - **E01** murni UI/UX, tidak menyentuh DB, cepat selesai, dan langsung membuat navigasi siap menampung menu tambahan (Keuangan & Produksi).
@@ -326,8 +326,8 @@ Setiap role dipetakan ke sekumpulan permission eksplisit + `ROLE_LEVEL` (untuk h
      - `STAFF_PENJUALAN` ditolak di `/produksi`, `/admin`, `/admin/keuangan`, dan tidak melihat `hpp` di API produk.
 
 ### Checklist E04
-- [ ] Migrasi DB enum `user_role` (5 role) + promote akun `admin` ke `OWNER`.
-- [ ] `src/lib/permissions.ts` + refactor `src/lib/auth.ts`, `src/lib/navigation.ts`, seluruh halaman & API routes ke permission-based.
-- [ ] Halaman `/produksi` (read-only) untuk `STAFF_PRODUKSI`.
-- [ ] Manajemen user `/admin/staff` mendukung 5 role + hierarki level + audit log.
-- [ ] Update `seed.ts` & `bootstrap-admin.ts` + test unit & integrasi RBAC lulus.
+- [x] Migrasi DB enum `user_role` (5 role) + promote akun `admin` ke `OWNER`.
+- [x] `src/lib/permissions.ts` + refactor `src/lib/auth.ts`, `src/lib/navigation.ts`, seluruh halaman & API routes ke permission-based.
+- [x] Halaman `/produksi` (read-only) untuk `STAFF_PRODUKSI`.
+- [x] Manajemen user `/admin/staff` mendukung 5 role + hierarki level + audit log.
+- [x] Update `seed.ts` & `bootstrap-admin.ts` + test unit & integrasi RBAC lulus.

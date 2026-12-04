@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { requireStaff } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { getActiveExpenseCategoryOptions, getActiveShift } from "@/queries";
 import { PosScreen } from "./pos-screen";
 
@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 };
 
 export default async function PosPage() {
-  const user = await requireStaff();
+  const user = await requirePermission("shift:operate");
   const [activeShift, expenseCategories] = await Promise.all([
     getActiveShift(user.id),
     getActiveExpenseCategoryOptions(),

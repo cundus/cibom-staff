@@ -4,8 +4,9 @@ import { History, ShieldCheck } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { formatDateTime, formatRupiah } from "@/lib/format";
+import { ROLE_LABELS, type Role } from "@/lib/permissions";
 import { countAuditLogs, listRecentAuditLogs } from "@/queries";
 
 export const metadata: Metadata = {
@@ -105,7 +106,7 @@ const FIELD_LABELS: Record<string, string> = {
   sortOrder: "Urutan",
   sessionVersion: "Versi sesi",
   passwordChanged: "Password diubah",
-  role: "Peran",
+  role: "Role",
 };
 
 /** Field nominal ditampilkan sebagai rupiah agar diff audit mudah dibaca. */
@@ -130,6 +131,9 @@ function formatValue(field: string, value: unknown) {
   if (value === null || value === undefined) return "—";
   if (typeof value === "boolean") return value ? "ya" : "tidak";
   if (typeof value === "object") return "data tersimpan";
+  if (field === "role" && typeof value === "string" && value in ROLE_LABELS) {
+    return ROLE_LABELS[value as Role];
+  }
   if (MONEY_FIELDS.has(field) && typeof value === "number") {
     return formatRupiah(value);
   }
@@ -166,7 +170,7 @@ function changedFields(
 }
 
 export default async function AuditLogPage() {
-  await requireAdmin();
+  await requirePermission("audit:view");
   const [rows, total] = await Promise.all([
     listRecentAuditLogs(),
     countAuditLogs(),

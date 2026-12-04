@@ -1,22 +1,32 @@
 import { NextResponse } from "next/server";
-import { apiError, handleRouteError, readJson, validationError, withRouteErrors } from "@/lib/api";
-import { getApiUser } from "@/lib/auth";
+import {
+  handleRouteError,
+  readJson,
+  validationError,
+  withRouteErrors,
+} from "@/lib/api";
+import { requireApiAnyPermission } from "@/lib/auth";
+import { hasPermission } from "@/lib/permissions";
 import { productSchema } from "@/lib/validation";
 import { createProduct } from "@/services/products";
 
 export const POST = withRouteErrors(async function POST(request: Request) {
-  const user = await getApiUser();
-  if (!user) return apiError("Sesi berakhir. Silakan masuk kembali.", 401);
+  const auth = await requireApiAnyPermission(["shift:operate", "master:manage"]);
+  if (auth.error) return auth.error;
+  const user = auth.user;
 
   const parsed = productSchema.safeParse(await readJson(request));
   if (!parsed.success) return validationError(parsed.error, "Periksa data produk.");
 
-  // Staff tidak berhak menentukan HPP; paksa 0 agar tidak bisa membocorkan modal.
-  const input = user.role === "ADMIN" ? parsed.data : { ...parsed.data, hpp: 0 };
+  // Hanya pemegang `product_hpp:edit` yang boleh menentukan HPP. Role lain
+  // dipaksa 0 agar modal tidak bocor lewat API.
+  const canEditHpp = hasPermission(user.role, "product_hpp:edit");
+  const canViewHpp = hasPermission(user.role, "product_hpp:view");
+  const input = canEditHpp ? parsed.data : { ...parsed.data, hpp: 0 };
 
   try {
     const product = await createProduct(input, user.id);
-    if (user.role !== "ADMIN") {
+    if (!canViewHpp) {
       const { id, name, category, sellPrice } = product;
       return NextResponse.json(
         { product: { id, name, category, sellPrice } },

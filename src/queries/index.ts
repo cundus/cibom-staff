@@ -12,6 +12,7 @@ export * from "./reports";
 export * from "./dashboard";
 export * from "./branches";
 export * from "./products";
+export * from "./production";
 export * from "./expenses";
 export * from "./users";
 export * from "./audit";

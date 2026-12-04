@@ -16,7 +16,8 @@ import { ReversalBadge } from "@/components/reversal-badge";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { buttonClass } from "@/components/ui/button";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
+import { hasPermission } from "@/lib/permissions";
 import { tableHref, type RawSearchParams } from "@/lib/data-table";
 import {
   formatDate,
@@ -44,7 +45,9 @@ export default async function ReportTransactionDetailPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<RawSearchParams>;
 }) {
-  await requireAdmin();
+  const user = await requirePermission("reports:view");
+  const canManageApprovals = hasPermission(user.role, "approvals:manage");
+  const canManageReversal = hasPermission(user.role, "reversal:manage");
   const { id } = await params;
   if (!isUuid(id)) notFound();
   const [trx, query] = await Promise.all([getTransactionDetail(id), searchParams]);
@@ -65,7 +68,9 @@ export default async function ReportTransactionDetailPage({
           Daftar transaksi
         </Link>
         <div className="flex items-center gap-2">
-          {trx.status === "COMPLETED" && trx.shiftStatus === "OPEN" ? (
+          {canManageReversal &&
+          trx.status === "COMPLETED" &&
+          trx.shiftStatus === "OPEN" ? (
             <VoidSaleActions
               transactionId={trx.id}
               invoiceNumber={trx.invoiceNumber}
@@ -204,7 +209,9 @@ export default async function ReportTransactionDetailPage({
                     ) : null}
                   </div>
                 ) : null}
-                {trx.qrisStatus === "PENDING" && trx.status !== "VOID" ? (
+                {canManageApprovals &&
+                trx.qrisStatus === "PENDING" &&
+                trx.status !== "VOID" ? (
                   <div className="no-print flex items-center justify-between border-t border-dashed border-line pt-2.5">
                     <span className="text-xs text-muted-foreground">
                       Cocokkan mutasi:
@@ -216,7 +223,7 @@ export default async function ReportTransactionDetailPage({
                       initialReference={trx.qrisReference}
                     />
                   </div>
-                ) : trx.status !== "VOID" ? (
+                ) : canManageReversal && trx.status !== "VOID" ? (
                   <div className="no-print flex items-center justify-between border-t border-dashed border-line pt-2.5">
                     <span className="text-xs text-muted-foreground">
                       Koreksi rekonsiliasi:

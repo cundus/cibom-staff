@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { requireStaff } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import {
   getActiveShift,
   getBranchOptions,
@@ -13,7 +13,7 @@ export const metadata: Metadata = {
 };
 
 export default async function OpenShiftPage() {
-  const user = await requireStaff();
+  const user = await requirePermission("shift:operate");
   const activeShift = await getActiveShift(user.id);
   if (activeShift) redirect("/shift/pos");
 

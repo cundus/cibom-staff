@@ -7,7 +7,7 @@ import {
   validationError,
   withRouteErrors,
 } from "@/lib/api";
-import { getApiUser } from "@/lib/auth";
+import { requireApiPermission } from "@/lib/auth";
 import { isUuid, transactionSchema } from "@/lib/validation";
 import { createSale } from "@/services/sales";
 
@@ -15,11 +15,9 @@ export const POST = withRouteErrors(async function POST(
   request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
-  const user = await getApiUser();
-  if (!user) return apiError("Sesi berakhir. Silakan masuk kembali.", 401);
-  if (user.role !== "STAFF") {
-    return apiError("Hanya staff yang dapat membuat transaksi.", 403);
-  }
+  const auth = await requireApiPermission("shift:operate");
+  if (auth.error) return auth.error;
+  const user = auth.user;
 
   const { id: shiftId } = await context.params;
   if (!isUuid(shiftId)) return apiError("Shift tidak ditemukan.", 404);

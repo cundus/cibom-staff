@@ -229,7 +229,7 @@ test("profit-loss integration: sale, approved expense, finance entry then void",
     );
     await pool.query(
       `INSERT INTO users (id, name, username, password_hash, role)
-       VALUES ($1::uuid, 'Finance Staff', $2, 'unused', 'STAFF')`,
+       VALUES ($1::uuid, 'Finance Staff', $2, 'unused', 'STAFF_PENJUALAN')`,
       [staffId, `finance_staff_${suffix}`],
     );
     await pool.query(

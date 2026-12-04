@@ -20,7 +20,7 @@ import { Badge } from "@/components/ui/badge";
 import { buttonClass } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { StatCard } from "@/components/ui/stat-card";
-import { requireStaff } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import {
   formatDate,
   formatLongDate,
@@ -36,7 +36,7 @@ export const metadata: Metadata = {
 };
 
 export default async function DashboardPage() {
-  const user = await requireStaff();
+  const user = await requirePermission("shift:operate");
   const data = await getStaffDashboardData(user.id);
   const activeShift = data.activeShift;
   const firstWord = user.name.split(" ")[0];

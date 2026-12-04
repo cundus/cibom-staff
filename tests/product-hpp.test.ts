@@ -140,7 +140,7 @@ test("HPP snapshots stay frozen after the product HPP changes", async (t) => {
     );
     await pool.query(
       `INSERT INTO users (id, name, username, password_hash, role)
-       VALUES ($1::uuid, 'HPP Staff', $2, 'unused', 'STAFF')`,
+       VALUES ($1::uuid, 'HPP Staff', $2, 'unused', 'STAFF_PENJUALAN')`,
       [staffId, `hpp_staff_${suffix}`],
     );
     await pool.query(

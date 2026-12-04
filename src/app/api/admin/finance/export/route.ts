@@ -1,5 +1,5 @@
 import { apiError, handleRouteError, withRouteErrors } from "@/lib/api";
-import { getApiUser } from "@/lib/auth";
+import { requireApiPermission } from "@/lib/auth";
 import { jakartaDateKey } from "@/lib/format";
 import { isUuid } from "@/lib/validation";
 import {
@@ -12,9 +12,8 @@ const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Ekspor CSV laba rugi kasar (`type=profit-loss`) atau buku kas (`entries`). */
 export const GET = withRouteErrors(async function GET(request: Request) {
-  const admin = await getApiUser();
-  if (!admin) return apiError("Sesi berakhir. Silakan masuk kembali.", 401);
-  if (admin.role !== "ADMIN") return apiError("Akses admin diperlukan.", 403);
+  const auth = await requireApiPermission("finance:view");
+  if (auth.error) return auth.error;
 
   const url = new URL(request.url);
   const today = jakartaDateKey();

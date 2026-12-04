@@ -19,7 +19,7 @@ import { Avatar } from "@/components/ui/avatar";
 import { buttonClass } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { StatCard } from "@/components/ui/stat-card";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { fillDailySeries } from "@/lib/daily-series";
 import { getAdminDashboardData } from "@/queries/dashboard";
 import { countPendingExpenses } from "@/queries/expenses";
@@ -39,7 +39,7 @@ export const metadata: Metadata = {
 };
 
 export default async function AdminDashboardPage() {
-  const user = await requireAdmin();
+  const user = await requirePermission("admin:dashboard");
   const [data, pendingExpenses, pendingQris, pendingSettlements] =
     await Promise.all([
       getAdminDashboardData(),

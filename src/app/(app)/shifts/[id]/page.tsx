@@ -24,7 +24,8 @@ import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { buttonClass } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
-import { requireUser } from "@/lib/auth";
+import { requireAnyPermission } from "@/lib/auth";
+import { hasAnyPermission, hasPermission } from "@/lib/permissions";
 import {
   formatDateTime,
   formatRupiah,
@@ -50,18 +51,30 @@ export default async function ShiftDetailPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ closed?: string }>;
 }) {
-  const user = await requireUser();
+  const user = await requireAnyPermission([
+    "shift:operate",
+    "reports:view",
+    "approvals:manage",
+    "reversal:manage",
+  ]);
   const { id } = await params;
   const query = await searchParams;
   if (!isUuid(id)) notFound();
-  // Staff hanya boleh melihat shift miliknya; filter langsung di query.
+
+  const canOperate = hasPermission(user.role, "shift:operate");
+  const canViewAllShifts = hasAnyPermission(user.role, [
+    "reports:view",
+    "approvals:manage",
+    "reversal:manage",
+  ]);
+  const canManageApprovals = hasPermission(user.role, "approvals:manage");
+  const canManageReversal = hasPermission(user.role, "reversal:manage");
+  // Staff penjualan hanya boleh melihat shift miliknya; filter di query.
   const shift = await getShiftDetail(
     id,
-    user.role === "STAFF" ? user.id : undefined,
+    canViewAllShifts ? undefined : user.id,
   );
   if (!shift) notFound();
-
-  const isAdmin = user.role === "ADMIN";
   const justClosed = query.closed === "1";
   const isClosed = shift.status === "CLOSED";
   const isCancelled = shift.status === "CANCELLED";
@@ -87,8 +100,8 @@ export default async function ShiftDetailPage({
     shift.totals.pendingQrisSales === 0
       ? shift.actualSettlement - finalObligation
       : null;
-  const backHref = isAdmin ? "/admin/laporan" : "/riwayat";
-  const backLabel = isAdmin ? "Kembali ke laporan" : "Riwayat shift";
+  const backHref = canViewAllShifts ? "/admin/laporan" : "/riwayat";
+  const backLabel = canViewAllShifts ? "Kembali ke laporan" : "Riwayat shift";
   const remainingStock = shift.stock.reduce(
     (sum, item) => sum + item.remaining,
     0,
@@ -190,7 +203,7 @@ export default async function ShiftDetailPage({
         </div>
 
         <div className="no-print flex flex-wrap items-center gap-2">
-          {user.role === "STAFF" && !isClosed && !isCancelled ? (
+          {canOperate && !isClosed && !isCancelled ? (
             <>
               <Link
                 href="/shift/pos"
@@ -214,7 +227,7 @@ export default async function ShiftDetailPage({
               </Link>
             </>
           ) : null}
-          {user.role === "STAFF" && isClosed ? (
+          {canOperate && isClosed ? (
             <Link
               href="/shift/open"
               className={buttonClass({
@@ -227,14 +240,14 @@ export default async function ShiftDetailPage({
               <ArrowRight className="size-3.5" />
             </Link>
           ) : null}
-          {isAdmin && isClosed && shift.settlementStatus === "PENDING" ? (
+          {canManageReversal && isClosed && shift.settlementStatus === "PENDING" ? (
             <ReopenShiftActions
               shiftId={shift.id}
               staffName={shift.staff.name}
               closingCash={shift.closingCash ?? 0}
             />
           ) : null}
-          {isAdmin &&
+          {canManageReversal &&
           !isClosed &&
           !isCancelled &&
           shift.transactions.length === 0 &&
@@ -244,7 +257,7 @@ export default async function ShiftDetailPage({
               staffName={shift.staff.name}
             />
           ) : null}
-          {isAdmin && shift.status === "OPEN" ? (
+          {canManageReversal && shift.status === "OPEN" ? (
             <ForceCloseShiftActions
               shiftId={shift.id}
               staffName={shift.staff.name}
@@ -591,7 +604,7 @@ export default async function ShiftDetailPage({
                             {shift.settlerName ? ` · ${shift.settlerName}` : ""}
                           </p>
                         ) : null}
-                        {isAdmin ? (
+                        {canManageReversal ? (
                           <div className="no-print border-t border-dashed border-line pt-2">
                             <ReopenSettlementActions
                               shiftId={shift.id}
@@ -602,7 +615,7 @@ export default async function ShiftDetailPage({
                           </div>
                         ) : null}
                       </>
-                    ) : isAdmin ? (
+                    ) : canManageApprovals ? (
                       <div className="no-print flex items-center justify-between border-t border-dashed border-line pt-2">
                         <span className="text-xs text-muted-foreground">
                           Verifikasi penerimaan kas:

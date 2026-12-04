@@ -12,7 +12,8 @@ import { ReversalBadge } from "@/components/reversal-badge";
 import { Badge } from "@/components/ui/badge";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatCard } from "@/components/ui/stat-card";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
+import { hasPermission } from "@/lib/permissions";
 import {
   parseTableParams,
   tableHref,
@@ -178,7 +179,8 @@ export default async function FinanceEntriesPage({
 }: {
   searchParams: Promise<RawSearchParams>;
 }) {
-  await requireAdmin();
+  const user = await requirePermission("finance:view");
+  const canManage = hasPermission(user.role, "finance:manage");
   const params = await searchParams;
   const { filters, today } = parseReportFilters(params);
   const rawType = firstValue(params.type);
@@ -222,7 +224,11 @@ export default async function FinanceEntriesPage({
         description="Catatan pemasukan dan pengeluaran di luar shift: bahan baku, operasional, gaji, sewa, dan pemasukan lain."
         actions={
           <div className="flex flex-wrap gap-2">
-            <FinanceEntriesManager today={today} branchOptions={branchOptions} />
+            <FinanceEntriesManager
+              today={today}
+              branchOptions={branchOptions}
+              canManage={canManage}
+            />
             <FinanceExportLink type="entries" filters={filters} />
           </div>
         }
@@ -302,7 +308,7 @@ export default async function FinanceEntriesPage({
             </div>
           </div>
         }
-        columns={columns}
+        columns={canManage ? columns : columns.filter((column) => column.id !== "actions")}
         rows={list.rows}
         total={list.total}
         state={state}

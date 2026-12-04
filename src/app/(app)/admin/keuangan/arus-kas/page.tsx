@@ -18,7 +18,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatCard } from "@/components/ui/stat-card";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import type { RawSearchParams } from "@/lib/data-table";
 import { formatRupiah } from "@/lib/format";
 import { parseReportFilters } from "@/lib/report-filters";
@@ -76,7 +76,7 @@ export default async function CashflowPage({
 }: {
   searchParams: Promise<RawSearchParams>;
 }) {
-  await requireAdmin();
+  await requirePermission("finance:view");
   const params = await searchParams;
   const { filters, today } = parseReportFilters(params);
   const [summary, branchOptions] = await Promise.all([

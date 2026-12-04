@@ -16,7 +16,7 @@ import { buttonClass } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { PeriodChange } from "@/components/ui/period-change";
 import { StatCard } from "@/components/ui/stat-card";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { parseTableParams, type RawSearchParams } from "@/lib/data-table";
 import { formatRupiah } from "@/lib/format";
 import { reportQuery } from "@/lib/report-filters";
@@ -150,7 +150,7 @@ export default async function ReportMonthlyPage({
 }: {
   searchParams: Promise<RawSearchParams>;
 }) {
-  await requireAdmin();
+  await requirePermission("reports:view");
   const params = await searchParams;
   const context = await getReportContext(params);
   const { filters, branchOptions, staffOptions, today } = context;

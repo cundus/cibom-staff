@@ -1,5 +1,5 @@
 import { apiError, handleRouteError, withRouteErrors } from "@/lib/api";
-import { getApiUser } from "@/lib/auth";
+import { requireApiPermission } from "@/lib/auth";
 import { jakartaDateKey } from "@/lib/format";
 import { isUuid } from "@/lib/validation";
 import { PAYMENT_METHODS, type PaymentMethod } from "@/queries/reports";
@@ -21,9 +21,8 @@ function parseYear(value: string | null) {
 }
 
 export const GET = withRouteErrors(async function GET(request: Request) {
-  const admin = await getApiUser();
-  if (!admin) return apiError("Sesi berakhir.", 401);
-  if (admin.role !== "ADMIN") return apiError("Akses admin diperlukan.", 403);
+  const auth = await requireApiPermission("reports:view");
+  if (auth.error) return auth.error;
 
   const url = new URL(request.url);
   const today = jakartaDateKey();

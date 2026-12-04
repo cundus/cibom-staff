@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { apiError, handleRouteError, readJson, validationError, withRouteErrors } from "@/lib/api";
-import { getApiUser } from "@/lib/auth";
+import { requireApiPermission } from "@/lib/auth";
 import { expenseCancelSchema, isUuid } from "@/lib/validation";
 import { cancelExpense } from "@/services/expenses";
 
@@ -9,9 +9,9 @@ export const PATCH = withRouteErrors(async function PATCH(
   request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
-  const user = await getApiUser();
-  if (!user) return apiError("Sesi berakhir. Silakan masuk kembali.", 401);
-  if (user.role !== "ADMIN") return apiError("Akses admin diperlukan.", 403);
+  const auth = await requireApiPermission("reversal:manage");
+  if (auth.error) return auth.error;
+  const user = auth.user;
 
   const { id } = await context.params;
   if (!isUuid(id)) return apiError("Pengeluaran tidak ditemukan.", 404);

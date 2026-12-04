@@ -37,7 +37,7 @@ test("admin can reopen a closed shift, correct the close, and the action is audi
 
   try {
     for (const [id, role] of [
-      [staffId, "STAFF"],
+      [staffId, "STAFF_PENJUALAN"],
       [adminId, "ADMIN"],
     ]) {
       await pool.query(

@@ -26,7 +26,7 @@ test("report and CSV include filtered expenses, negative results and overnight s
     return { Cookie: `cibom_session=${token}` };
   }
   try {
-    for (const [id, role] of [[staff, "STAFF"], [other, "STAFF"], [admin, "ADMIN"]]) {
+    for (const [id, role] of [[staff, "STAFF_PENJUALAN"], [other, "STAFF_PENJUALAN"], [admin, "ADMIN"]]) {
       await pool.query("INSERT INTO users (id,name,username,password_hash,role) VALUES ($1::uuid,'Report QA',$1::text,'unused',$2)", [id, role]);
     }
     for (const id of [branch, expenseOnlyBranch]) {

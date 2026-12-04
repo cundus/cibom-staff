@@ -74,7 +74,7 @@ test("replayed sales and expenses return the original record", async () => {
 
   try {
     await pool.query(
-      "INSERT INTO users (id, name, username, password_hash, role) VALUES ($1::uuid, 'Idempotency QA', $1::text, 'unused', 'STAFF')",
+      "INSERT INTO users (id, name, username, password_hash, role) VALUES ($1::uuid, 'Idempotency QA', $1::text, 'unused', 'STAFF_PENJUALAN')",
       [staffId],
     );
     await pool.query(

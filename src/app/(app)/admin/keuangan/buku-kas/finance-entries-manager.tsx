@@ -47,9 +47,12 @@ const PAYMENT_LABELS = {
 export function FinanceEntriesManager({
   today,
   branchOptions,
+  canManage = false,
 }: {
   today: string;
   branchOptions: BranchOption[];
+  /** Hanya pemegang `finance:manage` yang boleh mencatat transaksi. */
+  canManage?: boolean;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -115,6 +118,8 @@ export function FinanceEntriesManager({
     setOpen(false);
     router.refresh();
   }
+
+  if (!canManage) return null;
 
   return (
     <>

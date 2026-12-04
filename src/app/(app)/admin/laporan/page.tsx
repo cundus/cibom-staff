@@ -26,7 +26,7 @@ import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PeriodChange } from "@/components/ui/period-change";
 import { StatCard } from "@/components/ui/stat-card";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { fillDailySeries } from "@/lib/daily-series";
 import { getReportData } from "@/services/reports";
 import {
@@ -69,7 +69,7 @@ export default async function ReportsPage({
     staffId?: string;
   }>;
 }) {
-  await requireAdmin();
+  await requirePermission("reports:view");
   const query = await searchParams;
   const { filters, today, rangeWarning } = parseReportFilters(query);
   const { fromKey, toKey } = filters;

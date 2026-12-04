@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { USER_ROLES } from "@/lib/permissions";
 
 const password = z
   .string()
@@ -48,6 +49,7 @@ export const staffCreateSchema = z.object({
     .optional()
     .transform((value) => (value ? value : undefined)),
   password,
+  role: z.enum(USER_ROLES).default("STAFF_PENJUALAN"),
 });
 
 export const staffUpdateSchema = z.object({
@@ -75,6 +77,7 @@ export const staffUpdateSchema = z.object({
     .transform((value) => (value ? value : undefined))
     .refine((value) => !value || value.length >= 6, "Password minimal 6 karakter"),
   isActive: z.boolean(),
+  role: z.enum(USER_ROLES).optional(),
 });
 
 export const branchSchema = z.object({

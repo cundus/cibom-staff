@@ -9,6 +9,7 @@ import type {
   expenseReviewReopenSchema,
   expenseReviewSchema,
 } from "@/lib/validation";
+import { hasPermission, type Role } from "@/lib/permissions";
 import { isExpenseCategoryNameTaken } from "@/queries/expenses";
 import {
   AUDIT_ACTIONS,
@@ -312,7 +313,7 @@ export async function reopenExpenseReview(
  */
 export async function cancelExpense(
   id: string,
-  actor: { id: string; role: "ADMIN" | "STAFF" },
+  actor: { id: string; role: Role },
   input: ExpenseCancelInput,
 ) {
   const reason = requireReversalReason(input.reason);
@@ -340,7 +341,10 @@ export async function cancelExpense(
     if (!shift) {
       throw new ServiceError("Shift asal pengeluaran tidak ditemukan.", 409);
     }
-    if (actor.role !== "ADMIN" && shift.staffId !== actor.id) {
+    if (
+      !hasPermission(actor.role, "reversal:manage") &&
+      shift.staffId !== actor.id
+    ) {
       throw new ServiceError("Kamu hanya bisa membatalkan pengeluaran shift milikmu.", 403);
     }
     if (shift.status !== "OPEN") {

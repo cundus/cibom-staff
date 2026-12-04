@@ -342,7 +342,23 @@ async function main() {
         email: "admin@cibom.id",
         phone: "081200000001",
         passwordHash: adminPassword,
+        role: "OWNER",
+      },
+      {
+        name: "Sari Wulandari",
+        username: "sari",
+        email: "sari@cibom.id",
+        phone: "081200000004",
+        passwordHash: adminPassword,
         role: "ADMIN",
+      },
+      {
+        name: "Devi Kurniawan",
+        username: "dev",
+        email: "dev@cibom.id",
+        phone: "081200000005",
+        passwordHash: adminPassword,
+        role: "DEVELOPER",
       },
       {
         name: "Rina Kartika",
@@ -350,7 +366,7 @@ async function main() {
         email: "rina@cibom.id",
         phone: "081200000002",
         passwordHash: staffPassword,
-        role: "STAFF",
+        role: "STAFF_PENJUALAN",
       },
       {
         name: "Dimas Saputra",
@@ -358,12 +374,20 @@ async function main() {
         email: "dimas@cibom.id",
         phone: "081200000003",
         passwordHash: staffPassword,
-        role: "STAFF",
+        role: "STAFF_PENJUALAN",
+      },
+      {
+        name: "Budi Santoso",
+        username: "budi",
+        email: "budi@cibom.id",
+        phone: "081200000006",
+        passwordHash: staffPassword,
+        role: "STAFF_PRODUKSI",
       },
     ])
     .returning();
 
-  const admin = insertedUsers.find((user) => user.role === "ADMIN")!;
+  const admin = insertedUsers.find((user) => user.role === "OWNER")!;
   const rina = insertedUsers.find((user) => user.username === "rina")!;
   const dimas = insertedUsers.find((user) => user.username === "dimas")!;
 
@@ -545,9 +569,12 @@ async function main() {
 
   await pool.end();
   console.log("Seed selesai.");
-  console.log("Admin : admin / admin123");
-  console.log("Staff : rina / staff123");
-  console.log("Staff : dimas / staff123");
+  console.log("Owner     : admin / admin123");
+  console.log("Admin     : sari / admin123");
+  console.log("Developer : dev / admin123");
+  console.log("Penjualan : rina / staff123");
+  console.log("Penjualan : dimas / staff123");
+  console.log("Produksi  : budi / staff123");
 }
 
 main().catch(async (error) => {

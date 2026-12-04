@@ -4,6 +4,7 @@ import { Check, ReceiptText, TrendingUp } from "lucide-react";
 import { Logo } from "@/components/logo";
 import { getCurrentUser } from "@/lib/auth";
 import { formatRupiah } from "@/lib/format";
+import { homePathForRole } from "@/lib/permissions";
 import { LoginForm } from "./login-form";
 
 export const metadata: Metadata = {
@@ -13,7 +14,7 @@ export const metadata: Metadata = {
 export default async function LoginPage() {
   const user = await getCurrentUser();
   if (user) {
-    redirect(user.role === "ADMIN" ? "/admin" : "/dashboard");
+    redirect(homePathForRole(user.role));
   }
 
   const showDemo =

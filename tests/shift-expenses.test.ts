@@ -56,7 +56,7 @@ test("expenses persist, enforce ownership and update the final shift cash", asyn
     });
   }
   try {
-    for (const [id, role] of [[staffId, "STAFF"], [otherId, "STAFF"], [adminId, "ADMIN"]]) {
+    for (const [id, role] of [[staffId, "STAFF_PENJUALAN"], [otherId, "STAFF_PENJUALAN"], [adminId, "ADMIN"]]) {
       await pool.query("INSERT INTO users (id, name, username, password_hash, role) VALUES ($1::uuid, 'Expense test', $1::text, 'unused', $2)", [id, role]);
     }
     await pool.query("INSERT INTO branches (id, name) VALUES ($1::uuid, $1::text)", [branchId]);

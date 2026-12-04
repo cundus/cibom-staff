@@ -60,8 +60,8 @@ test("staff and admin can cancel pending expenses, but only on open shifts", asy
 
   try {
     for (const [id, role] of [
-      [staffId, "STAFF"],
-      [otherStaffId, "STAFF"],
+      [staffId, "STAFF_PENJUALAN"],
+      [otherStaffId, "STAFF_PENJUALAN"],
       [adminId, "ADMIN"],
     ]) {
       await pool.query(
@@ -225,9 +225,9 @@ test("admin can cancel a wrongly opened empty shift and reports ignore it", asyn
 
   try {
     for (const [id, role] of [
-      [staffId, "STAFF"],
-      [staff2Id, "STAFF"],
-      [staff3Id, "STAFF"],
+      [staffId, "STAFF_PENJUALAN"],
+      [staff2Id, "STAFF_PENJUALAN"],
+      [staff3Id, "STAFF_PENJUALAN"],
       [adminId, "ADMIN"],
     ]) {
       await pool.query(

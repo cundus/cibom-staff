@@ -1,7 +1,12 @@
-import { eq, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { db } from "@/db";
 import { users } from "@/db/schema";
+import {
+  canManageUserRole,
+  isPrivilegedRole,
+  type Role,
+} from "@/lib/permissions";
 import { normalizeEmail, normalizePhone } from "@/lib/normalize";
 import { hashPassword } from "@/lib/password";
 import type { staffCreateSchema, staffUpdateSchema } from "@/lib/validation";
@@ -16,6 +21,9 @@ import { onUniqueViolation, ServiceError } from "./errors";
 type StaffCreateInput = z.infer<typeof staffCreateSchema>;
 type StaffUpdateInput = z.infer<typeof staffUpdateSchema>;
 
+/** Aktor yang menjalankan aksi manajemen akun. */
+export type StaffActor = { id: string; role: Role };
+
 const staffColumns = {
   id: users.id,
   name: users.name,
@@ -23,8 +31,12 @@ const staffColumns = {
   email: users.email,
   phone: users.phone,
   isActive: users.isActive,
+  role: users.role,
   createdAt: users.createdAt,
 };
+
+/** Role privileged yang harus selalu menyisakan minimal satu akun aktif. */
+const PRIVILEGED_ROLES = ["OWNER", "DEVELOPER"] as const;
 
 const duplicateAccount = () =>
   new ServiceError("Username, email, atau nomor HP sudah digunakan.", 409);
@@ -68,7 +80,14 @@ async function assertIdentityAvailable(
   });
 }
 
-export async function createStaff(input: StaffCreateInput, actorId: string) {
+export async function createStaff(input: StaffCreateInput, actor: StaffActor) {
+  if (!canManageUserRole(actor.role, input.role)) {
+    throw new ServiceError(
+      "Anda tidak memiliki izin untuk membuat akun dengan role tersebut.",
+      403,
+    );
+  }
+
   const identity = normalizeIdentity(input);
   await assertIdentityAvailable(identity);
   const passwordHash = await hashPassword(input.password);
@@ -82,7 +101,7 @@ export async function createStaff(input: StaffCreateInput, actorId: string) {
             name: input.name,
             ...identity,
             passwordHash,
-            role: "STAFF",
+            role: input.role,
           })
           .returning(staffColumns),
       duplicateAccount,
@@ -90,7 +109,7 @@ export async function createStaff(input: StaffCreateInput, actorId: string) {
 
     await recordAudit(
       {
-        actorId,
+        actorId: actor.id,
         action: AUDIT_ACTIONS.STAFF_CREATE,
         entityType: AUDIT_ENTITY_TYPES.STAFF,
         entityId: staff.id,
@@ -102,7 +121,7 @@ export async function createStaff(input: StaffCreateInput, actorId: string) {
           email: staff.email,
           phone: staff.phone,
           isActive: staff.isActive,
-          role: "STAFF",
+          role: staff.role,
         },
       },
       tx,
@@ -113,17 +132,18 @@ export async function createStaff(input: StaffCreateInput, actorId: string) {
 }
 
 /**
- * Ubah akun staff. Menonaktifkan akun langsung membatalkan sesi, shift tetap
+ * Ubah akun pengguna. Menonaktifkan akun langsung membatalkan sesi, shift tetap
  * terbuka. Password dan hash-nya tidak pernah disimpan ke audit log.
+ *
+ * Hierarki role dijaga di service, bukan hanya di UI: aktor hanya boleh
+ * mengubah akun yang levelnya boleh ia kelola, baik role lama maupun role baru.
  */
 export async function updateStaff(
   id: string,
   input: StaffUpdateInput,
-  actorId: string,
+  actor: StaffActor,
 ) {
   const identity = normalizeIdentity(input);
-  await assertIdentityAvailable(identity, id);
-
   const passwordHash = input.password
     ? await hashPassword(input.password)
     : null;
@@ -143,9 +163,71 @@ export async function updateStaff(
       .where(eq(users.id, id))
       .for("update")
       .limit(1);
-    if (!existing || existing.role !== "STAFF") {
-      throw new ServiceError("Akun staff tidak ditemukan.", 404);
+    if (!existing) {
+      throw new ServiceError("Akun tidak ditemukan.", 404);
     }
+
+    if (!canManageUserRole(actor.role, existing.role)) {
+      throw new ServiceError(
+        "Anda tidak memiliki izin untuk mengubah akun ini.",
+        403,
+      );
+    }
+
+    const nextRole = input.role ?? existing.role;
+    if (
+      nextRole !== existing.role &&
+      !canManageUserRole(actor.role, nextRole)
+    ) {
+      throw new ServiceError(
+        "Anda tidak memiliki izin untuk mengubah role akun ini.",
+        403,
+      );
+    }
+
+    const isSelf = id === actor.id;
+    if (isSelf && !input.isActive) {
+      throw new ServiceError(
+        "Anda tidak dapat menonaktifkan akun sendiri.",
+        400,
+      );
+    }
+    if (isSelf && nextRole !== existing.role) {
+      throw new ServiceError(
+        "Anda tidak dapat mengubah role akun sendiri.",
+        400,
+      );
+    }
+
+    const losesPrivilege =
+      existing.isActive &&
+      isPrivilegedRole(existing.role) &&
+      (!input.isActive || !isPrivilegedRole(nextRole));
+    if (losesPrivilege) {
+      const [otherPrivileged] = await tx
+        .select({ count: sql<number>`count(*)`.mapWith(Number) })
+        .from(users)
+        .where(
+          and(
+            ne(users.id, id),
+            eq(users.isActive, true),
+            inArray(users.role, PRIVILEGED_ROLES),
+          ),
+        );
+      if ((otherPrivileged?.count ?? 0) === 0) {
+        throw new ServiceError(
+          "Minimal harus ada satu akun Owner atau Developer yang aktif.",
+          409,
+        );
+      }
+    }
+
+    await assertIdentityAvailable(identity, id);
+
+    const roleChanged = nextRole !== existing.role;
+    const passwordChanged = Boolean(input.password);
+    const invalidateSessions =
+      passwordChanged || !input.isActive || roleChanged;
 
     const [staff] = await onUniqueViolation(
       () =>
@@ -155,10 +237,12 @@ export async function updateStaff(
             name: input.name,
             ...identity,
             isActive: input.isActive,
+            role: nextRole,
             updatedAt: new Date(),
             ...(passwordHash ? { passwordHash } : {}),
-            // Ganti password atau nonaktifkan akun = semua sesi lama dibatalkan.
-            ...(passwordHash || !input.isActive
+            // Ganti password, nonaktifkan akun, atau ubah role = sesi lama
+            // langsung tidak berlaku.
+            ...(invalidateSessions
               ? { sessionVersion: sql`${users.sessionVersion} + 1` }
               : {}),
           })
@@ -167,19 +251,17 @@ export async function updateStaff(
       duplicateAccount,
     );
 
-    const passwordChanged = Boolean(input.password);
-    const sessionVersion =
-      passwordChanged || !input.isActive
-        ? existing.sessionVersion + 1
-        : existing.sessionVersion;
+    const sessionVersion = invalidateSessions
+      ? existing.sessionVersion + 1
+      : existing.sessionVersion;
 
     await recordAudit(
       {
-        actorId,
+        actorId: actor.id,
         action: AUDIT_ACTIONS.STAFF_UPDATE,
         entityType: AUDIT_ENTITY_TYPES.STAFF,
         entityId: id,
-        reason: staffUpdateReason(existing.isActive, input),
+        reason: staffUpdateReason(existing.isActive, input, roleChanged),
         before: {
           name: existing.name,
           username: existing.username,
@@ -188,6 +270,7 @@ export async function updateStaff(
           isActive: existing.isActive,
           sessionVersion: existing.sessionVersion,
           passwordChanged: false,
+          role: existing.role,
         },
         after: {
           name: staff.name,
@@ -197,6 +280,7 @@ export async function updateStaff(
           isActive: staff.isActive,
           sessionVersion,
           passwordChanged,
+          role: staff.role,
         },
       },
       tx,
@@ -209,8 +293,13 @@ export async function updateStaff(
 function staffUpdateReason(
   wasActive: boolean,
   input: StaffUpdateInput,
+  roleChanged: boolean,
 ) {
   const passwordChanged = Boolean(input.password);
+  if (roleChanged && passwordChanged) {
+    return "Reset password & ubah role akun staff";
+  }
+  if (roleChanged) return "Ubah role akun staff";
   if (passwordChanged && !input.isActive) {
     return "Reset password & nonaktifkan akun staff";
   }
@@ -221,19 +310,29 @@ function staffUpdateReason(
 }
 
 /**
- * Keluarkan staff dari semua perangkat dengan menaikkan `session_version`.
+ * Keluarkan pengguna dari semua perangkat dengan menaikkan `session_version`.
  * Bisa dipakai kapan saja, termasuk saat staff masih punya shift berjalan.
  */
-export async function revokeStaffSessions(id: string, actorId: string) {
+export async function revokeStaffSessions(id: string, actor: StaffActor) {
   return db.transaction(async (tx) => {
     const [target] = await tx
-      .select({ role: users.role, sessionVersion: users.sessionVersion })
+      .select({
+        role: users.role,
+        sessionVersion: users.sessionVersion,
+      })
       .from(users)
       .where(eq(users.id, id))
       .for("update")
       .limit(1);
-    if (!target || target.role !== "STAFF") {
-      throw new ServiceError("Akun staff tidak ditemukan.", 404);
+    if (!target) {
+      throw new ServiceError("Akun tidak ditemukan.", 404);
+    }
+
+    if (!canManageUserRole(actor.role, target.role)) {
+      throw new ServiceError(
+        "Anda tidak memiliki izin untuk mengubah akun ini.",
+        403,
+      );
     }
 
     await tx
@@ -246,7 +345,7 @@ export async function revokeStaffSessions(id: string, actorId: string) {
 
     await recordAudit(
       {
-        actorId,
+        actorId: actor.id,
         action: AUDIT_ACTIONS.STAFF_SESSIONS_REVOKE,
         entityType: AUDIT_ENTITY_TYPES.STAFF,
         entityId: id,

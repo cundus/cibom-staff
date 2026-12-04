@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { apiError, handleRouteError, readJson, withRouteErrors } from "@/lib/api";
 import { createSession, getCurrentUser } from "@/lib/auth";
+import { homePathForRole } from "@/lib/permissions";
 import { loginSchema } from "@/lib/validation";
-import { authenticate, homePathFor } from "@/services/auth";
+import { authenticate } from "@/services/auth";
 import { ServiceError } from "@/services/errors";
 import {
   assertLoginAllowed,
@@ -27,7 +28,7 @@ export const POST = withRouteErrors(async function POST(request: Request) {
 
     return NextResponse.json({
       user: { id: user.id, name: user.name, role: user.role },
-      redirectTo: homePathFor(user.role),
+      redirectTo: homePathForRole(user.role),
     });
   } catch (error) {
     // Hanya kredensial salah (401) yang dihitung; akun nonaktif (403) berarti

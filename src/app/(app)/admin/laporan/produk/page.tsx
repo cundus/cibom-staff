@@ -3,7 +3,7 @@ import { Cookie } from "lucide-react";
 import { DataTable, type DataTableColumn } from "@/components/data-table";
 import { ReportDetailPage } from "@/components/report-page";
 import { Badge } from "@/components/ui/badge";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import {
   paginateInMemory,
   parseTableParams,
@@ -96,7 +96,7 @@ export default async function ReportProductsPage({
 }: {
   searchParams: Promise<RawSearchParams>;
 }) {
-  await requireAdmin();
+  await requirePermission("reports:view");
   const params = await searchParams;
   const context = await getReportContext(params);
   const state = parseTableParams(params, {

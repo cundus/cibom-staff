@@ -46,7 +46,7 @@ test("reports and CSV exclude void sales and cancelled/rejected expenses", async
 
   try {
     for (const [id, role] of [
-      [staffId, "STAFF"],
+      [staffId, "STAFF_PENJUALAN"],
       [adminId, "ADMIN"],
     ]) {
       await pool.query(
@@ -240,7 +240,7 @@ test("final obligation stays consistent across void, shift reopen, and settlemen
 
   try {
     for (const [id, role] of [
-      [staffId, "STAFF"],
+      [staffId, "STAFF_PENJUALAN"],
       [adminId, "ADMIN"],
     ]) {
       await pool.query(

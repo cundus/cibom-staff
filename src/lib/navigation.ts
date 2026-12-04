@@ -7,6 +7,7 @@ import {
   Boxes,
   Coins,
   Cookie,
+  Factory,
   History,
   House,
   Landmark,
@@ -23,8 +24,14 @@ import {
   Wallet,
   WalletCards,
 } from "lucide-react";
+import {
+  hasAnyPermission,
+  hasPermission,
+  type Permission,
+  type Role,
+} from "@/lib/permissions";
 
-export type Role = "ADMIN" | "STAFF";
+export type { Role } from "@/lib/permissions";
 
 export type NavItem = {
   href: string;
@@ -32,9 +39,14 @@ export type NavItem = {
   /** Label pendek untuk bottom nav mobile. */
   shortLabel?: string;
   icon: LucideIcon;
-  roles: Role[];
+  /** Permission tunggal yang dibutuhkan untuk melihat item ini. */
+  permission?: Permission;
+  /** Cukup salah satu permission ini (dipakai bila item lintas modul). */
+  permissions?: readonly Permission[];
   /** Tampil langsung di bottom nav mobile. Sisanya masuk ke sheet "Menu". */
   mobile?: boolean;
+  /** Batasi slot bottom nav hanya untuk role tertentu (mis. staff produksi). */
+  mobileRoles?: readonly Role[];
   match?: (pathname: string) => boolean;
   /**
    * Sub-menu yang tampil di bawah item ini di sidebar dan sheet "Menu".
@@ -63,7 +75,7 @@ export const REPORT_FILTER_PARAMS = ["from", "to", "branchId", "staffId"] as con
  * sidebar desktop, bottom nav mobile, dan sheet "Menu" mengikuti otomatis.
  */
 export const navGroups: NavGroup[] = [
-  // ---- Staff ----
+  // ---- Staff penjualan ----
   {
     id: "jualan",
     label: "Ruang jualan",
@@ -72,14 +84,14 @@ export const navGroups: NavGroup[] = [
         href: "/dashboard",
         label: "Beranda",
         icon: House,
-        roles: ["STAFF"],
+        permission: "shift:operate",
         mobile: true,
       },
       {
         href: "/shift",
         label: "Jualan",
         icon: ShoppingBasket,
-        roles: ["STAFF"],
+        permission: "shift:operate",
         mobile: true,
         match: (p) => p === "/shift" || p.startsWith("/shift/"),
       },
@@ -88,9 +100,27 @@ export const navGroups: NavGroup[] = [
         label: "Riwayat shift",
         shortLabel: "Riwayat",
         icon: History,
-        roles: ["STAFF"],
+        permission: "shift:operate",
         mobile: true,
         match: (p) => p.startsWith("/riwayat") || p.startsWith("/shifts"),
+      },
+    ],
+  },
+
+  // ---- Staff produksi ----
+  {
+    id: "produksi",
+    label: "Produksi",
+    items: [
+      {
+        href: "/produksi",
+        label: "Ruang produksi",
+        shortLabel: "Produksi",
+        icon: Factory,
+        permission: "production:view",
+        mobile: true,
+        mobileRoles: ["STAFF_PRODUKSI"],
+        match: (p) => p === "/produksi" || p.startsWith("/produksi/"),
       },
     ],
   },
@@ -105,7 +135,7 @@ export const navGroups: NavGroup[] = [
         label: "Ringkasan",
         shortLabel: "Home",
         icon: LayoutDashboard,
-        roles: ["ADMIN"],
+        permission: "admin:dashboard",
         mobile: true,
         match: (p) => p === "/admin",
       },
@@ -114,7 +144,7 @@ export const navGroups: NavGroup[] = [
         label: "Laporan penjualan",
         shortLabel: "Laporan",
         icon: ChartNoAxesColumnIncreasing,
-        roles: ["ADMIN"],
+        permission: "reports:view",
         mobile: true,
         match: (p) => p.startsWith("/admin/laporan") || p.startsWith("/shifts"),
         carryParams: REPORT_FILTER_PARAMS,
@@ -123,75 +153,75 @@ export const navGroups: NavGroup[] = [
             href: "/admin/laporan",
             label: "Ikhtisar",
             icon: ChartNoAxesColumnIncreasing,
-            roles: ["ADMIN"],
+            permission: "reports:view",
             match: (p) => p === "/admin/laporan",
           },
           {
             href: "/admin/laporan/omzet",
             label: "Tren omzet",
             icon: TrendingUp,
-            roles: ["ADMIN"],
+            permission: "reports:view",
           },
           {
             href: "/admin/laporan/bulanan",
             label: "Rekap bulanan",
             icon: CalendarDays,
-            roles: ["ADMIN"],
+            permission: "reports:view",
           },
           {
             href: "/admin/laporan/cabang",
             label: "Performa cabang",
             icon: Store,
-            roles: ["ADMIN"],
+            permission: "reports:view",
           },
           {
             href: "/admin/laporan/shift",
             label: "Riwayat shift",
             icon: CalendarRange,
-            roles: ["ADMIN"],
+            permission: "reports:view",
             match: (p) => p.startsWith("/admin/laporan/shift") || p.startsWith("/shifts"),
           },
           {
             href: "/admin/laporan/pembayaran",
             label: "Pembayaran",
             icon: WalletCards,
-            roles: ["ADMIN"],
+            permission: "reports:view",
           },
           {
             href: "/admin/laporan/kas",
             label: "Kas & setoran",
             icon: Coins,
-            roles: ["ADMIN"],
+            permission: "reports:view",
           },
           {
             href: "/admin/laporan/pengeluaran",
             label: "Pengeluaran",
             icon: Wallet,
-            roles: ["ADMIN"],
+            permission: "reports:view",
           },
           {
             href: "/admin/laporan/produk",
             label: "Produk terjual",
             icon: Cookie,
-            roles: ["ADMIN"],
+            permission: "reports:view",
           },
           {
             href: "/admin/laporan/stok",
             label: "Stok & sisa",
             icon: Boxes,
-            roles: ["ADMIN"],
+            permission: "reports:view",
           },
           {
             href: "/admin/laporan/staff",
             label: "Kinerja staff",
             icon: UserRound,
-            roles: ["ADMIN"],
+            permission: "reports:view",
           },
           {
             href: "/admin/laporan/transaksi",
             label: "Transaksi",
             icon: ReceiptText,
-            roles: ["ADMIN"],
+            permission: "reports:view",
           },
         ],
       },
@@ -199,7 +229,7 @@ export const navGroups: NavGroup[] = [
         href: "/admin/keuangan",
         label: "Keuangan",
         icon: Landmark,
-        roles: ["ADMIN"],
+        permission: "finance:view",
         match: (p) => p.startsWith("/admin/keuangan"),
         carryParams: ["from", "to", "branchId"],
         children: [
@@ -207,20 +237,20 @@ export const navGroups: NavGroup[] = [
             href: "/admin/keuangan",
             label: "Laba rugi kasar",
             icon: ChartNoAxesColumnIncreasing,
-            roles: ["ADMIN"],
+            permission: "finance:view",
             match: (p) => p === "/admin/keuangan",
           },
           {
             href: "/admin/keuangan/buku-kas",
             label: "Buku kas umum",
             icon: Wallet,
-            roles: ["ADMIN"],
+            permission: "finance:view",
           },
           {
             href: "/admin/keuangan/arus-kas",
             label: "Arus kas",
             icon: Coins,
-            roles: ["ADMIN"],
+            permission: "finance:view",
           },
         ],
       },
@@ -234,19 +264,19 @@ export const navGroups: NavGroup[] = [
         href: "/admin/persetujuan/pengeluaran",
         label: "Pengeluaran",
         icon: ClipboardCheck,
-        roles: ["ADMIN"],
+        permission: "approvals:manage",
       },
       {
         href: "/admin/persetujuan/qris",
         label: "Rekonsiliasi QRIS",
         icon: QrCode,
-        roles: ["ADMIN"],
+        permission: "approvals:manage",
       },
       {
         href: "/admin/persetujuan/setoran",
         label: "Setoran shift",
         icon: Coins,
-        roles: ["ADMIN"],
+        permission: "approvals:manage",
       },
     ],
   },
@@ -258,26 +288,26 @@ export const navGroups: NavGroup[] = [
         href: "/admin/produk",
         label: "Produk",
         icon: Cookie,
-        roles: ["ADMIN"],
+        permission: "master:manage",
         mobile: true,
       },
       {
         href: "/admin/cabang",
         label: "Cabang",
         icon: Store,
-        roles: ["ADMIN"],
+        permission: "master:manage",
       },
       {
         href: "/admin/staff",
         label: "Staff",
         icon: UsersRound,
-        roles: ["ADMIN"],
+        permission: "users:manage_staff",
       },
       {
         href: "/admin/kategori-pengeluaran",
         label: "Kategori pengeluaran",
         icon: Tags,
-        roles: ["ADMIN"],
+        permission: "master:manage",
       },
     ],
   },
@@ -290,7 +320,7 @@ export const navGroups: NavGroup[] = [
         href: "/admin/audit",
         label: "Audit log",
         icon: ShieldCheck,
-        roles: ["ADMIN"],
+        permission: "audit:view",
       },
     ],
   },
@@ -305,7 +335,6 @@ export const navGroups: NavGroup[] = [
         label: "Profil saya",
         shortLabel: "Akun",
         icon: UserRound,
-        roles: ["ADMIN", "STAFF"],
         mobile: true,
         match: (p) => p === "/profil",
       },
@@ -313,24 +342,51 @@ export const navGroups: NavGroup[] = [
   },
 ];
 
-export function navForRole(role: Role): NavGroup[] {
+function canAccessNavItem(item: NavItem, role: Role) {
+  if (item.permissions && !hasAnyPermission(role, item.permissions)) {
+    return false;
+  }
+  if (item.permission && !hasPermission(role, item.permission)) {
+    return false;
+  }
+  return true;
+}
+
+function withRoleMobileRule(item: NavItem, role: Role): NavItem {
+  if (!item.mobileRoles) return item;
+  return { ...item, mobile: item.mobileRoles.includes(role) };
+}
+
+/** Grup navigasi yang boleh dilihat `role`, sudah difilter per permission. */
+export function getNavForRole(role: Role): NavGroup[] {
   return navGroups
     .map((group) => ({
       ...group,
       items: group.items
-        .filter((item) => item.roles.includes(role))
+        .filter((item) => canAccessNavItem(item, role))
         .map((item) =>
-          item.children
-            ? {
-                ...item,
-                children: item.children.filter((child) =>
-                  child.roles.includes(role),
-                ),
-              }
-            : item,
-        ),
+          withRoleMobileRule(
+            item.children
+              ? {
+                  ...item,
+                  children: item.children.filter((child) =>
+                    canAccessNavItem(child, role),
+                  ),
+                }
+              : item,
+            role,
+          ),
+        )
+        .filter((item) => !item.children || item.children.length > 0),
     }))
     .filter((group) => group.items.length > 0);
+}
+
+/** Alias lama; gunakan {@link getNavForRole} untuk kode baru. */
+export const navForRole = getNavForRole;
+
+export function getMobileNavForRole(role: Role) {
+  return mobileNav(getNavForRole(role));
 }
 
 export function isNavActive(item: NavItem, pathname: string) {

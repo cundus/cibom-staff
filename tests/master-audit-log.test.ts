@@ -114,7 +114,7 @@ test("master data and staff mutations write append-only audit logs", async () =>
   try {
     for (const [id, username, role] of [
       [adminId, `admin_audit_${suffix}`, "ADMIN"],
-      [staffId, staffUsername, "STAFF"],
+      [staffId, staffUsername, "STAFF_PENJUALAN"],
     ]) {
       await pool.query(
         `INSERT INTO users (id, name, username, password_hash, role)
@@ -271,7 +271,7 @@ test("master data and staff mutations write append-only audit logs", async () =>
       email: `${newStaffUsername}@example.test`,
       phone: null,
       isActive: true,
-      role: "STAFF",
+      role: "STAFF_PENJUALAN",
     });
     assertNoPassword(createAudits[0].before, createPassword);
     assertNoPassword(createAudits[0].after, createPassword);
@@ -312,6 +312,7 @@ test("master data and staff mutations write append-only audit logs", async () =>
       isActive: true,
       sessionVersion: 0,
       passwordChanged: false,
+      role: "STAFF_PENJUALAN",
     });
     assert.deepEqual(updateAudits[0].after, {
       name: "Staff Audit Diubah",
@@ -321,6 +322,7 @@ test("master data and staff mutations write append-only audit logs", async () =>
       isActive: true,
       sessionVersion: 1,
       passwordChanged: true,
+      role: "STAFF_PENJUALAN",
     });
     assertNoPassword(updateAudits[0].before, resetPassword);
     assertNoPassword(updateAudits[0].after, resetPassword);

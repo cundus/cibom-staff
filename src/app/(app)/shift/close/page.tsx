@@ -15,7 +15,7 @@ import {
 import { ShiftExpenses } from "@/components/shift-expenses";
 import { Logo } from "@/components/logo";
 import { Badge } from "@/components/ui/badge";
-import { requireStaff } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import {
   formatRupiah,
   formatTime,
@@ -29,7 +29,7 @@ export const metadata: Metadata = {
 };
 
 export default async function CloseShiftPage() {
-  const user = await requireStaff();
+  const user = await requirePermission("shift:operate");
   const shift = await getActiveShift(user.id);
   if (!shift) redirect("/shift");
 

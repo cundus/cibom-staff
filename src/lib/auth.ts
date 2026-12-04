@@ -1,10 +1,17 @@
 import { cache } from "react";
 import { cookies } from "next/headers";
+import { NextResponse } from "next/server";
 import { redirect } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { SignJWT, jwtVerify } from "jose";
 import { db } from "@/db";
 import { users, type User } from "@/db/schema";
+import {
+  hasAnyPermission,
+  hasPermission,
+  homePathForRole,
+  type Permission,
+} from "@/lib/permissions";
 
 const COOKIE_NAME = "cibom_session";
 const SESSION_DURATION_DAYS = 7;
@@ -96,16 +103,38 @@ export async function requireUser() {
   return user;
 }
 
-export async function requireStaff() {
+/**
+ * Pastikan user login memiliki `permission`. Bila tidak, arahkan ke halaman
+ * awal role-nya agar tidak terjadi redirect loop (mis. staff produksi yang
+ * membuka `/dashboard`).
+ */
+export async function requirePermission(permission: Permission) {
   const user = await requireUser();
-  if (user.role !== "STAFF") redirect("/admin");
+  if (!hasPermission(user.role, permission)) {
+    redirect(homePathForRole(user.role));
+  }
   return user;
 }
 
-export async function requireAdmin() {
+/** Seperti {@link requirePermission}, tetapi cukup salah satu permission. */
+export async function requireAnyPermission(
+  permissions: readonly Permission[],
+) {
   const user = await requireUser();
-  if (user.role !== "ADMIN") redirect("/dashboard");
+  if (!hasAnyPermission(user.role, permissions)) {
+    redirect(homePathForRole(user.role));
+  }
   return user;
+}
+
+/** Alias lama: halaman operasional shift memakai permission `shift:operate`. */
+export async function requireStaff() {
+  return requirePermission("shift:operate");
+}
+
+/** Alias lama: dashboard admin memakai permission `admin:dashboard`. */
+export async function requireAdmin() {
+  return requirePermission("admin:dashboard");
 }
 
 export type ApiUser = Pick<
@@ -124,4 +153,61 @@ export async function getApiUser(): Promise<ApiUser | null> {
     phone: user.phone,
     username: user.username,
   };
+}
+
+export type ApiAuthResult =
+  | { user: ApiUser; error: null }
+  | { user: null; error: NextResponse };
+
+function unauthorized(message: string, status: 401 | 403) {
+  return NextResponse.json({ error: message }, { status });
+}
+
+/**
+ * Guard API berbasis permission: `401` bila belum login, `403` bila role tidak
+ * memiliki permission. Pemakaian:
+ *
+ * ```ts
+ * const auth = await requireApiPermission("finance:view");
+ * if (auth.error) return auth.error;
+ * const { user } = auth;
+ * ```
+ */
+export async function requireApiPermission(
+  permission: Permission,
+): Promise<ApiAuthResult> {
+  const user = await getApiUser();
+  if (!user) {
+    return {
+      user: null,
+      error: unauthorized("Sesi berakhir. Silakan masuk kembali.", 401),
+    };
+  }
+  if (!hasPermission(user.role, permission)) {
+    return {
+      user: null,
+      error: unauthorized("Anda tidak memiliki izin untuk aksi ini.", 403),
+    };
+  }
+  return { user, error: null };
+}
+
+/** Seperti {@link requireApiPermission}, tetapi cukup salah satu permission. */
+export async function requireApiAnyPermission(
+  permissions: readonly Permission[],
+): Promise<ApiAuthResult> {
+  const user = await getApiUser();
+  if (!user) {
+    return {
+      user: null,
+      error: unauthorized("Sesi berakhir. Silakan masuk kembali.", 401),
+    };
+  }
+  if (!hasAnyPermission(user.role, permissions)) {
+    return {
+      user: null,
+      error: unauthorized("Anda tidak memiliki izin untuk aksi ini.", 403),
+    };
+  }
+  return { user, error: null };
 }

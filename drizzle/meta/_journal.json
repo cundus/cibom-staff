@@ -141,6 +141,20 @@
       "when": 1796312715440,
       "tag": "0019_natural_zarek",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796390000000,
+      "tag": "0020_user_roles_enum",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796390001000,
+      "tag": "0021_user_roles_default_and_owner",
+      "breakpoints": true
     }
   ]
 }

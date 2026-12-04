@@ -22,13 +22,14 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/format";
 import {
+  getMobileNavForRole,
+  getNavForRole,
   hrefWithParams,
   isNavActive,
-  mobileNav,
-  navForRole,
   type NavItem,
   type Role,
 } from "@/lib/navigation";
+import { ROLE_LABELS, hasPermission } from "@/lib/permissions";
 
 export type ShellUser = {
   id: string;
@@ -183,9 +184,10 @@ export function AppShell({
     readSidebarPreferences,
     getSidebarServerSnapshot,
   );
-  const isAdmin = user.role === "ADMIN";
-  const groups = navForRole(user.role);
-  const { primary: mobileItems, needsMenu } = mobileNav(groups);
+  const roleLabel = ROLE_LABELS[user.role];
+  const isAdmin = hasPermission(user.role, "admin:dashboard");
+  const groups = getNavForRole(user.role);
+  const { primary: mobileItems, needsMenu } = getMobileNavForRole(user.role);
   const mobileCols = mobileItems.length + (needsMenu ? 1 : 0);
   const menuActive =
     needsMenu &&
@@ -574,9 +576,7 @@ export function AppShell({
               <TooltipContent side="right" sideOffset={10}>
                 <span className="flex flex-col">
                   <span className="font-semibold">{user.name}</span>
-                  <span className="text-white/60">
-                    {isAdmin ? "Admin CIBOM" : `@${user.username}`}
-                  </span>
+                  <span className="text-white/60">{roleLabel}</span>
                 </span>
               </TooltipContent>
             </Tooltip>
@@ -593,9 +593,7 @@ export function AppShell({
                 <p className="truncate text-[13px] leading-tight font-semibold text-white">
                   {user.name}
                 </p>
-                <p className="mt-0.5 text-xs text-white/45">
-                  {isAdmin ? "Admin CIBOM" : `@${user.username}`}
-                </p>
+                <p className="mt-0.5 text-xs text-white/45">{roleLabel}</p>
               </div>
               <LogoutButton
                 showLabel={false}
@@ -733,7 +731,7 @@ export function AppShell({
                       {user.name}
                     </p>
                     <p className="truncate text-xs text-muted-foreground">
-                      {isAdmin ? "Admin CIBOM" : `@${user.username}`}
+                      {roleLabel}
                     </p>
                     <span className="mt-1 inline-flex text-xs font-semibold text-brand">
                       Lihat profil

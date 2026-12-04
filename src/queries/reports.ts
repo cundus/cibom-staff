@@ -764,7 +764,7 @@ export async function getActiveReportStaff(filters: ReportFilters) {
     .where(
       filters.staffId
         ? eq(users.id, filters.staffId)
-        : and(eq(users.role, "STAFF"), eq(users.isActive, true)),
+        : and(eq(users.role, "STAFF_PENJUALAN"), eq(users.isActive, true)),
     )
     .orderBy(users.name);
 }

@@ -1,8 +1,13 @@
 import { and, desc, eq, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { shifts, users } from "@/db/schema";
+import { canManageUserRole, type Role } from "@/lib/permissions";
 
-export async function getStaffList() {
+/**
+ * Daftar semua akun (seluruh role) untuk halaman manajemen pengguna.
+ * `canManage` menentukan apakah aktor boleh mengubah/mengeluarkan akun baris.
+ */
+export async function getStaffList(actorRole: Role) {
   const [rows, shiftCounts] = await Promise.all([
     db
       .select({
@@ -12,10 +17,10 @@ export async function getStaffList() {
         email: users.email,
         phone: users.phone,
         isActive: users.isActive,
+        role: users.role,
         createdAt: users.createdAt,
       })
       .from(users)
-      .where(eq(users.role, "STAFF"))
       .orderBy(desc(users.createdAt)),
     db
       .select({
@@ -37,6 +42,7 @@ export async function getStaffList() {
     createdAt: row.createdAt.toISOString(),
     totalShifts: countsByStaff.get(row.id)?.totalShifts ?? 0,
     totalSales: countsByStaff.get(row.id)?.totalSales ?? 0,
+    canManage: canManageUserRole(actorRole, row.role),
   }));
 }
 
@@ -47,7 +53,7 @@ export async function getStaffOptions() {
   return db
     .select({ id: users.id, name: users.name })
     .from(users)
-    .where(eq(users.role, "STAFF"))
+    .where(eq(users.role, "STAFF_PENJUALAN"))
     .orderBy(users.name);
 }
 
@@ -55,7 +61,7 @@ export async function countActiveStaff() {
   const [row] = await db
     .select({ count: sql<number>`count(*)`.mapWith(Number) })
     .from(users)
-    .where(and(eq(users.role, "STAFF"), eq(users.isActive, true)));
+    .where(and(eq(users.role, "STAFF_PENJUALAN"), eq(users.isActive, true)));
   return row?.count ?? 0;
 }
 

@@ -1,5 +1,6 @@
 import { normalizeEmail, normalizePhone } from "@/lib/normalize";
 import { hashPassword, verifyPassword } from "@/lib/password";
+import { homePathForRole, type Role } from "@/lib/permissions";
 import { findUserByIdentifiers } from "@/queries/users";
 import { ServiceError } from "./errors";
 
@@ -43,6 +44,7 @@ export async function authenticate(identifier: string, password: string) {
   return user;
 }
 
-export function homePathFor(role: "ADMIN" | "STAFF") {
-  return role === "ADMIN" ? "/admin" : "/dashboard";
+/** Alias lama; halaman awal role kini terpusat di `homePathForRole`. */
+export function homePathFor(role: Role) {
+  return homePathForRole(role);
 }

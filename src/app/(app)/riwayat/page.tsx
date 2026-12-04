@@ -16,7 +16,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { ReversalBadge } from "@/components/reversal-badge";
 import { Badge } from "@/components/ui/badge";
 import { buttonClass } from "@/components/ui/button";
-import { requireStaff } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import {
   formatDate,
   formatRupiah,
@@ -32,7 +32,7 @@ export const metadata: Metadata = {
 const HISTORY_LIMIT = 40;
 
 export default async function HistoryPage() {
-  const user = await requireStaff();
+  const user = await requirePermission("shift:operate");
   const [activeShift, history] = await Promise.all([
     getActiveShift(user.id),
     getStaffShiftHistory(user.id, HISTORY_LIMIT),

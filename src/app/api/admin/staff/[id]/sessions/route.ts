@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { apiError, handleRouteError, withRouteErrors } from "@/lib/api";
-import { getApiUser } from "@/lib/auth";
+import { requireApiPermission } from "@/lib/auth";
 import { isUuid } from "@/lib/validation";
 import { revokeStaffSessions } from "@/services/staff";
 
@@ -9,15 +9,15 @@ export const DELETE = withRouteErrors(async function DELETE(
   _request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
-  const admin = await getApiUser();
-  if (!admin) return apiError("Sesi berakhir. Silakan masuk kembali.", 401);
-  if (admin.role !== "ADMIN") return apiError("Akses admin diperlukan.", 403);
+  const auth = await requireApiPermission("users:manage_staff");
+  if (auth.error) return auth.error;
+  const admin = auth.user;
 
   const { id } = await context.params;
   if (!isUuid(id)) return apiError("Akun staff tidak ditemukan.", 404);
 
   try {
-    await revokeStaffSessions(id, admin.id);
+    await revokeStaffSessions(id, { id: admin.id, role: admin.role });
     return NextResponse.json({ ok: true });
   } catch (error) {
     return handleRouteError(error);

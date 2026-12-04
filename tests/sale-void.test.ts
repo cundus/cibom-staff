@@ -50,7 +50,7 @@ test("admin can void a sale, restore stock, and exclude it from reports", async 
 
   try {
     for (const [id, role] of [
-      [staffId, "STAFF"],
+      [staffId, "STAFF_PENJUALAN"],
       [adminId, "ADMIN"],
     ]) {
       await pool.query(

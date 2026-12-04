@@ -1,14 +1,22 @@
 import type { Metadata } from "next";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
+import { assignableRolesFor } from "@/lib/permissions";
 import { getStaffList } from "@/queries";
 import { StaffManager } from "./staff-manager";
 
 export const metadata: Metadata = {
-  title: "Kelola staff",
+  title: "Kelola pengguna",
 };
 
 export default async function StaffPage() {
-  await requireAdmin();
-  const staff = await getStaffList();
-  return <StaffManager initialStaff={staff} />;
+  const user = await requirePermission("users:manage_staff");
+  const staff = await getStaffList(user.role);
+  return (
+    <StaffManager
+      initialStaff={staff}
+      currentUserId={user.id}
+      currentUserRole={user.role}
+      assignableRoles={assignableRolesFor(user.role)}
+    />
+  );
 }

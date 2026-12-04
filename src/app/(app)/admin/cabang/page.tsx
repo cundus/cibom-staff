@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { getBranchList } from "@/queries";
 import { BranchManager } from "./branch-manager";
 
@@ -8,7 +8,7 @@ export const metadata: Metadata = {
 };
 
 export default async function BranchPage() {
-  await requireAdmin();
+  await requirePermission("master:manage");
   const branches = await getBranchList();
   return <BranchManager initialBranches={branches} />;
 }

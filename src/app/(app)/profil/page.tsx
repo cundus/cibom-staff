@@ -18,6 +18,7 @@ import { Badge } from "@/components/ui/badge";
 import { requireUser } from "@/lib/auth";
 import { formatDate } from "@/lib/format";
 import { formatPhone } from "@/lib/normalize";
+import { ROLE_LABELS, hasPermission } from "@/lib/permissions";
 
 export const metadata: Metadata = {
   title: "Profil",
@@ -25,7 +26,7 @@ export const metadata: Metadata = {
 
 export default async function ProfilePage() {
   const user = await requireUser();
-  const isAdmin = user.role === "ADMIN";
+  const isAdmin = hasPermission(user.role, "admin:dashboard");
 
   return (
     <div className="mx-auto max-w-2xl space-y-5 animate-fade-up">
@@ -82,7 +83,7 @@ export default async function ProfilePage() {
                   : "shrink-0 bg-brand text-white"
               }
             >
-              {isAdmin ? "ADMIN" : "STAFF"}
+              {ROLE_LABELS[user.role]}
             </Badge>
           </div>
 

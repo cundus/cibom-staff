@@ -36,7 +36,7 @@ test("admin can reopen a verified settlement, then verify it again with a correc
 
   try {
     for (const [id, role] of [
-      [staffId, "STAFF"],
+      [staffId, "STAFF_PENJUALAN"],
       [adminId, "ADMIN"],
     ]) {
       await pool.query(

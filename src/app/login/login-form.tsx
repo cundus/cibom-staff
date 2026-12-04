@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/field";
+import { homePathForRole, type Role } from "@/lib/permissions";
 
 type LoginFormProps = {
   showDemo: boolean;
@@ -42,6 +43,7 @@ export function LoginForm({ showDemo }: LoginFormProps) {
       const data = (await response.json()) as {
         error?: string;
         redirectTo?: string;
+        user?: { role?: Role };
       };
 
       if (!response.ok) {
@@ -50,7 +52,10 @@ export function LoginForm({ showDemo }: LoginFormProps) {
         return;
       }
 
-      router.replace(data.redirectTo ?? "/dashboard");
+      router.replace(
+        data.redirectTo ??
+          (data.user?.role ? homePathForRole(data.user.role) : "/dashboard"),
+      );
       router.refresh();
     } catch {
       setError("Koneksi terputus. Periksa jaringan lalu coba lagi.");

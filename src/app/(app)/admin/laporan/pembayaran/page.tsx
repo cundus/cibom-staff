@@ -13,7 +13,7 @@ import { ReportDetailPage } from "@/components/report-page";
 import { Badge } from "@/components/ui/badge";
 import { buttonClass } from "@/components/ui/button";
 import { StatCard } from "@/components/ui/stat-card";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import {
   paginateInMemory,
   parseTableParams,
@@ -215,7 +215,7 @@ export default async function ReportPaymentsPage({
 }: {
   searchParams: Promise<RawSearchParams>;
 }) {
-  await requireAdmin();
+  await requirePermission("reports:view");
   const params = await searchParams;
   const context = await getReportContext(params);
   const qrisFilter = parseTransactionListFilter({

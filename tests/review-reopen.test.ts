@@ -41,7 +41,7 @@ test("admin can reopen an expense decision before settlement verification", asyn
 
   try {
     for (const [id, role] of [
-      [staffId, "STAFF"],
+      [staffId, "STAFF_PENJUALAN"],
       [adminId, "ADMIN"],
     ]) {
       await pool.query(
@@ -210,7 +210,7 @@ test("admin can reopen a QRIS reconciliation before settlement verification", as
 
   try {
     for (const [id, role] of [
-      [staffId, "STAFF"],
+      [staffId, "STAFF_PENJUALAN"],
       [adminId, "ADMIN"],
     ]) {
       await pool.query(

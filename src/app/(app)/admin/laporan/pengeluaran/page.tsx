@@ -5,7 +5,7 @@ import { DataTable, type DataTableColumn } from "@/components/data-table";
 import { ReportDetailPage } from "@/components/report-page";
 import { ReversalBadge } from "@/components/reversal-badge";
 import { Badge } from "@/components/ui/badge";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import {
   parseTableParams,
   tableHref,
@@ -178,7 +178,7 @@ export default async function ReportExpensesPage({
 }: {
   searchParams: Promise<RawSearchParams>;
 }) {
-  await requireAdmin();
+  await requirePermission("reports:view");
   const params = await searchParams;
   const context = await getReportContext(params);
   const state = parseTableParams(params, {

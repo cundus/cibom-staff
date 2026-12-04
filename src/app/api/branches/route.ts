@@ -1,13 +1,14 @@
 import { NextResponse } from "next/server";
 import { apiError, handleRouteError, readJson, validationError, withRouteErrors } from "@/lib/api";
-import { getApiUser } from "@/lib/auth";
+import { getApiUser, requireApiPermission } from "@/lib/auth";
 import { branchSchema } from "@/lib/validation";
 import { getBranchOptions } from "@/queries/branches";
 import { createBranch } from "@/services/branches";
 
 export const POST = withRouteErrors(async function POST(request: Request) {
-  const user = await getApiUser();
-  if (!user) return apiError("Sesi berakhir. Silakan masuk kembali.", 401);
+  const auth = await requireApiPermission("master:manage");
+  if (auth.error) return auth.error;
+  const user = auth.user;
 
   const parsed = branchSchema.safeParse(await readJson(request));
   if (!parsed.success) {

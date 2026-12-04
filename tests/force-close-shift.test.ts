@@ -71,7 +71,7 @@ test("staff can be deactivated with an open shift, and admin can force-close it"
 
   try {
     await pool.query(
-      "INSERT INTO users (id, name, username, password_hash, role) VALUES ($1::uuid, 'Force Close Staff', $2, 'unused', 'STAFF')",
+      "INSERT INTO users (id, name, username, password_hash, role) VALUES ($1::uuid, 'Force Close Staff', $2, 'unused', 'STAFF_PENJUALAN')",
       [staffId, staffUsername],
     );
     await pool.query(

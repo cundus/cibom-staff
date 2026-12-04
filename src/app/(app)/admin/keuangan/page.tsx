@@ -26,7 +26,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { formatNumber, formatRupiah } from "@/lib/format";
 import { parseReportFilters } from "@/lib/report-filters";
 import type { RawSearchParams } from "@/lib/data-table";
@@ -57,7 +57,7 @@ export default async function ProfitLossPage({
 }: {
   searchParams: Promise<RawSearchParams>;
 }) {
-  await requireAdmin();
+  await requirePermission("finance:view");
   const params = await searchParams;
   const { filters, today, rangeWarning } = parseReportFilters(params);
   const [summary, branchOptions] = await Promise.all([

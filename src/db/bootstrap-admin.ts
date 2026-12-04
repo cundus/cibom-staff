@@ -1,17 +1,17 @@
 import "dotenv/config";
 import bcrypt from "bcryptjs";
-import { eq, or, sql } from "drizzle-orm";
+import { eq, inArray, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { normalizeEmail, normalizePhone } from "../lib/normalize";
 import { users } from "./schema";
 
 /**
- * Safe one-time bootstrap for the first production admin.
+ * Safe one-time bootstrap for the first production owner.
  *
- * Refuses to run when an admin already exists. Never seeds demo users or data.
- * Credentials are read from environment variables so they are not persisted
- * in Git or written to the database logs.
+ * Refuses to run when an owner/developer already exists. Never seeds demo users
+ * or data. Credentials are read from environment variables so they are not
+ * persisted in Git or written to the database logs.
  */
 async function main() {
   if (!process.env.DATABASE_URL) {
@@ -55,14 +55,14 @@ async function main() {
   const db = drizzle(pool);
 
   try {
-    const [adminCount] = await db
+    const [ownerCount] = await db
       .select({ count: sql<number>`count(*)`.mapWith(Number) })
       .from(users)
-      .where(eq(users.role, "ADMIN"));
+      .where(inArray(users.role, ["OWNER", "DEVELOPER"]));
 
-    if ((adminCount?.count ?? 0) > 0) {
+    if ((ownerCount?.count ?? 0) > 0) {
       throw new Error(
-        "Database sudah memiliki akun admin. Bootstrap tidak dijalankan.",
+        "Database sudah memiliki akun Owner atau Developer. Bootstrap tidak dijalankan.",
       );
     }
 
@@ -92,7 +92,7 @@ async function main() {
         email,
         phone,
         passwordHash: await bcrypt.hash(password, 12),
-        role: "ADMIN",
+        role: "OWNER",
       })
       .returning({
         id: users.id,
@@ -100,7 +100,7 @@ async function main() {
         username: users.username,
       });
 
-    console.log("Admin produksi berhasil dibuat.");
+    console.log("Akun Owner berhasil dibuat.");
     console.log(`Nama     : ${created.name}`);
     console.log(`Username : ${created.username}`);
     console.log(
