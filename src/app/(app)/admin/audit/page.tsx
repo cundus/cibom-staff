@@ -6,7 +6,12 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { requirePermission } from "@/lib/auth";
 import { formatDateTime, formatRupiah } from "@/lib/format";
-import { ROLE_LABELS, type Role } from "@/lib/permissions";
+import {
+  PERMISSION_META,
+  ROLE_LABELS,
+  type Permission,
+  type Role,
+} from "@/lib/permissions";
 import { countAuditLogs, listRecentAuditLogs } from "@/queries";
 
 export const metadata: Metadata = {
@@ -33,6 +38,8 @@ const ACTION_LABELS: Record<string, string> = {
   EXPENSE_CATEGORY_UPDATE: "Ubah kategori pengeluaran",
   FINANCE_ENTRY_CREATE: "Catat transaksi keuangan",
   FINANCE_ENTRY_VOID: "Batalkan transaksi keuangan",
+  ROLE_PERMISSION_UPDATE: "Ubah hak akses role",
+  ROLE_PERMISSION_RESET: "Reset hak akses role",
 };
 
 const ENTITY_LABELS: Record<string, string> = {
@@ -44,6 +51,7 @@ const ENTITY_LABELS: Record<string, string> = {
   BRANCH: "Cabang",
   EXPENSE_CATEGORY: "Kategori pengeluaran",
   FINANCE_ENTRY: "Catatan keuangan",
+  ROLE_PERMISSION: "Hak akses role",
 };
 
 function entityHref(entityType: string, entityId: string) {
@@ -56,6 +64,7 @@ function entityHref(entityType: string, entityId: string) {
   if (entityType === "BRANCH") return "/admin/cabang";
   if (entityType === "EXPENSE_CATEGORY") return "/admin/kategori-pengeluaran";
   if (entityType === "FINANCE_ENTRY") return "/admin/keuangan/buku-kas";
+  if (entityType === "ROLE_PERMISSION") return "/admin/role";
   return null;
 }
 
@@ -107,6 +116,7 @@ const FIELD_LABELS: Record<string, string> = {
   sessionVersion: "Versi sesi",
   passwordChanged: "Password diubah",
   role: "Role",
+  permissions: "Hak akses",
 };
 
 /** Field nominal ditampilkan sebagai rupiah agar diff audit mudah dibaca. */
@@ -130,6 +140,16 @@ const MONEY_FIELDS = new Set([
 function formatValue(field: string, value: unknown) {
   if (value === null || value === undefined) return "—";
   if (typeof value === "boolean") return value ? "ya" : "tidak";
+  if (Array.isArray(value)) {
+    if (value.length === 0) return "—";
+    return value
+      .map((item) =>
+        typeof item === "string" && item in PERMISSION_META
+          ? PERMISSION_META[item as Permission].label
+          : String(item),
+      )
+      .join(", ");
+  }
   if (typeof value === "object") return "data tersimpan";
   if (field === "role" && typeof value === "string" && value in ROLE_LABELS) {
     return ROLE_LABELS[value as Role];

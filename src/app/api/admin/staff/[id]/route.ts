@@ -21,6 +21,7 @@ export const PATCH = withRouteErrors(async function PATCH(
     const staff = await updateStaff(id, parsed.data, {
       id: admin.id,
       role: admin.role,
+      permissions: admin.permissions,
     });
     return NextResponse.json({ staff });
   } catch (error) {

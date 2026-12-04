@@ -373,7 +373,7 @@ test("master data and staff mutations write append-only audit logs", async () =>
     ].filter((id): id is string => Boolean(id));
 
     await pool.query(
-      "DELETE FROM audit_logs WHERE entity_id = ANY($1::uuid[])",
+      "DELETE FROM audit_logs WHERE entity_id = ANY($1::text[])",
       [entityIds],
     );
     if (createdStaffId) {

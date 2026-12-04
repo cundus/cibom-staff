@@ -149,7 +149,7 @@ test("admin can reopen a verified settlement, then verify it again with a correc
     assert.ok(html.includes("Buka kembali setoran"));
     assert.ok(html.includes(reason));
   } finally {
-    await pool.query("DELETE FROM audit_logs WHERE entity_id = ANY($1::uuid[])", [
+    await pool.query("DELETE FROM audit_logs WHERE entity_id = ANY($1::text[])", [
       [verifiedShiftId, pendingShiftId],
     ]);
     await pool.query("DELETE FROM shifts WHERE id = ANY($1::uuid[])", [

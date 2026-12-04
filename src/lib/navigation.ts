@@ -10,6 +10,7 @@ import {
   Factory,
   History,
   House,
+  KeyRound,
   Landmark,
   LayoutDashboard,
   QrCode,
@@ -317,6 +318,12 @@ export const navGroups: NavGroup[] = [
     label: "Sistem",
     items: [
       {
+        href: "/admin/role",
+        label: "Hak akses & role",
+        icon: KeyRound,
+        permission: "roles:manage",
+      },
+      {
         href: "/admin/audit",
         label: "Audit log",
         icon: ShieldCheck,
@@ -342,11 +349,18 @@ export const navGroups: NavGroup[] = [
   },
 ];
 
-function canAccessNavItem(item: NavItem, role: Role) {
-  if (item.permissions && !hasAnyPermission(role, item.permissions)) {
+function canAccessNavItem(
+  item: NavItem,
+  role: Role,
+  permissions?: readonly Permission[],
+) {
+  if (
+    item.permissions &&
+    !hasAnyPermission(role, item.permissions, permissions)
+  ) {
     return false;
   }
-  if (item.permission && !hasPermission(role, item.permission)) {
+  if (item.permission && !hasPermission(role, item.permission, permissions)) {
     return false;
   }
   return true;
@@ -357,20 +371,27 @@ function withRoleMobileRule(item: NavItem, role: Role): NavItem {
   return { ...item, mobile: item.mobileRoles.includes(role) };
 }
 
-/** Grup navigasi yang boleh dilihat `role`, sudah difilter per permission. */
-export function getNavForRole(role: Role): NavGroup[] {
+/**
+ * Grup navigasi yang boleh dilihat `role`, sudah difilter per permission.
+ * `permissions` adalah permission efektif dari database; bila tidak diberikan,
+ * dipakai matriks bawaan `ROLE_PERMISSIONS`.
+ */
+export function getNavForRole(
+  role: Role,
+  permissions?: readonly Permission[],
+): NavGroup[] {
   return navGroups
     .map((group) => ({
       ...group,
       items: group.items
-        .filter((item) => canAccessNavItem(item, role))
+        .filter((item) => canAccessNavItem(item, role, permissions))
         .map((item) =>
           withRoleMobileRule(
             item.children
               ? {
                   ...item,
                   children: item.children.filter((child) =>
-                    canAccessNavItem(child, role),
+                    canAccessNavItem(child, role, permissions),
                   ),
                 }
               : item,
@@ -385,8 +406,11 @@ export function getNavForRole(role: Role): NavGroup[] {
 /** Alias lama; gunakan {@link getNavForRole} untuk kode baru. */
 export const navForRole = getNavForRole;
 
-export function getMobileNavForRole(role: Role) {
-  return mobileNav(getNavForRole(role));
+export function getMobileNavForRole(
+  role: Role,
+  permissions?: readonly Permission[],
+) {
+  return mobileNav(getNavForRole(role, permissions));
 }
 
 export function isNavActive(item: NavItem, pathname: string) {

@@ -20,8 +20,16 @@ export const POST = withRouteErrors(async function POST(request: Request) {
 
   // Hanya pemegang `product_hpp:edit` yang boleh menentukan HPP. Role lain
   // dipaksa 0 agar modal tidak bocor lewat API.
-  const canEditHpp = hasPermission(user.role, "product_hpp:edit");
-  const canViewHpp = hasPermission(user.role, "product_hpp:view");
+  const canEditHpp = hasPermission(
+    user.role,
+    "product_hpp:edit",
+    user.permissions,
+  );
+  const canViewHpp = hasPermission(
+    user.role,
+    "product_hpp:view",
+    user.permissions,
+  );
   const input = canEditHpp ? parsed.data : { ...parsed.data, hpp: 0 };
 
   try {

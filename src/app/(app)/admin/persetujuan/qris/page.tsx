@@ -131,7 +131,11 @@ export default async function QrisApprovalPage({
   searchParams: Promise<RawSearchParams>;
 }) {
   const user = await requirePermission("approvals:manage");
-  const canManageReversal = hasPermission(user.role, "reversal:manage");
+  const canManageReversal = hasPermission(
+    user.role,
+    "reversal:manage",
+    user.permissions,
+  );
   const params = await searchParams;
   const rawStatus = firstValue(params.status);
   const missingRefOnly = firstValue(params.tanpaRef) === "1";

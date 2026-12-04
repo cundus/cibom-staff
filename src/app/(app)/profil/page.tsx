@@ -26,7 +26,11 @@ export const metadata: Metadata = {
 
 export default async function ProfilePage() {
   const user = await requireUser();
-  const isAdmin = hasPermission(user.role, "admin:dashboard");
+  const isAdmin = hasPermission(
+    user.role,
+    "admin:dashboard",
+    user.permissions,
+  );
 
   return (
     <div className="mx-auto max-w-2xl space-y-5 animate-fade-up">

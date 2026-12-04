@@ -155,6 +155,13 @@
       "when": 1796390001000,
       "tag": "0021_user_roles_default_and_owner",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796390002000,
+      "tag": "0022_familiar_may_parker",
+      "breakpoints": true
     }
   ]
 }

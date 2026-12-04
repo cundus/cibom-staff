@@ -148,7 +148,11 @@ export default async function ExpenseApprovalPage({
   searchParams: Promise<RawSearchParams>;
 }) {
   const user = await requirePermission("approvals:manage");
-  const canManageReversal = hasPermission(user.role, "reversal:manage");
+  const canManageReversal = hasPermission(
+    user.role,
+    "reversal:manage",
+    user.permissions,
+  );
   const params = await searchParams;
   const rawStatus = firstValue(params.status);
   const tab = STATUS_TABS.find((t) => t.param === (rawStatus ?? null)) ?? STATUS_TABS[0];

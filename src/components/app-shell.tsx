@@ -29,13 +29,19 @@ import {
   type NavItem,
   type Role,
 } from "@/lib/navigation";
-import { ROLE_LABELS, hasPermission } from "@/lib/permissions";
+import {
+  ROLE_LABELS,
+  hasPermission,
+  type Permission,
+} from "@/lib/permissions";
 
 export type ShellUser = {
   id: string;
   name: string;
   username: string;
   role: Role;
+  /** Permission efektif dari database; menentukan menu yang tampil. */
+  permissions: readonly Permission[];
 };
 
 const mobileTabClass =
@@ -185,9 +191,16 @@ export function AppShell({
     getSidebarServerSnapshot,
   );
   const roleLabel = ROLE_LABELS[user.role];
-  const isAdmin = hasPermission(user.role, "admin:dashboard");
-  const groups = getNavForRole(user.role);
-  const { primary: mobileItems, needsMenu } = getMobileNavForRole(user.role);
+  const isAdmin = hasPermission(
+    user.role,
+    "admin:dashboard",
+    user.permissions,
+  );
+  const groups = getNavForRole(user.role, user.permissions);
+  const { primary: mobileItems, needsMenu } = getMobileNavForRole(
+    user.role,
+    user.permissions,
+  );
   const mobileCols = mobileItems.length + (needsMenu ? 1 : 0);
   const menuActive =
     needsMenu &&

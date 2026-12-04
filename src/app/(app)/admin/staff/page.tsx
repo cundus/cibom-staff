@@ -10,13 +10,13 @@ export const metadata: Metadata = {
 
 export default async function StaffPage() {
   const user = await requirePermission("users:manage_staff");
-  const staff = await getStaffList(user.role);
+  const staff = await getStaffList(user.role, user.permissions);
   return (
     <StaffManager
       initialStaff={staff}
       currentUserId={user.id}
       currentUserRole={user.role}
-      assignableRoles={assignableRolesFor(user.role)}
+      assignableRoles={assignableRolesFor(user.role, user.permissions)}
     />
   );
 }

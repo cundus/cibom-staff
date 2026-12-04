@@ -16,6 +16,7 @@ export const POST = withRouteErrors(async function POST(request: Request) {
     const staff = await createStaff(parsed.data, {
       id: admin.id,
       role: admin.role,
+      permissions: admin.permissions,
     });
     return NextResponse.json({ staff }, { status: 201 });
   } catch (error) {

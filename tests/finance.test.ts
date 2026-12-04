@@ -407,7 +407,7 @@ test("profit-loss integration: sale, approved expense, finance entry then void",
     const entityIds = [...financeEntryIds];
     if (entityIds.length > 0) {
       await pool.query(
-        "DELETE FROM audit_logs WHERE entity_id = ANY($1::uuid[])",
+        "DELETE FROM audit_logs WHERE entity_id = ANY($1::text[])",
         [entityIds],
       );
       await pool.query(

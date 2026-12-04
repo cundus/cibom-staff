@@ -12,6 +12,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
         name: user.name,
         username: user.username,
         role: user.role,
+        permissions: user.permissions,
       }}
       todayLabel={formatDate(new Date(), {
         weekday: "short",

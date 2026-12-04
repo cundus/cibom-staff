@@ -179,7 +179,7 @@ test("staff and admin can cancel pending expenses, but only on open shifts", asy
     assert.ok((await auditPage.text()).includes("Batalkan pengeluaran"));
   } finally {
     await pool.query(
-      "DELETE FROM audit_logs WHERE entity_id = ANY($1::uuid[])",
+      "DELETE FROM audit_logs WHERE entity_id = ANY($1::text[])",
       [[ownExpenseId, otherExpenseId, approvedExpenseId, closedExpenseId]],
     );
     await pool.query("DELETE FROM shift_expenses WHERE shift_id = ANY($1::uuid[])", [

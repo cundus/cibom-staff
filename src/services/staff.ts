@@ -5,6 +5,7 @@ import { users } from "@/db/schema";
 import {
   canManageUserRole,
   isPrivilegedRole,
+  type Permission,
   type Role,
 } from "@/lib/permissions";
 import { normalizeEmail, normalizePhone } from "@/lib/normalize";
@@ -22,7 +23,12 @@ type StaffCreateInput = z.infer<typeof staffCreateSchema>;
 type StaffUpdateInput = z.infer<typeof staffUpdateSchema>;
 
 /** Aktor yang menjalankan aksi manajemen akun. */
-export type StaffActor = { id: string; role: Role };
+export type StaffActor = {
+  id: string;
+  role: Role;
+  /** Permission efektif dari database; opsional agar pemanggil lama tetap valid. */
+  permissions?: readonly Permission[];
+};
 
 const staffColumns = {
   id: users.id,
@@ -81,7 +87,7 @@ async function assertIdentityAvailable(
 }
 
 export async function createStaff(input: StaffCreateInput, actor: StaffActor) {
-  if (!canManageUserRole(actor.role, input.role)) {
+  if (!canManageUserRole(actor.role, input.role, actor.permissions)) {
     throw new ServiceError(
       "Anda tidak memiliki izin untuk membuat akun dengan role tersebut.",
       403,
@@ -167,7 +173,7 @@ export async function updateStaff(
       throw new ServiceError("Akun tidak ditemukan.", 404);
     }
 
-    if (!canManageUserRole(actor.role, existing.role)) {
+    if (!canManageUserRole(actor.role, existing.role, actor.permissions)) {
       throw new ServiceError(
         "Anda tidak memiliki izin untuk mengubah akun ini.",
         403,
@@ -177,7 +183,7 @@ export async function updateStaff(
     const nextRole = input.role ?? existing.role;
     if (
       nextRole !== existing.role &&
-      !canManageUserRole(actor.role, nextRole)
+      !canManageUserRole(actor.role, nextRole, actor.permissions)
     ) {
       throw new ServiceError(
         "Anda tidak memiliki izin untuk mengubah role akun ini.",
@@ -328,7 +334,7 @@ export async function revokeStaffSessions(id: string, actor: StaffActor) {
       throw new ServiceError("Akun tidak ditemukan.", 404);
     }
 
-    if (!canManageUserRole(actor.role, target.role)) {
+    if (!canManageUserRole(actor.role, target.role, actor.permissions)) {
       throw new ServiceError(
         "Anda tidak memiliki izin untuk mengubah akun ini.",
         403,

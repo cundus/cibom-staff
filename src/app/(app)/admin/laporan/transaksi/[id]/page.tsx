@@ -46,8 +46,16 @@ export default async function ReportTransactionDetailPage({
   searchParams: Promise<RawSearchParams>;
 }) {
   const user = await requirePermission("reports:view");
-  const canManageApprovals = hasPermission(user.role, "approvals:manage");
-  const canManageReversal = hasPermission(user.role, "reversal:manage");
+  const canManageApprovals = hasPermission(
+    user.role,
+    "approvals:manage",
+    user.permissions,
+  );
+  const canManageReversal = hasPermission(
+    user.role,
+    "reversal:manage",
+    user.permissions,
+  );
   const { id } = await params;
   if (!isUuid(id)) notFound();
   const [trx, query] = await Promise.all([getTransactionDetail(id), searchParams]);

@@ -61,14 +61,26 @@ export default async function ShiftDetailPage({
   const query = await searchParams;
   if (!isUuid(id)) notFound();
 
-  const canOperate = hasPermission(user.role, "shift:operate");
-  const canViewAllShifts = hasAnyPermission(user.role, [
-    "reports:view",
+  const canOperate = hasPermission(
+    user.role,
+    "shift:operate",
+    user.permissions,
+  );
+  const canViewAllShifts = hasAnyPermission(
+    user.role,
+    ["reports:view", "approvals:manage", "reversal:manage"],
+    user.permissions,
+  );
+  const canManageApprovals = hasPermission(
+    user.role,
     "approvals:manage",
+    user.permissions,
+  );
+  const canManageReversal = hasPermission(
+    user.role,
     "reversal:manage",
-  ]);
-  const canManageApprovals = hasPermission(user.role, "approvals:manage");
-  const canManageReversal = hasPermission(user.role, "reversal:manage");
+    user.permissions,
+  );
   // Staff penjualan hanya boleh melihat shift miliknya; filter di query.
   const shift = await getShiftDetail(
     id,

@@ -169,7 +169,7 @@ test("admin can reopen a closed shift, correct the close, and the action is audi
     assert.ok(html.includes("Buka kembali shift"));
     assert.ok(html.includes(reason));
   } finally {
-    await pool.query("DELETE FROM audit_logs WHERE entity_id = ANY($1::uuid[])", [
+    await pool.query("DELETE FROM audit_logs WHERE entity_id = ANY($1::text[])", [
       [shiftId, verifiedShiftId],
     ]);
     await pool.query("DELETE FROM transactions WHERE shift_id = $1", [shiftId]);

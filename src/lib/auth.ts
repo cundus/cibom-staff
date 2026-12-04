@@ -12,6 +12,7 @@ import {
   homePathForRole,
   type Permission,
 } from "@/lib/permissions";
+import { getPermissionsForRole } from "@/queries/role-permissions";
 
 const COOKIE_NAME = "cibom_session";
 const SESSION_DURATION_DAYS = 7;
@@ -82,7 +83,10 @@ export const getSession = cache(async () => {
   }
 });
 
-export const getCurrentUser = cache(async (): Promise<User | null> => {
+/** User sesi beserta permission efektif dari database (bukan hanya bawaan). */
+export type AuthUser = User & { permissions: readonly Permission[] };
+
+export const getCurrentUser = cache(async (): Promise<AuthUser | null> => {
   const session = await getSession();
   if (!session) return null;
 
@@ -94,7 +98,9 @@ export const getCurrentUser = cache(async (): Promise<User | null> => {
 
   if (!user || !user.isActive) return null;
   if (user.sessionVersion !== session.version) return null;
-  return user;
+
+  const permissions = await getPermissionsForRole(user.role);
+  return { ...user, permissions };
 });
 
 export async function requireUser() {
@@ -110,7 +116,7 @@ export async function requireUser() {
  */
 export async function requirePermission(permission: Permission) {
   const user = await requireUser();
-  if (!hasPermission(user.role, permission)) {
+  if (!hasPermission(user.role, permission, user.permissions)) {
     redirect(homePathForRole(user.role));
   }
   return user;
@@ -121,7 +127,7 @@ export async function requireAnyPermission(
   permissions: readonly Permission[],
 ) {
   const user = await requireUser();
-  if (!hasAnyPermission(user.role, permissions)) {
+  if (!hasAnyPermission(user.role, permissions, user.permissions)) {
     redirect(homePathForRole(user.role));
   }
   return user;
@@ -140,7 +146,7 @@ export async function requireAdmin() {
 export type ApiUser = Pick<
   User,
   "id" | "name" | "role" | "email" | "phone" | "username"
->;
+> & { permissions: readonly Permission[] };
 
 export async function getApiUser(): Promise<ApiUser | null> {
   const user = await getCurrentUser();
@@ -152,6 +158,7 @@ export async function getApiUser(): Promise<ApiUser | null> {
     email: user.email,
     phone: user.phone,
     username: user.username,
+    permissions: user.permissions,
   };
 }
 
@@ -183,7 +190,7 @@ export async function requireApiPermission(
       error: unauthorized("Sesi berakhir. Silakan masuk kembali.", 401),
     };
   }
-  if (!hasPermission(user.role, permission)) {
+  if (!hasPermission(user.role, permission, user.permissions)) {
     return {
       user: null,
       error: unauthorized("Anda tidak memiliki izin untuk aksi ini.", 403),
@@ -203,7 +210,7 @@ export async function requireApiAnyPermission(
       error: unauthorized("Sesi berakhir. Silakan masuk kembali.", 401),
     };
   }
-  if (!hasAnyPermission(user.role, permissions)) {
+  if (!hasAnyPermission(user.role, permissions, user.permissions)) {
     return {
       user: null,
       error: unauthorized("Anda tidak memiliki izin untuk aksi ini.", 403),

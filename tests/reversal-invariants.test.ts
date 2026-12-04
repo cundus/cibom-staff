@@ -170,7 +170,7 @@ test("reports and CSV exclude void sales and cancelled/rejected expenses", async
     const { rows: audits } = await pool.query(
       `SELECT action, count(*)::int AS count
          FROM audit_logs
-        WHERE entity_id = ANY($1::uuid[])
+        WHERE entity_id = ANY($1::text[])
         GROUP BY action`,
       [[saleB.id, cancelledExpenseId]],
     );
@@ -182,8 +182,8 @@ test("reports and CSV exclude void sales and cancelled/rejected expenses", async
   } finally {
     await pool.query(
       `DELETE FROM audit_logs
-        WHERE entity_id = ANY($1::uuid[])
-           OR entity_id IN (SELECT id FROM transactions WHERE shift_id = $2)`,
+        WHERE entity_id = ANY($1::text[])
+           OR entity_id IN (SELECT id::text FROM transactions WHERE shift_id = $2)`,
       [[shiftId, approvedExpenseId, cancelledExpenseId, rejectedExpenseId], shiftId],
     );
     await pool.query("DELETE FROM transactions WHERE shift_id = $1", [shiftId]);
@@ -389,7 +389,7 @@ test("final obligation stays consistent across void, shift reopen, and settlemen
     const { rows: audits } = await pool.query(
       `SELECT action, count(*)::int AS count
          FROM audit_logs
-        WHERE entity_id = ANY($1::uuid[])
+        WHERE entity_id = ANY($1::text[])
         GROUP BY action`,
       [[shiftId, firstSale.id, expenseId]],
     );
@@ -403,8 +403,8 @@ test("final obligation stays consistent across void, shift reopen, and settlemen
   } finally {
     await pool.query(
       `DELETE FROM audit_logs
-        WHERE entity_id = ANY($1::uuid[])
-           OR entity_id IN (SELECT id FROM transactions WHERE shift_id = $2)`,
+        WHERE entity_id = ANY($1::text[])
+           OR entity_id IN (SELECT id::text FROM transactions WHERE shift_id = $2)`,
       [[shiftId, expenseId], shiftId],
     );
     await pool.query("DELETE FROM transactions WHERE shift_id = $1", [shiftId]);

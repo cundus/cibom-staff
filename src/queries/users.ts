@@ -1,13 +1,20 @@
 import { and, desc, eq, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { shifts, users } from "@/db/schema";
-import { canManageUserRole, type Role } from "@/lib/permissions";
+import {
+  canManageUserRole,
+  type Permission,
+  type Role,
+} from "@/lib/permissions";
 
 /**
  * Daftar semua akun (seluruh role) untuk halaman manajemen pengguna.
  * `canManage` menentukan apakah aktor boleh mengubah/mengeluarkan akun baris.
  */
-export async function getStaffList(actorRole: Role) {
+export async function getStaffList(
+  actorRole: Role,
+  actorPermissions?: readonly Permission[],
+) {
   const [rows, shiftCounts] = await Promise.all([
     db
       .select({
@@ -42,7 +49,7 @@ export async function getStaffList(actorRole: Role) {
     createdAt: row.createdAt.toISOString(),
     totalShifts: countsByStaff.get(row.id)?.totalShifts ?? 0,
     totalSales: countsByStaff.get(row.id)?.totalSales ?? 0,
-    canManage: canManageUserRole(actorRole, row.role),
+    canManage: canManageUserRole(actorRole, row.role, actorPermissions),
   }));
 }
 

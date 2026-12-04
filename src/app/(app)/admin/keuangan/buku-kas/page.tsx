@@ -180,7 +180,11 @@ export default async function FinanceEntriesPage({
   searchParams: Promise<RawSearchParams>;
 }) {
   const user = await requirePermission("finance:view");
-  const canManage = hasPermission(user.role, "finance:manage");
+  const canManage = hasPermission(
+    user.role,
+    "finance:manage",
+    user.permissions,
+  );
   const params = await searchParams;
   const { filters, today } = parseReportFilters(params);
   const rawType = firstValue(params.type);

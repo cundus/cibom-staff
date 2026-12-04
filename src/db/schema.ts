@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import type { Permission } from "@/lib/permissions";
 import {
   boolean,
   check,
@@ -105,6 +106,22 @@ export const users = pgTable(
       .where(sql`${table.phone} is not null`),
   ],
 );
+
+/**
+ * Override permission per role. Bila sebuah role belum punya baris di sini,
+ * `ROLE_PERMISSIONS` bawaan dari kode dipakai. Hanya OWNER/DEVELOPER yang boleh
+ * mengubahnya lewat `/admin/role`.
+ */
+export const rolePermissions = pgTable("role_permissions", {
+  role: userRoleEnum("role").primaryKey(),
+  permissions: jsonb("permissions").$type<Permission[]>().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  updatedById: uuid("updated_by_id").references(() => users.id, {
+    onDelete: "set null",
+  }),
+});
 
 export const branches = pgTable(
   "branches",
@@ -606,7 +623,8 @@ export const loginAttempts = pgTable(
 
 /**
  * Jejak audit untuk aksi sensitif (reversal, keputusan admin). `entityId`
- * sengaja tanpa foreign key karena menunjuk ke tabel berbeda-beda.
+ * sengaja tanpa foreign key karena menunjuk ke tabel berbeda-beda; bertipe
+ * teks agar role (mis. `"ADMIN"`) juga bisa menjadi entitas audit.
  */
 export const auditLogs = pgTable(
   "audit_logs",
@@ -617,7 +635,7 @@ export const auditLogs = pgTable(
     }),
     action: text("action").notNull(),
     entityType: text("entity_type").notNull(),
-    entityId: uuid("entity_id").notNull(),
+    entityId: text("entity_id").notNull(),
     reason: text("reason").notNull(),
     before: jsonb("before").$type<Record<string, unknown>>().notNull(),
     after: jsonb("after").$type<Record<string, unknown>>().notNull(),
@@ -637,6 +655,7 @@ export const auditLogs = pgTable(
 );
 
 export type User = typeof users.$inferSelect;
+export type RolePermission = typeof rolePermissions.$inferSelect;
 export type Branch = typeof branches.$inferSelect;
 export type Product = typeof products.$inferSelect;
 export type Shift = typeof shifts.$inferSelect;

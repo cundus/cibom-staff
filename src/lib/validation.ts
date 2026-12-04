@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { USER_ROLES } from "@/lib/permissions";
+import { PERMISSIONS, USER_ROLES } from "@/lib/permissions";
 
 const password = z
   .string()
@@ -78,6 +78,11 @@ export const staffUpdateSchema = z.object({
     .refine((value) => !value || value.length >= 6, "Password minimal 6 karakter"),
   isActive: z.boolean(),
   role: z.enum(USER_ROLES).optional(),
+});
+
+/** Payload `/admin/role`: daftar permission yang diberikan ke sebuah role. */
+export const rolePermissionsUpdateSchema = z.object({
+  permissions: z.array(z.enum(PERMISSIONS)),
 });
 
 export const branchSchema = z.object({

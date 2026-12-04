@@ -200,7 +200,7 @@ test("admin can void a sale, restore stock, and exclude it from reports", async 
     const transactionIds = transactionRows.map((row) => row.id);
     if (transactionIds.length > 0) {
       await pool.query(
-        "DELETE FROM audit_logs WHERE entity_type = 'TRANSACTION' AND entity_id = ANY($1::uuid[])",
+        "DELETE FROM audit_logs WHERE entity_type = 'TRANSACTION' AND entity_id = ANY($1::text[])",
         [transactionIds],
       );
     }

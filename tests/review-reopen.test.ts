@@ -168,7 +168,7 @@ test("admin can reopen an expense decision before settlement verification", asyn
     assert.ok((await auditPage.text()).includes("Buka kembali pengeluaran"));
   } finally {
     await pool.query(
-      "DELETE FROM audit_logs WHERE entity_id = ANY($1::uuid[])",
+      "DELETE FROM audit_logs WHERE entity_id = ANY($1::text[])",
       [[expenseId, pendingExpenseId, verifiedExpenseId]],
     );
     await pool.query("DELETE FROM shift_expenses WHERE shift_id = ANY($1::uuid[])", [
@@ -356,7 +356,7 @@ test("admin can reopen a QRIS reconciliation before settlement verification", as
     );
   } finally {
     await pool.query(
-      "DELETE FROM audit_logs WHERE entity_id = ANY($1::uuid[])",
+      "DELETE FROM audit_logs WHERE entity_id = ANY($1::text[])",
       [[qrisId, pendingQrisId, verifiedQrisId]],
     );
     await pool.query("DELETE FROM transactions WHERE shift_id = ANY($1::uuid[])", [
