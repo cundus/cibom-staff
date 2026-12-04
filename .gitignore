@@ -37,6 +37,9 @@ yarn-error.log*
 # local QA artifacts
 /.screenshots/
 
+# fallback object storage for proof images (development only)
+/.storage/
+
 # vercel
 .vercel
 

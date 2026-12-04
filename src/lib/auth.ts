@@ -199,6 +199,22 @@ export async function requireApiPermission(
   return { user, error: null };
 }
 
+/**
+ * Guard API yang hanya mensyaratkan sesi login aktif (tanpa permission
+ * tambahan). Cocok untuk endpoint seperti unggah foto bukti yang boleh dipakai
+ * semua staff operasional maupun admin.
+ */
+export async function requireApiUser(): Promise<ApiAuthResult> {
+  const user = await getApiUser();
+  if (!user) {
+    return {
+      user: null,
+      error: unauthorized("Sesi berakhir. Silakan masuk kembali.", 401),
+    };
+  }
+  return { user, error: null };
+}
+
 /** Seperti {@link requireApiPermission}, tetapi cukup salah satu permission. */
 export async function requireApiAnyPermission(
   permissions: readonly Permission[],

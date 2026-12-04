@@ -8,20 +8,32 @@ import {
   transactions,
 } from "@/db/schema";
 import { jakartaDateKey } from "@/lib/format";
+import {
+  CASH_TO_QRIS_ANOMALY_THRESHOLD,
+  PAYMENT_CORRECTION_WINDOW_MINUTES,
+} from "@/lib/payment-method";
+import { isProofKeyInFolder } from "@/lib/proof-image";
 import type {
+  changeSalePaymentMethodSchema,
   qrisReviewReopenSchema,
   qrisReviewSchema,
   transactionSchema,
   voidSaleSchema,
 } from "@/lib/validation";
-import { lockOpenShift } from "@/queries/shifts";
+import { getShiftTotals, lockOpenShift } from "@/queries/shifts";
 import { AUDIT_ACTIONS, AUDIT_ENTITY_TYPES, recordAudit, requireReversalReason } from "./audit";
 import { isUniqueViolation, ServiceError } from "./errors";
+
+export {
+  CASH_TO_QRIS_ANOMALY_THRESHOLD,
+  PAYMENT_CORRECTION_WINDOW_MINUTES,
+};
 
 type SaleInput = z.infer<typeof transactionSchema>;
 type QrisReviewInput = z.infer<typeof qrisReviewSchema>;
 type QrisReviewReopenInput = z.infer<typeof qrisReviewReopenSchema>;
 type VoidSaleInput = z.infer<typeof voidSaleSchema>;
+type ChangePaymentMethodInput = z.infer<typeof changeSalePaymentMethodSchema>;
 
 const INVOICE_CONSTRAINT = "transactions_invoice_number_unique";
 const INVOICE_ATTEMPTS = 3;
@@ -46,8 +58,9 @@ function sumQuantities(items: SaleInput["items"]) {
 
 /**
  * Catat transaksi penjualan pada shift OPEN milik staff. Stok divalidasi dan
- * dikurangi di bawah kunci shift, dengan guard `soldQty <= openingStock` di
- * database agar tidak oversell walau ada transaksi bersamaan.
+ * dikurangi di bawah kunci shift, dengan guard
+ * `soldQty <= openingStock + restockedQty` di database agar tidak oversell
+ * walau ada transaksi bersamaan (H05).
  */
 export async function createSale(
   shiftId: string,
@@ -79,6 +92,7 @@ export async function createSale(
           cashReceived: transactions.cashReceived,
           changeAmount: transactions.changeAmount,
           qrisReference: transactions.qrisReference,
+          qrisPhotoKey: transactions.qrisPhotoKey,
           qrisStatus: transactions.qrisStatus,
           createdAt: transactions.createdAt,
         })
@@ -131,7 +145,8 @@ export async function createSale(
 
     const lines = stockRows.map((row) => {
       const quantity = quantities.get(row.id) ?? 0;
-      const remaining = row.openingStock - row.soldQty;
+      const remaining =
+        row.openingStock + row.restockedQty - row.soldQty;
       if (quantity < 1) throw new ServiceError("Jumlah produk tidak valid.");
       if (quantity > remaining) {
         throw new ServiceError(
@@ -154,6 +169,20 @@ export async function createSale(
     }
     const qrisReference =
       paymentMethod === "QRIS" ? (input.qrisReference ?? null) : null;
+    const qrisPhotoKey =
+      paymentMethod === "QRIS" ? (input.qrisPhotoKey ?? null) : null;
+    if (paymentMethod === "QRIS") {
+      if (!qrisPhotoKey) {
+        throw new ServiceError("Foto bukti QRIS wajib diunggah.", 400, {
+          qrisPhotoKey: "Foto bukti QRIS wajib diunggah.",
+        });
+      }
+      if (!isProofKeyInFolder(qrisPhotoKey, "qris")) {
+        throw new ServiceError("Foto bukti QRIS tidak valid.", 400, {
+          qrisPhotoKey: "Unggah ulang foto bukti QRIS.",
+        });
+      }
+    }
     const qrisStatus = paymentMethod === "QRIS" ? "PENDING" : null;
 
     // Insert di dalam savepoint (transaksi bertingkat) supaya nomor invoice
@@ -174,6 +203,7 @@ export async function createSale(
               cashReceived,
               changeAmount: cashReceived - total,
               qrisReference,
+              qrisPhotoKey,
               qrisStatus,
               note: input.note || null,
               idempotencyKey,
@@ -186,6 +216,7 @@ export async function createSale(
               cashReceived: transactions.cashReceived,
               changeAmount: transactions.changeAmount,
               qrisReference: transactions.qrisReference,
+              qrisPhotoKey: transactions.qrisPhotoKey,
               qrisStatus: transactions.qrisStatus,
               createdAt: transactions.createdAt,
             }),
@@ -221,7 +252,7 @@ export async function createSale(
             eq(shiftStock.id, line.row.id),
             lte(
               sql`${shiftStock.soldQty} + ${line.quantity}`,
-              shiftStock.openingStock,
+              sql`${shiftStock.openingStock} + ${shiftStock.restockedQty}`,
             ),
           ),
         )
@@ -581,6 +612,301 @@ export async function reopenQrisReview(
       qrisStatus: "PENDING" as const,
       reopenedAt: reopenedAt.toISOString(),
       reopenCount: updated.qrisReopenCount,
+    };
+  });
+}
+
+/**
+ * Koreksi metode pembayaran mandiri oleh staff pemilik shift (H06). Lima
+ * pagar: shift OPEN milik pemanggil, transaksi COMPLETED, maksimal 15 menit,
+ * arah wajib lengkap (alasan + bukti QRIS / uang tunai), dan QRIS yang sudah
+ * diverifikasi admin harus dibuka kembali lebih dulu. Semua mutasi + audit
+ * berada dalam satu transaksi dengan row lock pada shift & transaksi.
+ */
+export async function changeSalePaymentMethod(
+  shiftId: string,
+  transactionId: string,
+  staffId: string,
+  input: ChangePaymentMethodInput,
+) {
+  const reason = input.reason.trim();
+  if (reason.length < 5) {
+    throw new ServiceError("Alasan minimal 5 karakter.", 400, {
+      reason: "Tulis alasan minimal 5 karakter",
+    });
+  }
+
+  return db.transaction(async (tx) => {
+    // Kunci shift lebih dulu (urutan yang sama dengan createSale/closeShift)
+    // agar koreksi tidak balapan dengan penjualan atau penutupan shift.
+    const [shift] = await tx
+      .select({
+        id: shifts.id,
+        staffId: shifts.staffId,
+        status: shifts.status,
+      })
+      .from(shifts)
+      .where(eq(shifts.id, shiftId))
+      .for("update")
+      .limit(1);
+
+    if (!shift) {
+      throw new ServiceError("Shift tidak ditemukan.", 404);
+    }
+    if (shift.staffId !== staffId) {
+      throw new ServiceError(
+        "Kamu hanya bisa mengoreksi transaksi di shift milikmu.",
+        403,
+      );
+    }
+    if (shift.status !== "OPEN") {
+      throw new ServiceError(
+        "Shift sudah ditutup. Koreksi metode bayar hanya bisa saat shift berjalan.",
+        409,
+      );
+    }
+
+    const [transaction] = await tx
+      .select()
+      .from(transactions)
+      .where(
+        and(
+          eq(transactions.id, transactionId),
+          eq(transactions.shiftId, shiftId),
+        ),
+      )
+      .for("update")
+      .limit(1);
+
+    if (!transaction) {
+      throw new ServiceError("Transaksi tidak ditemukan.", 404);
+    }
+    if (transaction.status === "VOID") {
+      throw new ServiceError(
+        "Transaksi ini sudah dibatalkan, metode bayarnya tidak bisa diubah.",
+        409,
+      );
+    }
+
+    const now = new Date();
+    if (
+      now.getTime() - transaction.createdAt.getTime() >
+      PAYMENT_CORRECTION_WINDOW_MINUTES * 60 * 1000
+    ) {
+      throw new ServiceError(
+        `Batas waktu ubah metode bayar (${PAYMENT_CORRECTION_WINDOW_MINUTES} menit) sudah lewat. Hubungi Admin.`,
+        409,
+      );
+    }
+
+    const targetMethod = input.targetMethod;
+    if (targetMethod === transaction.paymentMethod) {
+      throw new ServiceError(
+        "Metode pembayaran tujuan sama dengan metode saat ini.",
+        400,
+      );
+    }
+
+    let paymentUpdate: {
+      paymentMethod: "CASH" | "QRIS";
+      qrisStatus: "PENDING" | null;
+      qrisReference: string | null;
+      qrisPhotoKey: string | null;
+      qrisReviewedById: null;
+      qrisReviewedAt: null;
+      qrisReviewNote: null;
+      cashReceived: number;
+      changeAmount: number;
+    };
+
+    if (transaction.paymentMethod === "CASH" && targetMethod === "QRIS") {
+      const qrisReference = input.qrisReference?.trim() ?? "";
+      if (!qrisReference) {
+        throw new ServiceError("Nomor referensi QRIS wajib diisi.", 400, {
+          qrisReference: "Isi nomor referensi / RRN QRIS.",
+        });
+      }
+      if (!input.qrisPhotoKey) {
+        throw new ServiceError("Foto bukti QRIS wajib diunggah.", 400, {
+          qrisPhotoKey: "Foto bukti QRIS wajib diunggah.",
+        });
+      }
+      if (!isProofKeyInFolder(input.qrisPhotoKey, "qris")) {
+        throw new ServiceError("Foto bukti QRIS tidak valid.", 400, {
+          qrisPhotoKey: "Unggah ulang foto bukti QRIS.",
+        });
+      }
+
+      paymentUpdate = {
+        paymentMethod: "QRIS",
+        qrisStatus: "PENDING",
+        qrisReference,
+        qrisPhotoKey: input.qrisPhotoKey,
+        qrisReviewedById: null,
+        qrisReviewedAt: null,
+        qrisReviewNote: null,
+        cashReceived: transaction.total,
+        changeAmount: 0,
+      };
+    } else if (
+      transaction.paymentMethod === "QRIS" &&
+      targetMethod === "CASH"
+    ) {
+      if (transaction.qrisStatus === "VERIFIED") {
+        throw new ServiceError(
+          "Transaksi QRIS ini sudah diverifikasi admin. Minta admin membuka kembali rekonsiliasi sebelum mengubah ke tunai.",
+          409,
+        );
+      }
+      if (
+        input.cashReceived === undefined ||
+        input.cashReceived < transaction.total
+      ) {
+        throw new ServiceError(
+          "Uang tunai yang diterima belum cukup untuk membayar total.",
+          400,
+          { cashReceived: "Nominal tunai minimal sama dengan total." },
+        );
+      }
+
+      paymentUpdate = {
+        paymentMethod: "CASH",
+        qrisStatus: null,
+        qrisReference: null,
+        qrisPhotoKey: null,
+        qrisReviewedById: null,
+        qrisReviewedAt: null,
+        qrisReviewNote: null,
+        cashReceived: input.cashReceived,
+        changeAmount: input.cashReceived - transaction.total,
+      };
+    } else {
+      throw new ServiceError("Arah perubahan metode bayar tidak didukung.", 400);
+    }
+
+    // Metode asli hanya disimpan pada perubahan pertama; perubahan berikutnya
+    // (mis. QRIS → CASH → QRIS) tidak menimpa jejak asal transaksi.
+    const originalPaymentMethod =
+      transaction.originalPaymentMethod ?? transaction.paymentMethod;
+
+    const [updated] = await tx
+      .update(transactions)
+      .set({
+        ...paymentUpdate,
+        originalPaymentMethod,
+        paymentMethodChangedAt: now,
+        paymentMethodChangedById: staffId,
+        paymentMethodChangeReason: reason,
+        paymentMethodChangeCount: sql`${transactions.paymentMethodChangeCount} + 1`,
+      })
+      .where(eq(transactions.id, transactionId))
+      .returning({
+        id: transactions.id,
+        invoiceNumber: transactions.invoiceNumber,
+        paymentMethod: transactions.paymentMethod,
+        total: transactions.total,
+        cashReceived: transactions.cashReceived,
+        changeAmount: transactions.changeAmount,
+        qrisReference: transactions.qrisReference,
+        qrisPhotoKey: transactions.qrisPhotoKey,
+        qrisStatus: transactions.qrisStatus,
+        originalPaymentMethod: transactions.originalPaymentMethod,
+        paymentMethodChangeReason: transactions.paymentMethodChangeReason,
+        paymentMethodChangeCount: transactions.paymentMethodChangeCount,
+      });
+
+    if (!updated) {
+      throw new ServiceError(
+        "Transaksi baru saja berubah. Muat ulang halaman lalu coba lagi.",
+        409,
+      );
+    }
+
+    // Segarkan snapshot agregat shift agar kolom total pada shift ikut
+    // konsisten (termasuk shift yang pernah dibuka kembali oleh admin).
+    const totals = await getShiftTotals(shiftId, tx);
+    await tx
+      .update(shifts)
+      .set({
+        totalSales: totals.totalSales,
+        totalCashSales: totals.totalCashSales,
+        totalQrisSales: totals.totalQrisSales,
+        totalTransactions: totals.totalTransactions,
+        totalItemsSold: totals.totalItemsSold,
+      })
+      .where(eq(shifts.id, shiftId));
+
+    await recordAudit(
+      {
+        actorId: staffId,
+        action: AUDIT_ACTIONS.TRANSACTION_PAYMENT_METHOD_CHANGE,
+        entityType: AUDIT_ENTITY_TYPES.TRANSACTION,
+        entityId: transactionId,
+        reason,
+        before: {
+          invoiceNumber: transaction.invoiceNumber,
+          shiftId: transaction.shiftId,
+          status: transaction.status,
+          paymentMethod: transaction.paymentMethod,
+          originalPaymentMethod: transaction.originalPaymentMethod,
+          qrisStatus: transaction.qrisStatus,
+          qrisReference: transaction.qrisReference,
+          qrisPhotoKey: transaction.qrisPhotoKey,
+          cashReceived: transaction.cashReceived,
+          changeAmount: transaction.changeAmount,
+          total: transaction.total,
+          paymentMethodChangeCount: transaction.paymentMethodChangeCount,
+        },
+        after: {
+          invoiceNumber: updated.invoiceNumber,
+          shiftId: transaction.shiftId,
+          status: "COMPLETED",
+          paymentMethod: updated.paymentMethod,
+          originalPaymentMethod,
+          qrisStatus: updated.qrisStatus,
+          qrisReference: updated.qrisReference,
+          qrisPhotoKey: updated.qrisPhotoKey,
+          cashReceived: updated.cashReceived,
+          changeAmount: updated.changeAmount,
+          total: updated.total,
+          paymentMethodChangedAt: now.toISOString(),
+          paymentMethodChangedById: staffId,
+          paymentMethodChangeReason: reason,
+          paymentMethodChangeCount: updated.paymentMethodChangeCount,
+          shiftTotals: {
+            totalSales: totals.totalSales,
+            totalCashSales: totals.totalCashSales,
+            totalQrisSales: totals.totalQrisSales,
+            totalTransactions: totals.totalTransactions,
+          },
+        },
+      },
+      tx,
+    );
+
+    return {
+      transaction: {
+        id: updated.id,
+        invoiceNumber: updated.invoiceNumber,
+        paymentMethod: updated.paymentMethod,
+        total: updated.total,
+        cashReceived: updated.cashReceived,
+        changeAmount: updated.changeAmount,
+        qrisReference: updated.qrisReference,
+        qrisPhotoKey: updated.qrisPhotoKey,
+        qrisStatus: updated.qrisStatus,
+        originalPaymentMethod: updated.originalPaymentMethod,
+        paymentMethodChangedAt: now.toISOString(),
+        paymentMethodChangeReason: updated.paymentMethodChangeReason,
+        paymentMethodChangeCount: updated.paymentMethodChangeCount,
+      },
+      totals: {
+        totalSales: totals.totalSales,
+        totalCashSales: totals.totalCashSales,
+        totalQrisSales: totals.totalQrisSales,
+        totalTransactions: totals.totalTransactions,
+        totalItemsSold: totals.totalItemsSold,
+      },
     };
   });
 }

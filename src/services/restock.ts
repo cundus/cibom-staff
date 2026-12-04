@@ -1,0 +1,686 @@
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import type { z } from "zod";
+import { db } from "@/db";
+import {
+  products,
+  restockRequests,
+  shiftStock,
+  shifts,
+  stockAllocationItems,
+  stockAllocations,
+} from "@/db/schema";
+import { jakartaDateKey } from "@/lib/format";
+import type {
+  restockConfirmSchema,
+  restockRejectSchema,
+  restockRequestCreateSchema,
+  restockSendSchema,
+} from "@/lib/validation";
+import { lockOpenShift } from "@/queries/shifts";
+import {
+  AUDIT_ACTIONS,
+  AUDIT_ENTITY_TYPES,
+  recordAudit,
+  requireReversalReason,
+} from "./audit";
+import { ServiceError } from "./errors";
+
+type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type RestockRequestInput = z.infer<typeof restockRequestCreateSchema>;
+type RestockSendInput = z.infer<typeof restockSendSchema>;
+type RestockRejectInput = z.infer<typeof restockRejectSchema>;
+type RestockConfirmInput = z.infer<typeof restockConfirmSchema>;
+
+const DEFAULT_REQUEST_REASON = "Staff meminta restock tengah shift";
+const DEFAULT_SEND_REASON = "Admin mengirim restock tengah shift";
+const DEFAULT_CONFIRM_REASON = "Staff menerima kiriman restock";
+
+/**
+ * Ambil snapshot produk aktif + kategori/harga/HPP. Produk duplikat ditolak
+ * agar qty tidak ambigu. Dipakai request staff maupun kiriman admin.
+ */
+async function loadRestockProducts(
+  tx: Transaction,
+  items: { productId: string }[],
+) {
+  const uniqueIds = [...new Set(items.map((item) => item.productId))];
+  if (uniqueIds.length !== items.length) {
+    throw new ServiceError("Ada produk yang dipilih lebih dari sekali.", 400, {
+      items: "Gabungkan jumlah produk yang sama",
+    });
+  }
+
+  const rows = await tx
+    .select({
+      id: products.id,
+      name: products.name,
+      category: products.category,
+      sellPrice: products.sellPrice,
+      hpp: products.hpp,
+    })
+    .from(products)
+    .where(and(inArray(products.id, uniqueIds), eq(products.isActive, true)));
+
+  if (rows.length !== uniqueIds.length) {
+    throw new ServiceError(
+      "Beberapa produk tidak tersedia lagi. Muat ulang halaman lalu coba lagi.",
+      400,
+    );
+  }
+
+  const byId = new Map(rows.map((product) => [product.id, product]));
+  return items.map((item) => {
+    const product = byId.get(item.productId)!;
+    return {
+      productId: product.id,
+      productName: product.name,
+      category: product.category,
+      unitPrice: product.sellPrice,
+      unitHpp: product.hpp,
+    };
+  });
+}
+
+/**
+ * Staff meminta restock selama shift OPEN miliknya (arah 1, H05). Item
+ * disimpan sebagai JSONB snapshot nama produk agar admin melihat nama yang
+ * sama walau master berubah.
+ */
+export async function createRestockRequest(
+  shiftId: string,
+  input: RestockRequestInput,
+  staffId: string,
+) {
+  return db.transaction(async (tx) => {
+    const shift = await lockOpenShift(tx, shiftId, staffId);
+    if (!shift) {
+      throw new ServiceError(
+        "Shift tidak ditemukan atau sudah ditutup. Muat ulang halaman.",
+        409,
+      );
+    }
+
+    const productsSnapshot = await loadRestockProducts(tx, input.items);
+    const items = productsSnapshot.map((product, index) => ({
+      productId: product.productId,
+      productName: product.productName,
+      requestedQty: input.items[index].requestedQty,
+    }));
+
+    const [request] = await tx
+      .insert(restockRequests)
+      .values({
+        shiftId,
+        requestedById: staffId,
+        items,
+        note: input.note ?? null,
+        status: "PENDING",
+      })
+      .returning({
+        id: restockRequests.id,
+        shiftId: restockRequests.shiftId,
+        status: restockRequests.status,
+        note: restockRequests.note,
+        createdAt: restockRequests.createdAt,
+      });
+
+    await recordAudit(
+      {
+        actorId: staffId,
+        action: AUDIT_ACTIONS.RESTOCK_REQUEST_CREATE,
+        entityType: AUDIT_ENTITY_TYPES.RESTOCK_REQUEST,
+        entityId: request.id,
+        reason: input.note?.trim() || DEFAULT_REQUEST_REASON,
+        before: {},
+        after: {
+          shiftId,
+          status: request.status,
+          note: request.note,
+          itemCount: items.length,
+          items,
+        },
+      },
+      tx,
+    );
+
+    return {
+      id: request.id,
+      shiftId: request.shiftId,
+      status: request.status,
+      note: request.note,
+      items,
+      createdAt: request.createdAt.toISOString(),
+    };
+  });
+}
+
+/**
+ * Admin mengirim restock ke shift OPEN (arah 2, H05). Alokasi dibuat bertipe
+ * `RESTOCK` dengan snapshot harga/HPP. Bila `requestId` diisi, request staff
+ * ditandai FULFILLED dan ditautkan ke alokasi ini.
+ */
+export async function sendRestockAllocation(
+  shiftId: string,
+  input: RestockSendInput,
+  adminId: string,
+) {
+  return db.transaction(async (tx) => {
+    const [shift] = await tx
+      .select({
+        id: shifts.id,
+        status: shifts.status,
+        branchId: shifts.branchId,
+        staffId: shifts.staffId,
+      })
+      .from(shifts)
+      .where(eq(shifts.id, shiftId))
+      .for("update")
+      .limit(1);
+
+    if (!shift) {
+      throw new ServiceError("Shift tidak ditemukan.", 404);
+    }
+    if (shift.status !== "OPEN") {
+      throw new ServiceError(
+        "Restock hanya bisa dikirim ke shift yang masih berjalan (OPEN).",
+        409,
+      );
+    }
+
+    const requestId = input.requestId ?? null;
+    if (requestId) {
+      const [request] = await tx
+        .select()
+        .from(restockRequests)
+        .where(eq(restockRequests.id, requestId))
+        .for("update")
+        .limit(1);
+
+      if (!request) {
+        throw new ServiceError("Request restock tidak ditemukan.", 404);
+      }
+      if (request.shiftId !== shiftId) {
+        throw new ServiceError(
+          "Request restock ini bukan untuk shift yang dipilih.",
+          409,
+        );
+      }
+      if (request.status !== "PENDING") {
+        throw new ServiceError(
+          "Request restock ini sudah diproses sebelumnya.",
+          409,
+        );
+      }
+    }
+
+    const productsSnapshot = await loadRestockProducts(tx, input.items);
+    const items = productsSnapshot.map((product, index) => ({
+      ...product,
+      allocatedQty: input.items[index].allocatedQty,
+    }));
+
+    const [allocation] = await tx
+      .insert(stockAllocations)
+      .values({
+        allocationDate: jakartaDateKey(),
+        type: "RESTOCK",
+        branchId: shift.branchId,
+        staffId: shift.staffId,
+        shiftId: shift.id,
+        status: "PENDING",
+        note: input.note ?? null,
+        createdById: adminId,
+      })
+      .returning({
+        id: stockAllocations.id,
+        allocationDate: stockAllocations.allocationDate,
+        type: stockAllocations.type,
+        status: stockAllocations.status,
+        shiftId: stockAllocations.shiftId,
+        branchId: stockAllocations.branchId,
+        staffId: stockAllocations.staffId,
+        createdAt: stockAllocations.createdAt,
+      });
+
+    await tx.insert(stockAllocationItems).values(
+      items.map((item) => ({
+        allocationId: allocation.id,
+        productId: item.productId,
+        productName: item.productName,
+        unitPrice: item.unitPrice,
+        unitHpp: item.unitHpp,
+        allocatedQty: item.allocatedQty,
+      })),
+    );
+
+    const handledAt = new Date();
+    if (requestId) {
+      await tx
+        .update(restockRequests)
+        .set({
+          status: "FULFILLED",
+          handledById: adminId,
+          handledAt,
+          handleNote: input.note ?? null,
+          allocationId: allocation.id,
+        })
+        .where(eq(restockRequests.id, requestId));
+    }
+
+    await recordAudit(
+      {
+        actorId: adminId,
+        action: AUDIT_ACTIONS.RESTOCK_SEND,
+        entityType: AUDIT_ENTITY_TYPES.STOCK_ALLOCATION,
+        entityId: allocation.id,
+        reason: input.note?.trim() || DEFAULT_SEND_REASON,
+        before: requestId ? { requestId, requestStatus: "PENDING" } : {},
+        after: {
+          allocationId: allocation.id,
+          type: allocation.type,
+          status: allocation.status,
+          shiftId: allocation.shiftId,
+          branchId: allocation.branchId,
+          staffId: allocation.staffId,
+          requestId,
+          itemCount: items.length,
+          items: items.map((item) => ({
+            productId: item.productId,
+            productName: item.productName,
+            allocatedQty: item.allocatedQty,
+          })),
+        },
+      },
+      tx,
+    );
+
+    return {
+      id: allocation.id,
+      allocationDate: allocation.allocationDate,
+      type: allocation.type,
+      status: allocation.status,
+      shiftId: allocation.shiftId,
+      branchId: allocation.branchId,
+      staffId: allocation.staffId,
+      note: input.note ?? null,
+      requestId,
+      createdAt: allocation.createdAt.toISOString(),
+      itemCount: items.length,
+      items: items.map((item) => ({
+        productId: item.productId,
+        productName: item.productName,
+        unitPrice: item.unitPrice,
+        unitHpp: item.unitHpp,
+        allocatedQty: item.allocatedQty,
+      })),
+    };
+  });
+}
+
+/** Admin menolak request restock dengan alasan wajib (H05). */
+export async function rejectRestockRequest(
+  requestId: string,
+  input: RestockRejectInput,
+  adminId: string,
+) {
+  const reason = requireReversalReason(input.reason);
+
+  return db.transaction(async (tx) => {
+    const [request] = await tx
+      .select()
+      .from(restockRequests)
+      .where(eq(restockRequests.id, requestId))
+      .for("update")
+      .limit(1);
+
+    if (!request) {
+      throw new ServiceError("Request restock tidak ditemukan.", 404);
+    }
+    if (request.status !== "PENDING") {
+      throw new ServiceError(
+        "Request restock ini sudah diproses sebelumnya.",
+        409,
+      );
+    }
+
+    const handledAt = new Date();
+    const [updated] = await tx
+      .update(restockRequests)
+      .set({
+        status: "REJECTED",
+        handledById: adminId,
+        handledAt,
+        handleNote: reason,
+      })
+      .where(eq(restockRequests.id, requestId))
+      .returning({
+        id: restockRequests.id,
+        shiftId: restockRequests.shiftId,
+        status: restockRequests.status,
+      });
+
+    await recordAudit(
+      {
+        actorId: adminId,
+        action: AUDIT_ACTIONS.RESTOCK_REQUEST_REJECT,
+        entityType: AUDIT_ENTITY_TYPES.RESTOCK_REQUEST,
+        entityId: requestId,
+        reason,
+        before: {
+          status: request.status,
+          shiftId: request.shiftId,
+          note: request.note,
+          items: request.items,
+        },
+        after: {
+          status: updated.status,
+          handledById: adminId,
+          handledAt: handledAt.toISOString(),
+          handleNote: reason,
+        },
+      },
+      tx,
+    );
+
+    return {
+      id: updated.id,
+      shiftId: updated.shiftId,
+      status: updated.status,
+      handledAt: handledAt.toISOString(),
+      reason,
+    };
+  });
+}
+
+/**
+ * Staff mengonfirmasi kiriman restock (H05). Angka yang masuk ke
+ * `shift_stock.restocked_qty` SELALU angka admin; laporan selisih hanya
+ * disimpan sampai admin menyetujuinya lewat `resolveAllocationDiscrepancy`.
+ * Produk yang belum ada di shift dibuat sebagai baris baru dengan
+ * `opening_stock = 0`.
+ */
+export async function confirmRestockAllocation(
+  allocationId: string,
+  input: RestockConfirmInput,
+  staffId: string,
+) {
+  return db.transaction(async (tx) => {
+    const [allocation] = await tx
+      .select()
+      .from(stockAllocations)
+      .where(eq(stockAllocations.id, allocationId))
+      .for("update")
+      .limit(1);
+
+    if (!allocation) {
+      throw new ServiceError("Kiriman restock tidak ditemukan.", 404);
+    }
+    if (allocation.type !== "RESTOCK") {
+      throw new ServiceError(
+        "Alokasi ini bukan kiriman restock tengah shift.",
+        409,
+      );
+    }
+    if (allocation.status !== "PENDING") {
+      throw new ServiceError(
+        "Kiriman restock ini sudah diterima atau diproses sebelumnya.",
+        409,
+      );
+    }
+    if (!allocation.shiftId) {
+      throw new ServiceError(
+        "Kiriman restock ini belum terhubung ke shift mana pun.",
+        409,
+      );
+    }
+
+    const [shift] = await tx
+      .select({
+        id: shifts.id,
+        status: shifts.status,
+        staffId: shifts.staffId,
+      })
+      .from(shifts)
+      .where(eq(shifts.id, allocation.shiftId))
+      .for("update")
+      .limit(1);
+
+    if (!shift) {
+      throw new ServiceError("Shift terkait restock ini tidak ditemukan.", 409);
+    }
+    if (shift.staffId !== staffId) {
+      throw new ServiceError("Kiriman restock ini milik shift staff lain.", 403);
+    }
+    if (shift.status !== "OPEN") {
+      throw new ServiceError(
+        "Shift sudah ditutup, jadi restock tidak bisa diterima lagi.",
+        409,
+      );
+    }
+
+    const items = await tx
+      .select()
+      .from(stockAllocationItems)
+      .where(eq(stockAllocationItems.allocationId, allocationId))
+      .for("update");
+    if (items.length === 0) {
+      throw new ServiceError("Kiriman restock ini tidak memiliki item.", 409);
+    }
+
+    const itemByProduct = new Map(items.map((item) => [item.productId, item]));
+    const reportedByProduct = new Map<
+      string,
+      { reportedQty: number; note?: string }
+    >();
+
+    for (const discrepancy of input.discrepancies ?? []) {
+      const item = itemByProduct.get(discrepancy.productId);
+      if (!item) {
+        throw new ServiceError(
+          "Ada produk yang dilaporkan selisih tetapi tidak termasuk kiriman ini.",
+          400,
+          { discrepancies: "Periksa kembali produk yang dilaporkan" },
+        );
+      }
+      if (reportedByProduct.has(discrepancy.productId)) {
+        throw new ServiceError(
+          `Produk ${item.productName} dilaporkan lebih dari sekali.`,
+          400,
+        );
+      }
+      reportedByProduct.set(discrepancy.productId, {
+        reportedQty: discrepancy.reportedQty,
+        note: discrepancy.note,
+      });
+    }
+
+    const discrepancyEntries = items.filter((item) => {
+      const reported = reportedByProduct.get(item.productId);
+      return reported !== undefined && reported.reportedQty !== item.allocatedQty;
+    });
+    const hasDiscrepancy = discrepancyEntries.length > 0;
+
+    const stockRows = await tx
+      .select({
+        id: shiftStock.id,
+        productId: shiftStock.productId,
+        sortOrder: shiftStock.sortOrder,
+      })
+      .from(shiftStock)
+      .where(eq(shiftStock.shiftId, shift.id))
+      .for("update");
+
+    const stockByProduct = new Map<
+      string,
+      (typeof stockRows)[number]
+    >();
+    for (const row of stockRows) {
+      if (row.productId) stockByProduct.set(row.productId, row);
+    }
+    let nextSortOrder =
+      stockRows.reduce((max, row) => Math.max(max, row.sortOrder), -1) + 1;
+
+    const categoryRows = await tx
+      .select({ id: products.id, category: products.category })
+      .from(products)
+      .where(
+        inArray(
+          products.id,
+          items.map((item) => item.productId),
+        ),
+      );
+    const categoryByProduct = new Map(
+      categoryRows.map((row) => [row.id, row.category]),
+    );
+
+    const addedRows: {
+      productId: string;
+      productName: string;
+      category: string;
+      unitPrice: number;
+      unitHpp: number;
+      allocatedQty: number;
+    }[] = [];
+
+    for (const item of items) {
+      const existing = stockByProduct.get(item.productId);
+      if (existing) {
+        await tx
+          .update(shiftStock)
+          .set({
+            restockedQty: sql`${shiftStock.restockedQty} + ${item.allocatedQty}`,
+          })
+          .where(eq(shiftStock.id, existing.id));
+      } else {
+        await tx.insert(shiftStock).values({
+          shiftId: shift.id,
+          productId: item.productId,
+          productName: item.productName,
+          category: categoryByProduct.get(item.productId) ?? "Lainnya",
+          unitPrice: item.unitPrice,
+          unitHpp: item.unitHpp,
+          openingStock: 0,
+          restockedQty: item.allocatedQty,
+          sortOrder: nextSortOrder,
+        });
+        nextSortOrder += 1;
+        addedRows.push({
+          productId: item.productId,
+          productName: item.productName,
+          category: categoryByProduct.get(item.productId) ?? "Lainnya",
+          unitPrice: item.unitPrice,
+          unitHpp: item.unitHpp,
+          allocatedQty: item.allocatedQty,
+        });
+      }
+    }
+
+    for (const [productId, reported] of reportedByProduct) {
+      await tx
+        .update(stockAllocationItems)
+        .set({ reportedQty: reported.reportedQty })
+        .where(
+          and(
+            eq(stockAllocationItems.allocationId, allocationId),
+            eq(stockAllocationItems.productId, productId),
+          ),
+        );
+    }
+
+    const receivedAt = new Date();
+    const notes = discrepancyEntries
+      .map((item) => reportedByProduct.get(item.productId)?.note?.trim())
+      .filter((note): note is string => Boolean(note));
+    const discrepancyNote = hasDiscrepancy
+      ? notes.join("; ") || "Laporan selisih terima restock"
+      : null;
+
+    await tx
+      .update(stockAllocations)
+      .set({
+        status: hasDiscrepancy ? "DISCREPANCY" : "RECEIVED",
+        receivedById: staffId,
+        receivedAt,
+        discrepancyNote,
+        updatedAt: receivedAt,
+      })
+      .where(eq(stockAllocations.id, allocationId));
+
+    await recordAudit(
+      {
+        actorId: staffId,
+        action: AUDIT_ACTIONS.RESTOCK_CONFIRM,
+        entityType: AUDIT_ENTITY_TYPES.STOCK_ALLOCATION,
+        entityId: allocationId,
+        reason: discrepancyNote ?? DEFAULT_CONFIRM_REASON,
+        before: {
+          status: allocation.status,
+          shiftId: shift.id,
+          items: items.map((item) => ({
+            productId: item.productId,
+            productName: item.productName,
+            allocatedQty: item.allocatedQty,
+            reportedQty: item.reportedQty,
+          })),
+        },
+        after: {
+          status: hasDiscrepancy ? "DISCREPANCY" : "RECEIVED",
+          receivedAt: receivedAt.toISOString(),
+          receivedById: staffId,
+          discrepancyNote,
+          addedProducts: addedRows.map((row) => ({
+            productId: row.productId,
+            productName: row.productName,
+            allocatedQty: row.allocatedQty,
+          })),
+          items: items.map((item) => ({
+            productId: item.productId,
+            productName: item.productName,
+            allocatedQty: item.allocatedQty,
+            reportedQty: reportedByProduct.get(item.productId)?.reportedQty ?? null,
+          })),
+        },
+      },
+      tx,
+    );
+
+    const finalStock = await tx
+      .select({
+        id: shiftStock.id,
+        productId: shiftStock.productId,
+        productName: shiftStock.productName,
+        category: shiftStock.category,
+        unitPrice: shiftStock.unitPrice,
+        openingStock: shiftStock.openingStock,
+        restockedQty: shiftStock.restockedQty,
+        soldQty: shiftStock.soldQty,
+        wasteQty: shiftStock.wasteQty,
+      })
+      .from(shiftStock)
+      .where(eq(shiftStock.shiftId, shift.id))
+      .orderBy(asc(shiftStock.sortOrder));
+
+    return {
+      allocation: {
+        id: allocationId,
+        status: hasDiscrepancy ? ("DISCREPANCY" as const) : ("RECEIVED" as const),
+        shiftId: shift.id,
+        receivedAt: receivedAt.toISOString(),
+      },
+      items: items.map((item) => ({
+        productId: item.productId,
+        productName: item.productName,
+        allocatedQty: item.allocatedQty,
+        reportedQty: reportedByProduct.get(item.productId)?.reportedQty ?? null,
+        isNewProduct: addedRows.some((row) => row.productId === item.productId),
+      })),
+      stock: finalStock.map((row) => ({
+        ...row,
+        remaining: Math.max(
+          0,
+          row.openingStock + row.restockedQty - row.soldQty,
+        ),
+      })),
+    };
+  });
+}

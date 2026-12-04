@@ -1,21 +1,19 @@
 "use client";
 
-import {
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   ArrowRight,
   Banknote,
+  BellRing,
   CheckCircle2,
   ChevronLeft,
   CircleAlert,
   Minus,
   PackageOpen,
+  PackagePlus,
   Plus,
   QrCode,
   ReceiptText,
@@ -28,16 +26,26 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
+import {
+  ChangePaymentMethodDialog,
+  type PaymentMethodCorrectionResult,
+} from "@/components/change-payment-method-dialog";
+import { PaymentMethodChangeBadge } from "@/components/payment-method-change-badge";
+import { ProofUploadInput } from "@/components/proof-upload-input";
 import { countedExpenseTotal, ShiftExpenses } from "@/components/shift-expenses";
 import { calculateExpectedCash } from "@/lib/shift-cash";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
-import { Input } from "@/components/ui/field";
+import { Field, Input, Textarea } from "@/components/ui/field";
 import { MoneyInput } from "@/components/ui/money-input";
 import { Modal } from "@/components/ui/modal";
 import { apiRequest } from "@/lib/client-api";
-import type { ExpenseCategoryOption, OpenShiftData } from "@/queries";
+import type {
+  ExpenseCategoryOption,
+  OpenShiftData,
+  PendingRestock,
+} from "@/queries";
 import {
   categoryMeta,
   cn,
@@ -48,6 +56,34 @@ import {
 type StockItem = OpenShiftData["stock"][number];
 type ShiftTransaction = OpenShiftData["recentTransactions"][number];
 
+type RestockProduct = {
+  id: string;
+  name: string;
+  category: string;
+  sellPrice: number;
+};
+
+type ConfirmRestockResponse = {
+  allocation: {
+    id: string;
+    status: "RECEIVED" | "DISCREPANCY";
+    shiftId: string;
+    receivedAt: string;
+  };
+  stock: {
+    id: string;
+    productId: string | null;
+    productName: string;
+    category: string;
+    unitPrice: number;
+    openingStock: number;
+    restockedQty: number;
+    soldQty: number;
+    wasteQty: number;
+    remaining: number;
+  }[];
+};
+
 type SuccessPayment = {
   invoiceNumber: string;
   total: number;
@@ -55,6 +91,7 @@ type SuccessPayment = {
   cashReceived: number;
   changeAmount: number;
   qrisReference: string | null;
+  qrisPhotoKey?: string | null;
 };
 
 type SaleResponse = {
@@ -66,6 +103,7 @@ type SaleResponse = {
     cashReceived: number;
     changeAmount: number;
     qrisReference: string | null;
+    qrisPhotoKey: string | null;
     qrisStatus: "PENDING" | "VERIFIED" | "DISPUTED" | null;
     createdAt: string;
   };
@@ -82,10 +120,14 @@ export function PosScreen({
   initialShift,
   staffName,
   expenseCategories,
+  pendingRestocks: initialPendingRestocks,
+  products: restockProducts,
 }: {
   initialShift: OpenShiftData;
   staffName: string;
   expenseCategories: ExpenseCategoryOption[];
+  pendingRestocks: PendingRestock[];
+  products: RestockProduct[];
 }) {
   const router = useRouter();
   const searchRef = useRef<HTMLInputElement>(null);
@@ -114,11 +156,36 @@ export function PosScreen({
     null,
   );
 
+  const [handledRestockIds, setHandledRestockIds] = useState<string[]>([]);
+  const pendingRestocks = useMemo(
+    () =>
+      initialPendingRestocks.filter(
+        (restock) => !handledRestockIds.includes(restock.id),
+      ),
+    [initialPendingRestocks, handledRestockIds],
+  );  const [restockRequestOpen, setRestockRequestOpen] = useState(false);
+  const [requestQty, setRequestQty] = useState<Record<string, number>>({});
+  const [requestNote, setRequestNote] = useState("");
+  const [requestError, setRequestError] = useState<string | null>(null);
+  const [requestSending, setRequestSending] = useState(false);
+  const [receiveOpen, setReceiveOpen] = useState(false);
+  const [receiveQty, setReceiveQty] = useState<Record<string, string>>({});
+  const [receiveNotes, setReceiveNotes] = useState<Record<string, string>>({});
+  const [receiveError, setReceiveError] = useState<string | null>(null);
+  const [receivingId, setReceivingId] = useState<string | null>(null);
+
   const [paymentMethod, setPaymentMethod] = useState<"CASH" | "QRIS">("CASH");
   const [cashReceived, setCashReceived] = useState(0);
   const [qrisReference, setQrisReference] = useState("");
+  const [qrisPhotoKey, setQrisPhotoKey] = useState<string | null>(null);
   const [paying, setPaying] = useState(false);
   const [paymentError, setPaymentError] = useState<string | null>(null);
+
+  // Kiriman restock baru dari admin ikut muncul tanpa staff harus reload.
+  useEffect(() => {
+    const timer = window.setInterval(() => router.refresh(), 60_000);
+    return () => window.clearInterval(timer);
+  }, [router]);
 
   const categories = useMemo(
     () => ["Semua", ...Array.from(new Set(stock.map((item) => item.category)))],
@@ -188,6 +255,7 @@ export function PosScreen({
     setPaymentMethod("CASH");
     setCashReceived(total);
     setQrisReference("");
+    setQrisPhotoKey(null);
     setPaymentError(null);
     setPaymentOpen(true);
     setCartOpen(false);
@@ -197,6 +265,10 @@ export function PosScreen({
     if (paying || itemCount === 0) return;
     if (paymentMethod === "CASH" && cashReceived < total) {
       setPaymentError("Uang tunai yang diterima belum cukup.");
+      return;
+    }
+    if (paymentMethod === "QRIS" && !qrisPhotoKey) {
+      setPaymentError("Foto bukti QRIS wajib diunggah.");
       return;
     }
 
@@ -224,6 +296,10 @@ export function PosScreen({
             paymentMethod === "QRIS" && qrisReference.trim()
               ? qrisReference.trim()
               : undefined,
+          qrisPhotoKey:
+            paymentMethod === "QRIS" && qrisPhotoKey
+              ? qrisPhotoKey
+              : undefined,
         },
       },
     );
@@ -235,7 +311,11 @@ export function PosScreen({
       if (result.status !== 0 && result.status < 500) {
         idempotencyKeyRef.current = null;
       }
-      setPaymentError(result.fields?.qrisReference ?? result.error);
+      setPaymentError(
+        result.fields?.qrisPhotoKey ??
+          result.fields?.qrisReference ??
+          result.error,
+      );
       setPaying(false);
       return;
     }
@@ -250,8 +330,13 @@ export function PosScreen({
       cashReceived: sale.transaction.cashReceived,
       changeAmount: sale.transaction.changeAmount,
       qrisReference: sale.transaction.qrisReference,
+      qrisPhotoKey: sale.transaction.qrisPhotoKey,
       qrisStatus: sale.transaction.qrisStatus,
       qrisReviewNote: null,
+      originalPaymentMethod: null,
+      paymentMethodChangedAt: null,
+      paymentMethodChangeReason: null,
+      paymentMethodChangeCount: 0,
       note: null,
       status: "COMPLETED",
       voidReason: null,
@@ -301,6 +386,7 @@ export function PosScreen({
     setCart({});
     setPaymentOpen(false);
     setPaying(false);
+    setQrisPhotoKey(null);
     setSuccessPayment({
       invoiceNumber: sale.transaction.invoiceNumber,
       total: sale.transaction.total,
@@ -314,6 +400,138 @@ export function PosScreen({
   function finishSuccess() {
     setSuccessPayment(null);
     window.setTimeout(() => searchRef.current?.focus(), 120);
+  }
+
+  function handlePaymentMethodChanged(result: PaymentMethodCorrectionResult) {
+    setRecentTransactions((previous) =>
+      previous.map((transaction) =>
+        transaction.id === result.transaction.id
+          ? { ...transaction, ...result.transaction }
+          : transaction,
+      ),
+    );
+    setTotals((previous) => ({ ...previous, ...result.totals }));
+  }
+
+  function receiveKey(allocationId: string, productId: string) {
+    return `${allocationId}:${productId}`;
+  }
+
+  function openRestockRequest() {
+    setRequestQty({});
+    setRequestNote("");
+    setRequestError(null);
+    setRestockRequestOpen(true);
+  }
+
+  function openReceiveRestock() {
+    const nextQty: Record<string, string> = {};
+    for (const allocation of pendingRestocks) {
+      for (const item of allocation.items) {
+        nextQty[receiveKey(allocation.id, item.productId)] = String(
+          item.allocatedQty,
+        );
+      }
+    }
+    setReceiveQty(nextQty);
+    setReceiveNotes({});
+    setReceiveError(null);
+    setReceiveOpen(true);
+  }
+
+  async function submitRestockRequest() {
+    if (requestSending) return;
+    const items = restockProducts
+      .filter((product) => (requestQty[product.id] ?? 0) > 0)
+      .map((product) => ({
+        productId: product.id,
+        requestedQty: requestQty[product.id],
+      }));
+    if (items.length === 0) {
+      setRequestError("Pilih minimal satu produk dan jumlahnya.");
+      return;
+    }
+
+    setRequestSending(true);
+    setRequestError(null);
+    const result = await apiRequest<{ restockRequest: { id: string } }>(
+      `/api/shifts/${initialShift.id}/restock-requests`,
+      {
+        method: "POST",
+        json: { items, note: requestNote.trim() || undefined },
+      },
+    );
+    setRequestSending(false);
+
+    if (!result.ok) {
+      setRequestError(result.fields?.items ?? result.error);
+      return;
+    }
+
+    toast.success("Permintaan restock terkirim ke admin.");
+    setRestockRequestOpen(false);
+    setRequestQty({});
+    setRequestNote("");
+  }
+
+  async function confirmRestock(allocation: PendingRestock) {
+    if (receivingId) return;
+
+    const discrepancies: {
+      productId: string;
+      reportedQty: number;
+      note?: string;
+    }[] = [];
+    for (const item of allocation.items) {
+      const raw = receiveQty[receiveKey(allocation.id, item.productId)];
+      const parsed = raw && raw.trim() !== "" ? Number(raw.trim()) : item.allocatedQty;
+      if (!Number.isInteger(parsed) || parsed < 0) {
+        setReceiveError(
+          `Jumlah fisik ${item.productName} harus bilangan bulat 0 atau lebih.`,
+        );
+        return;
+      }
+      if (parsed !== item.allocatedQty) {
+        discrepancies.push({
+          productId: item.productId,
+          reportedQty: parsed,
+          note: receiveNotes[allocation.id]?.trim() || undefined,
+        });
+      }
+    }
+
+    setReceivingId(allocation.id);
+    setReceiveError(null);
+    const result = await apiRequest<ConfirmRestockResponse>(
+      `/api/shifts/${initialShift.id}/restocks/${allocation.id}/confirm`,
+      {
+        method: "POST",
+        json: { discrepancies },
+      },
+    );
+    setReceivingId(null);
+
+    if (!result.ok) {
+      setReceiveError(result.error);
+      return;
+    }
+
+    setStock(
+      result.data.stock.map((row) => ({
+        ...row,
+        totalStock: row.openingStock + row.restockedQty,
+      })),
+    );
+    const remaining = pendingRestocks.filter(
+      (pending) => pending.id !== allocation.id,
+    );
+    setHandledRestockIds((current) => [...current, allocation.id]);
+    if (remaining.length === 0) setReceiveOpen(false);
+    toast.success(
+      discrepancies.length > 0
+        ? "Restock diterima dengan catatan selisih. Admin akan meninjau."
+        : "Restock diterima. Stok kasir sudah ditambah.",
+    );
   }
 
   function requestCloseShift() {
@@ -435,6 +653,30 @@ export function PosScreen({
       </header>
 
       <div className="mx-auto max-w-[1320px] px-3 pt-4 pb-28 sm:px-6 lg:px-8 lg:pt-6 lg:pb-8">
+        {pendingRestocks.length > 0 ? (
+          <button
+            type="button"
+            onClick={openReceiveRestock}
+            className="mb-4 flex w-full items-start gap-3 rounded-2xl border border-[#f0c97a] bg-sun-soft px-3.5 py-3 text-left transition hover:border-[#e0b35c] sm:px-4"
+          >
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-white text-[#a77505] shadow-sm">
+              <BellRing className="size-5" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-bold text-[#81631b]">
+                Ada {pendingRestocks.length} kiriman restock menunggu diterima
+              </span>
+              <span className="mt-0.5 block text-xs leading-relaxed text-[#8a6107]">
+                Ketuk untuk cek fisik dan konfirmasi. Stok kasir baru bertambah
+                setelah kamu menerima kiriman.
+              </span>
+            </span>
+            <span className="shrink-0 rounded-full bg-[#8a6107] px-2.5 py-1 text-xs font-bold text-white">
+              Terima
+            </span>
+          </button>
+        ) : null}
+
         <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between lg:mb-5">
           <div>
             <div className="flex items-center gap-2">
@@ -449,9 +691,20 @@ export function PosScreen({
               Ketuk produk untuk menambah pesanan. Stok langsung menyesuaikan.
             </p>
           </div>
-          <div className="hidden items-center gap-2 rounded-full border border-line bg-white px-3 py-1.5 text-xs font-semibold text-muted-foreground sm:flex">
-            <Sparkles className="size-3.5 text-brand" />
-            {staffName} · buka {formatTime(initialShift.openedAt)}
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={openRestockRequest}
+              className="min-h-10 border-[#e7cdbd] bg-white text-[#8d5f4b] hover:bg-[#fff3ea]"
+            >
+              <PackagePlus className="size-3.5" />
+              Minta restock
+            </Button>
+            <div className="hidden items-center gap-2 rounded-full border border-line bg-white px-3 py-1.5 text-xs font-semibold text-muted-foreground sm:flex">
+              <Sparkles className="size-3.5 text-brand" />
+              {staffName} · buka {formatTime(initialShift.openedAt)}
+            </div>
           </div>
         </div>
 
@@ -849,7 +1102,8 @@ export function PosScreen({
             loading={paying}
             disabled={
               itemCount === 0 ||
-              (paymentMethod === "CASH" && cashReceived < total)
+              (paymentMethod === "CASH" && cashReceived < total) ||
+              (paymentMethod === "QRIS" && !qrisPhotoKey)
             }
           >
             {paymentMethod === "CASH" ? (
@@ -889,8 +1143,9 @@ export function PosScreen({
                       idempotencyKeyRef.current = null;
                       setPaymentMethod(method.value);
                       setPaymentError(null);
-                      if (method.value === "CASH" && cashReceived < total) {
-                        setCashReceived(total);
+                      if (method.value === "CASH") {
+                        setQrisPhotoKey(null);
+                        if (cashReceived < total) setCashReceived(total);
                       }
                     }}
                     className={cn(
@@ -1019,6 +1274,19 @@ export function PosScreen({
                   Kosongkan hanya jika tidak sempat tercatat; laporan akan menandainya.
                 </p>
               </div>
+              <ProofUploadInput
+                value={qrisPhotoKey}
+                onChange={(key) => {
+                  idempotencyKeyRef.current = null;
+                  setQrisPhotoKey(key);
+                  setPaymentError(null);
+                }}
+                folder="qris"
+                label="Foto bukti QRIS (Wajib)"
+                hint="Ambil screenshot notifikasi dana masuk atau foto bukti pembayaran pelanggan."
+                required
+                disabled={paying}
+              />
             </div>
           )}
 
@@ -1134,6 +1402,24 @@ export function PosScreen({
                         : " · Tanpa ref"
                       : ""}
                   </p>
+                  {transaction.status === "COMPLETED" ? (
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                      <PaymentMethodChangeBadge
+                        originalPaymentMethod={
+                          transaction.originalPaymentMethod
+                        }
+                        paymentMethod={transaction.paymentMethod}
+                        changedAt={transaction.paymentMethodChangedAt}
+                        reason={transaction.paymentMethodChangeReason}
+                        changeCount={transaction.paymentMethodChangeCount}
+                      />
+                      <ChangePaymentMethodDialog
+                        shiftId={initialShift.id}
+                        transaction={transaction}
+                        onChanged={handlePaymentMethodChanged}
+                      />
+                    </div>
+                  ) : null}
                 </div>
                 <div className="shrink-0 text-right">
                   <p className="text-sm font-bold text-ink">
@@ -1157,6 +1443,218 @@ export function PosScreen({
             icon={<ReceiptText className="size-5" />}
             title="Belum ada transaksi"
             description="Transaksi yang kamu catat akan muncul di sini."
+          />
+        )}
+      </Modal>
+
+      {/* Minta restock */}
+      <Modal
+        open={restockRequestOpen}
+        onClose={() => {
+          if (!requestSending) setRestockRequestOpen(false);
+        }}
+        title="Minta restock"
+        description="Pilih produk yang habis atau hampir habis. Admin akan mengirim kiriman ke shift ini."
+        size="md"
+        footer={
+          <div className="flex gap-2">
+            <Button
+              variant="secondary"
+              className="flex-1"
+              onClick={() => setRestockRequestOpen(false)}
+              disabled={requestSending}
+            >
+              Batal
+            </Button>
+            <Button
+              className="flex-1"
+              onClick={submitRestockRequest}
+              loading={requestSending}
+            >
+              <PackagePlus className="size-4" />
+              Kirim permintaan
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          <div className="rounded-xl border border-line bg-[#fffaf3] px-3.5 py-2.5 text-xs leading-relaxed text-muted-foreground">
+            Permintaan hanya mengirim daftar barang. Stok baru bertambah setelah
+            admin mengirim restock dan kamu mengonfirmasi terima.
+          </div>
+          <div className="max-h-[44dvh] space-y-2 overflow-y-auto pr-1">
+            {restockProducts.map((product) => {
+              const qty = requestQty[product.id] ?? 0;
+              return (
+                <div
+                  key={product.id}
+                  className={cn(
+                    "flex items-center gap-2.5 rounded-xl border px-3 py-2.5",
+                    qty > 0
+                      ? "border-brand/30 bg-brand-soft/50"
+                      : "border-line bg-white",
+                  )}
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-semibold text-ink">
+                      {product.name}
+                    </p>
+                    <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                      {product.category} · {formatRupiah(product.sellPrice)}
+                    </p>
+                  </div>
+                  <Input
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    max={100000}
+                    value={qty > 0 ? qty : ""}
+                    onChange={(event) => {
+                      const digits = event.target.value.replace(/\D/g, "");
+                      setRequestQty((current) => ({
+                        ...current,
+                        [product.id]: digits ? Number(digits) : 0,
+                      }));
+                      setRequestError(null);
+                    }}
+                    placeholder="0"
+                    aria-label={`Jumlah minta ${product.name}`}
+                    className="h-10 w-16 shrink-0 rounded-lg px-2 text-right text-base sm:text-sm"
+                  />
+                </div>
+              );
+            })}
+          </div>
+          <Field label="Catatan untuk admin" htmlFor="restock-note" optional>
+            <Textarea
+              id="restock-note"
+              value={requestNote}
+              onChange={(event) => setRequestNote(event.target.value)}
+              placeholder="mis. Es batu habis, minta tambah 2 pack"
+              maxLength={300}
+              className="min-h-[70px]"
+            />
+          </Field>
+          {requestError ? (
+            <div className="flex items-start gap-2 rounded-xl bg-berry-soft px-3 py-2.5 text-sm leading-relaxed text-berry">
+              <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
+              <span>{requestError}</span>
+            </div>
+          ) : null}
+        </div>
+      </Modal>
+
+      {/* Konfirmasi terima restock */}
+      <Modal
+        open={receiveOpen}
+        onClose={() => {
+          if (!receivingId) setReceiveOpen(false);
+        }}
+        title="Konfirmasi terima restock"
+        description="Cek fisik barang yang diterima. Stok kasir tetap memakai angka admin sampai selisih disetujui."
+        size="md"
+      >
+        {pendingRestocks.length > 0 ? (
+          <div className="space-y-4">
+            {pendingRestocks.map((allocation) => (
+              <div
+                key={allocation.id}
+                className="rounded-2xl border border-line bg-white p-3.5"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="text-sm font-bold text-ink">
+                      Kiriman {formatTime(allocation.createdAt)}
+                    </p>
+                    {allocation.note ? (
+                      <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+                        {allocation.note}
+                      </p>
+                    ) : null}
+                  </div>
+                  <Badge tone="warning" className="shrink-0">
+                    {allocation.items.length} produk
+                  </Badge>
+                </div>
+
+                <div className="mt-3 space-y-2">
+                  {allocation.items.map((item) => (
+                    <div
+                      key={item.productId}
+                      className="flex items-center gap-2.5 rounded-xl border border-line/70 bg-[#fffaf3] px-2.5 py-2"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold text-ink">
+                          {item.productName}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          Kirim {item.allocatedQty} pcs
+                        </p>
+                      </div>
+                      <Input
+                        type="number"
+                        inputMode="numeric"
+                        min={0}
+                        max={100000}
+                        value={
+                          receiveQty[
+                            receiveKey(allocation.id, item.productId)
+                          ] ?? ""
+                        }
+                        onChange={(event) => {
+                          setReceiveQty((current) => ({
+                            ...current,
+                            [receiveKey(allocation.id, item.productId)]:
+                              event.target.value,
+                          }));
+                          setReceiveError(null);
+                        }}
+                        aria-label={`Fisik diterima ${item.productName}`}
+                        className="h-10 w-20 shrink-0 rounded-lg px-2 text-right text-base sm:text-sm"
+                      />
+                    </div>
+                  ))}
+                </div>
+
+                <div className="mt-2.5">
+                  <Input
+                    value={receiveNotes[allocation.id] ?? ""}
+                    onChange={(event) => {
+                      setReceiveNotes((current) => ({
+                        ...current,
+                        [allocation.id]: event.target.value,
+                      }));
+                      setReceiveError(null);
+                    }}
+                    placeholder="Catatan selisih (opsional)"
+                    maxLength={200}
+                    aria-label="Catatan selisih restock"
+                  />
+                </div>
+
+                <Button
+                  className="mt-3 w-full"
+                  onClick={() => confirmRestock(allocation)}
+                  loading={receivingId === allocation.id}
+                  disabled={Boolean(receivingId)}
+                >
+                  <CheckCircle2 className="size-4" />
+                  Terima restock
+                </Button>
+              </div>
+            ))}
+            {receiveError ? (
+              <div className="flex items-start gap-2 rounded-xl bg-berry-soft px-3 py-2.5 text-sm leading-relaxed text-berry">
+                <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
+                <span>{receiveError}</span>
+              </div>
+            ) : null}
+          </div>
+        ) : (
+          <EmptyState
+            icon={<BellRing className="size-5" />}
+            title="Tidak ada kiriman restock"
+            description="Semua kiriman sudah diterima."
           />
         )}
       </Modal>

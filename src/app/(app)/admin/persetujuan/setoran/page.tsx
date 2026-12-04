@@ -12,7 +12,7 @@ import {
   tableHref,
   type RawSearchParams,
 } from "@/lib/data-table";
-import { formatDateTime, formatRupiah } from "@/lib/format";
+import { formatDate, formatDateTime, formatRupiah, dayOffsetLabel, jakartaDayDifference } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import {
   listSettlementApprovals,
@@ -28,8 +28,8 @@ export const metadata: Metadata = {
 const PATHNAME = "/admin/persetujuan/setoran";
 
 const STATUS_TABS = [
-  { label: "Menunggu", value: "PENDING", param: null },
-  { label: "Terverifikasi", value: "VERIFIED", param: "terverifikasi" },
+  { label: "Belum disetor", value: "PENDING", param: null },
+  { label: "Sudah diverifikasi", value: "VERIFIED", param: "terverifikasi" },
 ] as const;
 
 type Row = Awaited<ReturnType<typeof listSettlementApprovals>>["rows"][number];
@@ -65,11 +65,51 @@ function baseColumns(status: "PENDING" | "VERIFIED"): DataTableColumn<Row>[] {
             ) : null}
           </p>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            Ditutup {formatDateTime(row.closedAt ?? row.openedAt)}
-            {row.settledAt
-              ? ` · diterima ${formatDateTime(row.settledAt)}${row.settlerName ? ` oleh ${row.settlerName}` : ""}`
-              : ""}
+            Shift {formatDate(row.openedAt)} · ditutup{" "}
+            {formatDateTime(row.closedAt ?? row.openedAt)}
           </p>
+          {row.settlementReceivedDate ? (
+            <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs">
+              <span className="text-muted-foreground">Uang diterima</span>
+              <span className="font-semibold text-ink">
+                {formatDate(row.settlementReceivedDate)}
+              </span>
+              <Badge
+                tone={
+                  dayOffsetLabel(row.openedAt, row.settlementReceivedDate) ===
+                  "Hari yang sama"
+                    ? "neutral"
+                    : "warning"
+                }
+                className="px-1.5 py-0.5 text-xs"
+              >
+                {dayOffsetLabel(row.openedAt, row.settlementReceivedDate)}
+              </Badge>
+              {row.settlerName ? (
+                <span className="text-muted-foreground">
+                  oleh {row.settlerName}
+                </span>
+              ) : null}
+            </p>
+          ) : row.settledAt ? (
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Diverifikasi {formatDateTime(row.settledAt)}
+              {row.settlerName ? ` oleh ${row.settlerName}` : ""}
+            </p>
+          ) : null}
+          {status === "PENDING" && row.closedAt ? (
+            (() => {
+              const waitingDays = jakartaDayDifference(row.closedAt);
+              return waitingDays > 0 ? (
+                <Badge
+                  tone={waitingDays >= 2 ? "danger" : "warning"}
+                  className="mt-1 px-1.5 py-0.5 text-xs"
+                >
+                  Tertunda {waitingDays} hari
+                </Badge>
+              ) : null;
+            })()
+          ) : null}
           {row.pendingExpenses > 0 || row.pendingQrisSales > 0 ? (
             <p className="mt-0.5 text-xs text-[#8a6107]">
               Menunggu cek:{" "}
@@ -102,6 +142,13 @@ function baseColumns(status: "PENDING" | "VERIFIED"): DataTableColumn<Row>[] {
               Dibuka kembali: {row.settlementReopenReason}
             </p>
           ) : null}
+          <p className="mt-0.5 text-xs text-muted-foreground lg:hidden">
+            Restock +{row.restockedQty} · Retur {row.physicalStockQty} · Waste{" "}
+            {row.wasteQty}
+            {row.uncountedStockItems === 0
+              ? ` · selisih ${row.stockDifferenceQty > 0 ? "+" : ""}${row.stockDifferenceQty}`
+              : ""}
+          </p>
         </div>
       ),
     },
@@ -152,6 +199,34 @@ function baseColumns(status: "PENDING" | "VERIFIED"): DataTableColumn<Row>[] {
           </>
         ),
     },
+    {
+      id: "stockSummary",
+      header: "Stok akhir",
+      align: "right",
+      hideBelow: "lg",
+      cell: (row) => (
+        <div className="text-xs">
+          <p className="font-semibold text-ink">
+            Restock +{row.restockedQty} · Retur {row.physicalStockQty}
+          </p>
+          <p className="text-muted-foreground">
+            Waste {row.wasteQty} · sisa sistem {row.expectedRemainingQty}
+          </p>
+          {row.uncountedStockItems > 0 ? (
+            <p className="font-semibold text-[#8a6107]">
+              {row.uncountedStockItems} produk belum dihitung
+            </p>
+          ) : row.stockDifferenceQty === 0 ? (
+            <p className="font-semibold text-leaf">Stok sesuai</p>
+          ) : (
+            <p className="font-semibold text-berry">
+              Selisih {row.stockDifferenceQty > 0 ? "+" : ""}
+              {row.stockDifferenceQty} pcs
+            </p>
+          )}
+        </div>
+      ),
+    },
   ];
 }
 
@@ -197,10 +272,19 @@ export default async function SettlementApprovalPage({
           shiftId={row.id}
           staffName={row.staffName}
           branchName={row.branchName}
+          openedAt={row.openedAt}
           closingCash={row.closingCash ?? 0}
           finalObligation={row.finalObligation}
           pendingExpenses={row.pendingExpenses}
           pendingQrisSales={row.pendingQrisSales}
+          stockSummary={{
+            restockedQty: row.restockedQty,
+            physicalStockQty: row.physicalStockQty,
+            wasteQty: row.wasteQty,
+            expectedRemainingQty: row.expectedRemainingQty,
+            stockDifferenceQty: row.stockDifferenceQty,
+            uncountedStockItems: row.uncountedStockItems,
+          }}
         />
       ),
     });

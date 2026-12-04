@@ -3,6 +3,8 @@
 import { useRef, useState } from "react";
 import { Ban, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
+import { ProofThumbnail } from "@/components/proof-thumbnail";
+import { ProofUploadInput } from "@/components/proof-upload-input";
 import { ReversalDialog } from "@/components/reversal-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -52,6 +54,7 @@ export function ShiftExpenses({
   const [description, setDescription] = useState("");
   const [amount, setAmount] = useState(0);
   const [limitReason, setLimitReason] = useState("");
+  const [receiptPhotoKey, setReceiptPhotoKey] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [cancelTarget, setCancelTarget] = useState<ShiftExpense | null>(null);
@@ -77,6 +80,7 @@ export function ShiftExpenses({
   const selectedCategory = categories?.find((c) => c.id === categoryId);
   const limit = effectiveExpenseLimit(selectedCategory?.maxAmount);
   const aboveLimit = Boolean(categoryId && amount > limit);
+  const receiptRequired = Boolean(selectedCategory?.requireReceiptPhoto);
 
   async function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -95,6 +99,10 @@ export function ShiftExpenses({
       );
       return;
     }
+    if (receiptRequired && !receiptPhotoKey) {
+      setError("Kategori ini mewajibkan foto struk.");
+      return;
+    }
     submitting.current = true;
     setSaving(true);
     setError(null);
@@ -111,6 +119,7 @@ export function ShiftExpenses({
           description,
           amount,
           limitReason: aboveLimit ? limitReason.trim() : undefined,
+          receiptPhotoKey: receiptPhotoKey ?? undefined,
         },
       },
     );
@@ -134,6 +143,7 @@ export function ShiftExpenses({
     setDescription("");
     setAmount(0);
     setLimitReason("");
+    setReceiptPhotoKey(null);
     toast.success("Pengeluaran tersimpan dan menunggu persetujuan admin.");
   }
 
@@ -168,6 +178,7 @@ export function ShiftExpenses({
               onChange={(event) => {
                 resetIdempotencyKey();
                 setCategoryId(event.target.value);
+                setReceiptPhotoKey(null);
                 setError(null);
               }}
               required
@@ -226,6 +237,27 @@ export function ShiftExpenses({
               disabled={saving}
             />
           </Field>
+          <ProofUploadInput
+            value={receiptPhotoKey}
+            onChange={(key) => {
+              resetIdempotencyKey();
+              setReceiptPhotoKey(key);
+              setError(null);
+            }}
+            folder="expenses"
+            label={
+              receiptRequired
+                ? "Foto struk (Wajib)"
+                : "Foto struk (Opsional)"
+            }
+            hint={
+              receiptRequired
+                ? "Kategori ini mewajibkan foto struk. Ambil foto struk belanja sebelum menyimpan."
+                : "Foto struk membantu admin memeriksa pengeluaran. Boleh dikosongkan."
+            }
+            required={receiptRequired}
+            disabled={saving}
+          />
           {aboveLimit ? (
             <div className="rounded-xl border border-sun/40 bg-sun-soft p-3 space-y-2">
               <p className="flex items-center gap-1.5 text-sm font-semibold text-[#8a6107]">
@@ -297,6 +329,13 @@ export function ShiftExpenses({
                       {badge.label}
                     </Badge>
                   </p>
+                  {expense.receiptPhotoKey ? (
+                    <ProofThumbnail
+                      photoKey={expense.receiptPhotoKey}
+                      label="Foto struk pengeluaran"
+                      className="mt-1.5"
+                    />
+                  ) : null}
                   {expense.limitReason ? (
                     <p className="mt-1 text-xs text-[#8a6107]">
                       Alasan nominal besar: {expense.limitReason}

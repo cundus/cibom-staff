@@ -16,6 +16,7 @@ export async function getActiveExpenseCategoryOptions() {
       id: expenseCategories.id,
       name: expenseCategories.name,
       maxAmount: expenseCategories.maxAmount,
+      requireReceiptPhoto: expenseCategories.requireReceiptPhoto,
     })
     .from(expenseCategories)
     .where(eq(expenseCategories.isActive, true))
@@ -33,6 +34,7 @@ export async function getExpenseCategoryList() {
       id: expenseCategories.id,
       name: expenseCategories.name,
       maxAmount: expenseCategories.maxAmount,
+      requireReceiptPhoto: expenseCategories.requireReceiptPhoto,
       isActive: expenseCategories.isActive,
       sortOrder: expenseCategories.sortOrder,
       createdAt: expenseCategories.createdAt,
@@ -54,6 +56,7 @@ export async function getActiveExpenseCategory(id: string) {
       id: expenseCategories.id,
       name: expenseCategories.name,
       maxAmount: expenseCategories.maxAmount,
+      requireReceiptPhoto: expenseCategories.requireReceiptPhoto,
     })
     .from(expenseCategories)
     .where(and(eq(expenseCategories.id, id), eq(expenseCategories.isActive, true)))
@@ -141,6 +144,7 @@ export async function listExpenseApprovals(
         shiftId: shiftExpenses.shiftId,
         description: shiftExpenses.description,
         amount: shiftExpenses.amount,
+        receiptPhotoKey: shiftExpenses.receiptPhotoKey,
         isAboveLimit: shiftExpenses.isAboveLimit,
         limitReason: shiftExpenses.limitReason,
         status: shiftExpenses.status,

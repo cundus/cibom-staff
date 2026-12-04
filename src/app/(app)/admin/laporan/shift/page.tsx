@@ -3,6 +3,7 @@ import Link from "next/link";
 import { CalendarRange, Scale } from "lucide-react";
 import { DataTable, type DataTableColumn } from "@/components/data-table";
 import { Avatar } from "@/components/ui/avatar";
+import { AllocationAnomalyBadges } from "@/components/allocation-anomaly-badges";
 import { ReversalBadge } from "@/components/reversal-badge";
 import { Badge } from "@/components/ui/badge";
 import { ReportDetailPage } from "@/components/report-page";
@@ -52,6 +53,12 @@ const columns: DataTableColumn<ShiftRow>[] = [
               className="px-1.5 py-0.5 text-xs"
             />
           ) : null}
+          <AllocationAnomalyBadges
+            isFallbackAllocation={shift.isFallbackAllocation}
+            allocationStatus={shift.allocationStatus}
+            allocationHasDiscrepancy={shift.allocationHasDiscrepancy}
+            cashToQrisChangeCount={shift.cashToQrisChangeCount}
+          />
         </p>
         <p className="mt-0.5 text-xs text-muted-foreground">
           {formatTime(shift.openedAt)}

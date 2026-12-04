@@ -79,6 +79,33 @@ export function jakartaRange(fromKey: string, toKey: string) {
   return { from, to };
 }
 
+/** Selisih hari kalender WIB (`to - from`), positif bila `to` lebih lambat. */
+export function jakartaDayDifference(
+  from: Date | string,
+  to: Date | string = new Date(),
+) {
+  const fromKey = jakartaDateKey(from);
+  const toKey = jakartaDateKey(to);
+  return Math.round(
+    (new Date(`${toKey}T00:00:00+07:00`).getTime() -
+      new Date(`${fromKey}T00:00:00+07:00`).getTime()) /
+      86_400_000,
+  );
+}
+
+/**
+ * Label selisih hari untuk setoran H+1/H+2. Contoh: `Hari yang sama`, `H+1`,
+ * `H+2`. Nilai negatif (uang diterima sebelum tanggal acuan) dianggap sama.
+ */
+export function dayOffsetLabel(
+  from: Date | string,
+  to: Date | string = new Date(),
+) {
+  const difference = jakartaDayDifference(from, to);
+  if (difference <= 0) return "Hari yang sama";
+  return `H+${difference}`;
+}
+
 export function shiftDuration(openedAt: Date | string, closedAt?: Date | string | null) {
   const end = closedAt ? new Date(closedAt).getTime() : Date.now();
   const start = new Date(openedAt).getTime();

@@ -13,6 +13,7 @@ import {
 import { calculateExpectedCash } from "@/lib/shift-cash";
 import {
   approvedExpense,
+  cashToQrisChangeCount,
   countedExpense,
   countedTransaction,
   disputedQris,
@@ -44,8 +45,13 @@ export type TransactionSummary = {
   cashReceived: number;
   changeAmount: number;
   qrisReference: string | null;
+  qrisPhotoKey: string | null;
   qrisStatus: "PENDING" | "VERIFIED" | "DISPUTED" | null;
   qrisReviewNote: string | null;
+  originalPaymentMethod: "CASH" | "QRIS" | null;
+  paymentMethodChangedAt: string | null;
+  paymentMethodChangeReason: string | null;
+  paymentMethodChangeCount: number;
   note: string | null;
   status: "COMPLETED" | "VOID";
   voidReason: string | null;
@@ -136,8 +142,13 @@ async function getTransactionSummaries(
       cashReceived: transactions.cashReceived,
       changeAmount: transactions.changeAmount,
       qrisReference: transactions.qrisReference,
+      qrisPhotoKey: transactions.qrisPhotoKey,
       qrisStatus: transactions.qrisStatus,
       qrisReviewNote: transactions.qrisReviewNote,
+      originalPaymentMethod: transactions.originalPaymentMethod,
+      paymentMethodChangedAt: transactions.paymentMethodChangedAt,
+      paymentMethodChangeReason: transactions.paymentMethodChangeReason,
+      paymentMethodChangeCount: transactions.paymentMethodChangeCount,
       note: transactions.note,
       status: transactions.status,
       voidReason: transactions.voidReason,
@@ -183,6 +194,8 @@ async function getTransactionSummaries(
     ...row,
     createdAt: row.createdAt.toISOString(),
     voidedAt: row.voidedAt?.toISOString() ?? null,
+    paymentMethodChangedAt:
+      row.paymentMethodChangedAt?.toISOString() ?? null,
     items: itemsByTransaction.get(row.id) ?? [],
   }));
 }
@@ -196,6 +209,7 @@ async function getShiftExpenses(shiftId: string) {
       categoryName: expenseCategories.name,
       description: shiftExpenses.description,
       amount: shiftExpenses.amount,
+      receiptPhotoKey: shiftExpenses.receiptPhotoKey,
       isAboveLimit: shiftExpenses.isAboveLimit,
       limitReason: shiftExpenses.limitReason,
       status: shiftExpenses.status,
@@ -243,7 +257,10 @@ export type OpenShiftData = {
     category: string;
     unitPrice: number;
     openingStock: number;
+    restockedQty: number;
     soldQty: number;
+    wasteQty: number;
+    totalStock: number;
     remaining: number;
   }[];
   recentTransactions: TransactionSummary[];
@@ -301,8 +318,14 @@ export async function getActiveShift(
       category: item.category,
       unitPrice: item.unitPrice,
       openingStock: item.openingStock,
+      restockedQty: item.restockedQty,
       soldQty: item.soldQty,
-      remaining: Math.max(0, item.openingStock - item.soldQty),
+      wasteQty: item.wasteQty,
+      totalStock: item.openingStock + item.restockedQty,
+      remaining: Math.max(
+        0,
+        item.openingStock + item.restockedQty - item.soldQty,
+      ),
     })),
     recentTransactions,
     expenses,
@@ -320,6 +343,7 @@ export type ShiftDetail = {
   settlementStatus: "PENDING" | "VERIFIED" | null;
   settlementNote: string | null;
   settledAt: string | null;
+  settlementReceivedDate: string | null;
   settlerName: string | null;
   settlementReopenedAt: string | null;
   settlementReopenReason: string | null;
@@ -330,6 +354,10 @@ export type ShiftDetail = {
   forceClosedByName: string | null;
   forceCloseReason: string | null;
   notes: string | null;
+  isFallbackAllocation: boolean;
+  allocationStatus: string | null;
+  allocationHasDiscrepancy: boolean;
+  cashToQrisChangeCount: number;
   openedAt: string;
   closedAt: string | null;
   reopenedAt: string | null;
@@ -344,7 +372,10 @@ export type ShiftDetail = {
     category: string;
     unitPrice: number;
     openingStock: number;
+    restockedQty: number;
     soldQty: number;
+    wasteQty: number;
+    totalStock: number;
     remaining: number;
     physicalStock: number | null;
     stockDifference: number | null;
@@ -370,6 +401,20 @@ export async function getShiftDetail(
       staff: users,
       settlerName: settler,
       forceClosedByName: forceCloser,
+      allocationStatus: sql<string | null>`(
+        select sa.status from stock_allocations sa
+        where sa.shift_id = ${shifts.id} and sa.type = 'INITIAL'
+        order by sa.created_at desc limit 1
+      )`,
+      allocationHasDiscrepancy: sql<boolean>`exists (
+        select 1 from stock_allocation_items sai
+        join stock_allocations sa on sa.id = sai.allocation_id
+        where sa.shift_id = ${shifts.id}
+          and sa.type = 'INITIAL'
+          and sai.reported_qty is not null
+          and sai.reported_qty <> sai.allocated_qty
+      )`.mapWith(Boolean),
+      cashToQrisChangeCount: cashToQrisChangeCount.mapWith(Number),
     })
     .from(shifts)
     .innerJoin(branches, eq(branches.id, shifts.branchId))
@@ -413,6 +458,8 @@ export async function getShiftDetail(
     settlementStatus: row.shift.settlementStatus,
     settlementNote: row.shift.settlementNote,
     settledAt: row.shift.settledAt?.toISOString() ?? null,
+    settlementReceivedDate:
+      row.shift.settlementReceivedDate?.toISOString() ?? null,
     settlerName: row.settlerName,
     settlementReopenedAt:
       row.shift.settlementReopenedAt?.toISOString() ?? null,
@@ -424,6 +471,10 @@ export async function getShiftDetail(
     forceClosedByName: row.forceClosedByName,
     forceCloseReason: row.shift.forceCloseReason,
     notes: row.shift.notes,
+    isFallbackAllocation: row.shift.isFallbackAllocation,
+    allocationStatus: row.allocationStatus,
+    allocationHasDiscrepancy: row.allocationHasDiscrepancy,
+    cashToQrisChangeCount: row.cashToQrisChangeCount,
     openedAt: row.shift.openedAt.toISOString(),
     closedAt: row.shift.closedAt?.toISOString() ?? null,
     reopenedAt: row.shift.reopenedAt?.toISOString() ?? null,
@@ -441,18 +492,24 @@ export async function getShiftDetail(
     },
     totals,
     stock: stock.map((item) => {
-      const remaining = Math.max(0, item.openingStock - item.soldQty);
+      const totalStock = item.openingStock + item.restockedQty;
+      const remaining = Math.max(0, totalStock - item.soldQty);
       return {
         id: item.id,
         productName: item.productName,
         category: item.category,
         unitPrice: item.unitPrice,
         openingStock: item.openingStock,
+        restockedQty: item.restockedQty,
         soldQty: item.soldQty,
+        wasteQty: item.wasteQty,
+        totalStock,
         remaining,
         physicalStock: item.physicalStock,
         stockDifference:
-          item.physicalStock !== null ? item.physicalStock - remaining : null,
+          item.physicalStock !== null
+            ? item.physicalStock + item.wasteQty - remaining
+            : null,
       };
     }),
     transactions: shiftTransactions,
@@ -531,6 +588,21 @@ export async function getOpenShiftsOverview() {
       openingCash: shifts.openingCash,
       staffName: users.name,
       branchName: branches.name,
+      isFallbackAllocation: shifts.isFallbackAllocation,
+      allocationStatus: sql<string | null>`(
+        select sa.status from stock_allocations sa
+        where sa.shift_id = ${shifts.id} and sa.type = 'INITIAL'
+        order by sa.created_at desc limit 1
+      )`,
+      allocationHasDiscrepancy: sql<boolean>`exists (
+        select 1 from stock_allocation_items sai
+        join stock_allocations sa on sa.id = sai.allocation_id
+        where sa.shift_id = ${shifts.id}
+          and sa.type = 'INITIAL'
+          and sai.reported_qty is not null
+          and sai.reported_qty <> sai.allocated_qty
+      )`.mapWith(Boolean),
+      cashToQrisChangeCount: cashToQrisChangeCount.mapWith(Number),
       sales: sql<number>`coalesce(sum(${transactions.total}), 0)`.mapWith(
         Number,
       ),
@@ -631,8 +703,13 @@ export async function listSettlementApprovals(
   const disputedQrisSales = sql<number>`(select coalesce(sum(${transactions.total}), 0) from ${transactions} where ${transactions.shiftId} = ${shifts.id} and ${disputedQris})`;
   const totalExpenses = sql<number>`(select coalesce(sum(${shiftExpenses.amount}), 0) from ${shiftExpenses} where ${shiftExpenses.shiftId} = ${shifts.id} and ${countedExpense})`;
   const approvedExpenses = sql<number>`(select coalesce(sum(${shiftExpenses.amount}), 0) from ${shiftExpenses} where ${shiftExpenses.shiftId} = ${shifts.id} and ${approvedExpense})`;
-  const stockVarianceItems = sql<number>`(select count(*) from ${shiftStock} where ${shiftStock.shiftId} = ${shifts.id} and ${shiftStock.physicalStock} is not null and ${shiftStock.physicalStock} <> (${shiftStock.openingStock} - ${shiftStock.soldQty}))`;
+  const stockVarianceItems = sql<number>`(select count(*) from ${shiftStock} where ${shiftStock.shiftId} = ${shifts.id} and ${shiftStock.physicalStock} is not null and (${shiftStock.physicalStock} + ${shiftStock.wasteQty}) <> (${shiftStock.openingStock} + ${shiftStock.restockedQty} - ${shiftStock.soldQty}))`;
   const uncountedStockItems = sql<number>`(select count(*) from ${shiftStock} where ${shiftStock.shiftId} = ${shifts.id} and ${shiftStock.physicalStock} is null)`;
+  const restockedQty = sql<number>`(select coalesce(sum(${shiftStock.restockedQty}), 0) from ${shiftStock} where ${shiftStock.shiftId} = ${shifts.id})`;
+  const wasteQty = sql<number>`(select coalesce(sum(${shiftStock.wasteQty}), 0) from ${shiftStock} where ${shiftStock.shiftId} = ${shifts.id})`;
+  const physicalStockQty = sql<number>`(select coalesce(sum(${shiftStock.physicalStock}), 0) from ${shiftStock} where ${shiftStock.shiftId} = ${shifts.id} and ${shiftStock.physicalStock} is not null)`;
+  const expectedRemainingQty = sql<number>`(select coalesce(sum(${shiftStock.openingStock} + ${shiftStock.restockedQty} - ${shiftStock.soldQty}), 0) from ${shiftStock} where ${shiftStock.shiftId} = ${shifts.id})`;
+  const stockDifferenceQty = sql<number>`(select coalesce(sum((${shiftStock.physicalStock} + ${shiftStock.wasteQty}) - (${shiftStock.openingStock} + ${shiftStock.restockedQty} - ${shiftStock.soldQty})), 0) from ${shiftStock} where ${shiftStock.shiftId} = ${shifts.id} and ${shiftStock.physicalStock} is not null)`;
 
   const clauses: SQL[] = [
     eq(shifts.status, "CLOSED"),
@@ -660,6 +737,7 @@ export async function listSettlementApprovals(
         settlementStatus: shifts.settlementStatus,
         settlementNote: shifts.settlementNote,
         settledAt: shifts.settledAt,
+        settlementReceivedDate: shifts.settlementReceivedDate,
         settlementReopenedAt: shifts.settlementReopenedAt,
         settlementReopenCount: shifts.settlementReopenCount,
         settlementReopenReason: shifts.settlementReopenReason,
@@ -672,6 +750,11 @@ export async function listSettlementApprovals(
         approvedExpenses: approvedExpenses.mapWith(Number),
         stockVarianceItems: stockVarianceItems.mapWith(Number),
         uncountedStockItems: uncountedStockItems.mapWith(Number),
+        restockedQty: restockedQty.mapWith(Number),
+        wasteQty: wasteQty.mapWith(Number),
+        physicalStockQty: physicalStockQty.mapWith(Number),
+        expectedRemainingQty: expectedRemainingQty.mapWith(Number),
+        stockDifferenceQty: stockDifferenceQty.mapWith(Number),
         staffName: users.name,
         branchName: branches.name,
       })
@@ -717,6 +800,8 @@ export async function listSettlementApprovals(
         openedAt: row.openedAt.toISOString(),
         closedAt: row.closedAt?.toISOString() ?? null,
         settledAt: row.settledAt?.toISOString() ?? null,
+        settlementReceivedDate:
+          row.settlementReceivedDate?.toISOString() ?? null,
         settlementReopenedAt: row.settlementReopenedAt?.toISOString() ?? null,
       };
     }),

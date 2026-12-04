@@ -1,0 +1,1895 @@
+"use client";
+
+import { useCallback, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import {
+  CalendarDays,
+  Check,
+  CircleAlert,
+  ClipboardCheck,
+  Copy,
+  Inbox,
+  Minus,
+  PackageCheck,
+  Plus,
+  Search,
+  Send,
+  Store,
+  Truck,
+  UserRound,
+  XCircle,
+} from "lucide-react";
+import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Field, Input, Select, Textarea } from "@/components/ui/field";
+import { Modal } from "@/components/ui/modal";
+import { PageHeader } from "@/components/ui/page-header";
+import { apiRequest } from "@/lib/client-api";
+import { cn, formatDate, formatNumber, formatRupiah, formatTime } from "@/lib/format";
+import type {
+  AllocationAdminRow,
+  AllocationDetail,
+  AllocationStatus,
+  PreviousAllocation,
+} from "@/queries/allocations";
+import type {
+  OpenShiftRestockOption,
+  PendingRestockRequestRow,
+} from "@/queries/restock";
+
+type BranchOption = { id: string; name: string; address?: string | null };
+type StaffOption = { id: string; name: string };
+type ProductOption = {
+  id: string;
+  name: string;
+  category: string;
+  sellPrice: number;
+};
+
+type Filters = {
+  date: string;
+  status: "" | AllocationStatus;
+  branchId: string;
+  staffId: string;
+};
+
+type AllocationsManagerProps = {
+  initialAllocations: AllocationAdminRow[];
+  initialRestockRequests: PendingRestockRequestRow[];
+  openShifts: OpenShiftRestockOption[];
+  today: string;
+  branches: BranchOption[];
+  staff: StaffOption[];
+  products: ProductOption[];
+};
+
+const STATUS_OPTIONS: { value: "" | AllocationStatus; label: string }[] = [
+  { value: "", label: "Semua status" },
+  { value: "PENDING", label: "Menunggu diterima" },
+  { value: "DISCREPANCY", label: "Selisih terima" },
+  { value: "RECEIVED", label: "Diterima" },
+  { value: "RESOLVED", label: "Selesai" },
+  { value: "CANCELLED", label: "Dibatalkan" },
+];
+
+const STATUS_META: Record<
+  AllocationStatus,
+  {
+    label: string;
+    tone: "neutral" | "brand" | "success" | "warning" | "danger";
+  }
+> = {
+  PENDING: { label: "Menunggu diterima", tone: "warning" },
+  RECEIVED: { label: "Diterima", tone: "success" },
+  DISCREPANCY: { label: "Selisih terima", tone: "danger" },
+  RESOLVED: { label: "Selesai", tone: "brand" },
+  CANCELLED: { label: "Dibatalkan", tone: "neutral" },
+};
+
+function allocationDateLabel(date: string) {
+  return formatDate(`${date}T12:00:00+07:00`, {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+function StatusBadge({ status }: { status: AllocationStatus }) {
+  const meta = STATUS_META[status];
+  return (
+    <Badge tone={meta.tone} className="px-2 py-0.5 text-xs">
+      {meta.label}
+    </Badge>
+  );
+}
+
+function QtyStepper({
+  value,
+  onChange,
+  label,
+  min = 0,
+}: {
+  value: number;
+  onChange: (value: number) => void;
+  label: string;
+  min?: number;
+}) {
+  return (
+    <div className="flex h-11 items-center justify-between rounded-lg border border-line bg-white px-1">
+      <button
+        type="button"
+        onClick={() => onChange(Math.max(min, value - 1))}
+        disabled={value <= min}
+        className="grid size-9 place-items-center rounded-md text-muted-foreground transition hover:bg-[#f5ece2] hover:text-ink disabled:cursor-not-allowed disabled:opacity-35"
+        aria-label={`Kurangi ${label}`}
+      >
+        <Minus className="size-4" />
+      </button>
+      <input
+        type="text"
+        inputMode="numeric"
+        value={value}
+        onChange={(event) => {
+          const digits = event.target.value.replace(/\D/g, "").slice(0, 6);
+          onChange(digits ? Math.max(min, Number(digits)) : min);
+        }}
+        className="w-12 bg-transparent text-center text-base font-bold text-ink outline-none"
+        aria-label={`Jumlah ${label}`}
+      />
+      <button
+        type="button"
+        onClick={() => onChange(Math.min(100_000, value + 1))}
+        className="grid size-9 place-items-center rounded-md text-muted-foreground transition hover:bg-[#f5ece2] hover:text-ink"
+        aria-label={`Tambah ${label}`}
+      >
+        <Plus className="size-4" />
+      </button>
+    </div>
+  );
+}
+
+function ProductQtyEditor({
+  products,
+  qty,
+  onQtyChange,
+}: {
+  products: ProductOption[];
+  qty: Record<string, number>;
+  onQtyChange: (productId: string, value: number) => void;
+}) {
+  const [search, setSearch] = useState("");
+  const filtered = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    if (!query) return products;
+    return products.filter(
+      (product) =>
+        product.name.toLowerCase().includes(query) ||
+        product.category.toLowerCase().includes(query),
+    );
+  }, [products, search]);
+
+  const selectedCount = products.filter((product) => (qty[product.id] ?? 0) > 0)
+    .length;
+
+  return (
+    <div>
+      <div className="mb-2 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="relative flex-1">
+          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-[#ad9a8a]" />
+          <Input
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Cari produk..."
+            className="pl-9"
+            aria-label="Cari produk alokasi"
+          />
+        </div>
+        <Badge tone="brand" className="w-fit">
+          {selectedCount} produk dipilih
+        </Badge>
+      </div>
+
+      {filtered.length > 0 ? (
+        <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
+          {filtered.map((product) => {
+            const value = qty[product.id] ?? 0;
+            return (
+              <div
+                key={product.id}
+                className={cn(
+                  "flex items-center gap-2.5 rounded-xl border px-3 py-2.5",
+                  value > 0
+                    ? "border-brand/30 bg-brand-soft/50"
+                    : "border-line bg-white",
+                )}
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold text-ink">
+                    {product.name}
+                  </p>
+                  <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                    {product.category} · {formatRupiah(product.sellPrice)}
+                  </p>
+                </div>
+                <div className="w-32 shrink-0">
+                  <QtyStepper
+                    value={value}
+                    onChange={(next) => onQtyChange(product.id, next)}
+                    label={product.name}
+                  />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="rounded-xl border border-dashed border-line bg-[#fffaf3] px-4 py-6 text-center">
+          <p className="text-sm font-semibold text-ink">Produk tidak ditemukan</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            Coba kata kunci lain.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Destination({ row }: { row: AllocationAdminRow }) {
+  const pintuDua = !row.branchId || !row.staffId;
+  return (
+    <div className="space-y-1">
+      <div className="flex flex-wrap items-center gap-1.5">
+        {row.branchId ? (
+          <span className="inline-flex items-center gap-1 text-sm font-semibold text-ink">
+            <Store className="size-3.5 text-brand" />
+            {row.branchName}
+          </span>
+        ) : (
+          <Badge tone="outline" className="px-1.5 py-0.5 text-xs">
+            Cabang belum ditentukan
+          </Badge>
+        )}
+        {row.staffId ? (
+          <span className="inline-flex items-center gap-1 text-sm text-muted-foreground">
+            <UserRound className="size-3.5" />
+            {row.staffName}
+          </span>
+        ) : (
+          <Badge tone="outline" className="px-1.5 py-0.5 text-xs">
+            Staff belum ditentukan
+          </Badge>
+        )}
+        {pintuDua ? (
+          <Badge tone="warning" className="px-1.5 py-0.5 text-xs">
+            Pintu 2
+          </Badge>
+        ) : null}
+      </div>
+      {row.note ? (
+        <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+          {row.note}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+export function AllocationsManager({
+  initialAllocations,
+  initialRestockRequests,
+  openShifts,
+  today,
+  branches,
+  staff,
+  products,
+}: AllocationsManagerProps) {
+  const router = useRouter();
+  const [filters, setFilters] = useState<Filters>({
+    date: today,
+    status: "",
+    branchId: "",
+    staffId: "",
+  });
+  const [allocations, setAllocations] = useState(initialAllocations);
+  const [restockRequests, setRestockRequests] = useState(
+    initialRestockRequests,
+  );
+  const [loading, setLoading] = useState(false);
+  const loadSeq = useRef(0);
+
+  const load = useCallback(async (nextFilters: Filters) => {
+    const seq = ++loadSeq.current;
+    setLoading(true);
+    const params = new URLSearchParams();
+    if (nextFilters.date) params.set("date", nextFilters.date);
+    if (nextFilters.status) params.set("status", nextFilters.status);
+    if (nextFilters.branchId) params.set("branchId", nextFilters.branchId);
+    if (nextFilters.staffId) params.set("staffId", nextFilters.staffId);
+
+    const result = await apiRequest<{ allocations: AllocationAdminRow[] }>(
+      `/api/admin/allocations?${params.toString()}`,
+    );
+    if (seq !== loadSeq.current) return;
+    setLoading(false);
+    if (!result.ok) {
+      toast.error(result.error);
+      return;
+    }
+    setAllocations(result.data.allocations);
+  }, []);
+
+  const updateFilters = useCallback(
+    (patch: Partial<Filters>) => {
+      const next = { ...filters, ...patch };
+      setFilters(next);
+      void load(next);
+    },
+    [filters, load],
+  );
+
+  const refresh = useCallback(() => {
+    void load(filters);
+    router.refresh();
+  }, [filters, load, router]);
+
+  const summary = useMemo(
+    () => ({
+      total: allocations.length,
+      pending: allocations.filter((row) => row.status === "PENDING").length,
+      discrepancy: allocations.filter((row) => row.status === "DISCREPANCY")
+        .length,
+      restockRequests: restockRequests.length,
+    }),
+    [allocations, restockRequests],
+  );
+
+  // ── Buat alokasi ────────────────────────────────────────────────────────
+  const [createOpen, setCreateOpen] = useState(false);
+  const [createBranchId, setCreateBranchId] = useState("");
+  const [createStaffId, setCreateStaffId] = useState("");
+  const [createDate, setCreateDate] = useState(today);
+  const [createNote, setCreateNote] = useState("");
+  const [createQty, setCreateQty] = useState<Record<string, number>>({});
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [createFields, setCreateFields] = useState<Record<string, string>>({});
+  const [createSaving, setCreateSaving] = useState(false);
+  const [copying, setCopying] = useState(false);
+
+  function openCreate() {
+    setCreateBranchId("");
+    setCreateStaffId("");
+    setCreateDate(today);
+    setCreateNote("");
+    setCreateQty({});
+    setCreateError(null);
+    setCreateFields({});
+    setCreateOpen(true);
+  }
+
+  const createItems = useMemo(
+    () =>
+      Object.entries(createQty)
+        .filter(([, qty]) => qty > 0)
+        .map(([productId, allocatedQty]) => ({ productId, allocatedQty })),
+    [createQty],
+  );
+
+  const createTotalPcs = createItems.reduce(
+    (sum, item) => sum + item.allocatedQty,
+    0,
+  );
+
+  async function copyYesterday() {
+    if (!createBranchId && !createStaffId) {
+      toast.error("Pilih cabang atau staff dulu agar qty yang disalin relevan.");
+      return;
+    }
+    setCopying(true);
+    const params = new URLSearchParams({ date: createDate });
+    if (createBranchId) params.set("branchId", createBranchId);
+    if (createStaffId) params.set("staffId", createStaffId);
+
+    const result = await apiRequest<{ allocation: PreviousAllocation | null }>(
+      `/api/admin/allocations/previous?${params.toString()}`,
+    );
+    setCopying(false);
+    if (!result.ok) {
+      toast.error(result.error);
+      return;
+    }
+    if (!result.data.allocation) {
+      toast.info("Belum ada alokasi sebelumnya untuk tujuan ini.");
+      return;
+    }
+
+    const activeIds = new Set(products.map((product) => product.id));
+    const nextQty: Record<string, number> = {};
+    for (const item of result.data.allocation.items) {
+      if (activeIds.has(item.productId)) {
+        nextQty[item.productId] = item.allocatedQty;
+      }
+    }
+    setCreateQty(nextQty);
+    toast.success(
+      `Qty disalin dari alokasi ${allocationDateLabel(result.data.allocation.allocationDate)}.`,
+    );
+  }
+
+  async function submitCreate(event: React.FormEvent) {
+    event.preventDefault();
+    setCreateError(null);
+    setCreateFields({});
+
+    if (!createBranchId && !createStaffId) {
+      setCreateError("Isi minimal cabang atau staff untuk alokasi ini.");
+      return;
+    }
+    if (createItems.length === 0) {
+      setCreateError("Tambahkan minimal satu produk dengan jumlah di atas 0.");
+      return;
+    }
+
+    setCreateSaving(true);
+    const result = await apiRequest<{ allocation: { id: string } }>(
+      "/api/admin/allocations",
+      {
+        method: "POST",
+        json: {
+          allocationDate: createDate,
+          branchId: createBranchId || null,
+          staffId: createStaffId || null,
+          note: createNote.trim() || null,
+          items: createItems,
+        },
+      },
+    );
+    setCreateSaving(false);
+
+    if (!result.ok) {
+      setCreateError(result.error);
+      setCreateFields(result.fields ?? {});
+      return;
+    }
+
+    toast.success("Paket alokasi stok dibuat.");
+    setCreateOpen(false);
+    refresh();
+  }
+
+  // ── Override alokasi PENDING ────────────────────────────────────────────
+  const [overrideId, setOverrideId] = useState<string | null>(null);
+  const [overrideDetail, setOverrideDetail] =
+    useState<AllocationDetail | null>(null);
+  const [overrideLoading, setOverrideLoading] = useState(false);
+  const [overrideBranchId, setOverrideBranchId] = useState("");
+  const [overrideStaffId, setOverrideStaffId] = useState("");
+  const [overrideNote, setOverrideNote] = useState("");
+  const [overrideQty, setOverrideQty] = useState<Record<string, number>>({});
+  const [overrideError, setOverrideError] = useState<string | null>(null);
+  const [overrideSaving, setOverrideSaving] = useState(false);
+
+  const fetchDetail = useCallback(async (id: string) => {
+    const result = await apiRequest<{ allocation: AllocationDetail }>(
+      `/api/admin/allocations/${id}`,
+    );
+    if (!result.ok) {
+      toast.error(result.error);
+      return null;
+    }
+    return result.data.allocation;
+  }, []);
+
+  async function openOverride(row: AllocationAdminRow) {
+    setOverrideId(row.id);
+    setOverrideDetail(null);
+    setOverrideError(null);
+    setOverrideLoading(true);
+
+    const detail = await fetchDetail(row.id);
+    setOverrideLoading(false);
+    if (!detail) return;
+    setOverrideDetail(detail);
+    setOverrideBranchId(detail.branchId ?? "");
+    setOverrideStaffId(detail.staffId ?? "");
+    setOverrideNote(detail.note ?? "");
+    const qty: Record<string, number> = {};
+    for (const item of detail.items) qty[item.productId] = item.allocatedQty;
+    setOverrideQty(qty);
+  }
+
+  const overrideProducts = useMemo(() => {
+    if (!overrideDetail) return products;
+    const known = new Set(products.map((product) => product.id));
+    const extras = overrideDetail.items
+      .filter((item) => !known.has(item.productId))
+      .map((item) => ({
+        id: item.productId,
+        name: item.productName,
+        category: item.category ?? "Lainnya",
+        sellPrice: item.unitPrice,
+      }));
+    return [...products, ...extras];
+  }, [overrideDetail, products]);
+
+  async function submitOverride(event: React.FormEvent) {
+    event.preventDefault();
+    if (!overrideId) return;
+    setOverrideError(null);
+
+    if (!overrideBranchId && !overrideStaffId) {
+      setOverrideError("Isi minimal cabang atau staff untuk alokasi ini.");
+      return;
+    }
+    const items = Object.entries(overrideQty)
+      .filter(([, qty]) => qty > 0)
+      .map(([productId, allocatedQty]) => ({ productId, allocatedQty }));
+    if (items.length === 0) {
+      setOverrideError("Sisakan minimal satu produk dengan jumlah di atas 0.");
+      return;
+    }
+
+    setOverrideSaving(true);
+    const result = await apiRequest<{ allocation: { id: string } }>(
+      `/api/admin/allocations/${overrideId}`,
+      {
+        method: "PATCH",
+        json: {
+          branchId: overrideBranchId || null,
+          staffId: overrideStaffId || null,
+          note: overrideNote.trim() || null,
+          items,
+        },
+      },
+    );
+    setOverrideSaving(false);
+
+    if (!result.ok) {
+      setOverrideError(result.error);
+      return;
+    }
+
+    toast.success("Alokasi stok diperbarui.");
+    setOverrideId(null);
+    setOverrideDetail(null);
+    refresh();
+  }
+
+  // ── Batalkan alokasi PENDING ────────────────────────────────────────────
+  const [cancelTarget, setCancelTarget] = useState<AllocationAdminRow | null>(
+    null,
+  );
+  const [cancelReason, setCancelReason] = useState("");
+  const [cancelError, setCancelError] = useState<string | null>(null);
+  const [cancelSaving, setCancelSaving] = useState(false);
+
+  function openCancel(row: AllocationAdminRow) {
+    setCancelTarget(row);
+    setCancelReason("");
+    setCancelError(null);
+  }
+
+  async function submitCancel(event: React.FormEvent) {
+    event.preventDefault();
+    if (!cancelTarget) return;
+    setCancelError(null);
+    if (cancelReason.trim().length < 10) {
+      setCancelError("Alasan pembatalan minimal 10 karakter.");
+      return;
+    }
+
+    setCancelSaving(true);
+    const result = await apiRequest<{ allocation: { id: string } }>(
+      `/api/admin/allocations/${cancelTarget.id}/cancel`,
+      { method: "POST", json: { reason: cancelReason.trim() } },
+    );
+    setCancelSaving(false);
+
+    if (!result.ok) {
+      setCancelError(result.error);
+      return;
+    }
+
+    toast.success("Alokasi stok dibatalkan.");
+    setCancelTarget(null);
+    refresh();
+  }
+
+  // ── Kirim restock (dari request atau langsung) ─────────────────────────
+  const [sendOpen, setSendOpen] = useState(false);
+  const [sendShiftId, setSendShiftId] = useState("");
+  const [sendRequestId, setSendRequestId] = useState<string | null>(null);
+  const [sendNote, setSendNote] = useState("");
+  const [sendQty, setSendQty] = useState<Record<string, number>>({});
+  const [sendError, setSendError] = useState<string | null>(null);
+  const [sendSaving, setSendSaving] = useState(false);
+
+  function openDirectSend() {
+    if (openShifts.length === 0) {
+      toast.info("Belum ada shift yang sedang berjalan.");
+      return;
+    }
+    setSendShiftId("");
+    setSendRequestId(null);
+    setSendNote("");
+    setSendQty({});
+    setSendError(null);
+    setSendOpen(true);
+  }
+
+  function openSendFromRequest(row: PendingRestockRequestRow) {
+    const activeIds = new Set(products.map((product) => product.id));
+    const qty: Record<string, number> = {};
+    for (const item of row.items) {
+      if (activeIds.has(item.productId)) {
+        qty[item.productId] = item.requestedQty;
+      }
+    }
+    setSendShiftId(row.shiftId);
+    setSendRequestId(row.id);
+    setSendNote("");
+    setSendQty(qty);
+    setSendError(null);
+    setSendOpen(true);
+  }
+
+  const sendItems = useMemo(
+    () =>
+      Object.entries(sendQty)
+        .filter(([, qty]) => qty > 0)
+        .map(([productId, allocatedQty]) => ({ productId, allocatedQty })),
+    [sendQty],
+  );
+  const sendTotalPcs = sendItems.reduce(
+    (sum, item) => sum + item.allocatedQty,
+    0,
+  );
+
+  async function submitSend(event: React.FormEvent) {
+    event.preventDefault();
+    setSendError(null);
+    if (!sendShiftId) {
+      setSendError("Pilih shift yang sedang berjalan.");
+      return;
+    }
+    if (sendItems.length === 0) {
+      setSendError("Tambahkan minimal satu produk dengan jumlah di atas 0.");
+      return;
+    }
+
+    setSendSaving(true);
+    const result = await apiRequest<{ allocation: { id: string } }>(
+      `/api/admin/shifts/${sendShiftId}/restock`,
+      {
+        method: "POST",
+        json: {
+          items: sendItems,
+          note: sendNote.trim() || undefined,
+          requestId: sendRequestId ?? undefined,
+        },
+      },
+    );
+    setSendSaving(false);
+
+    if (!result.ok) {
+      setSendError(result.error);
+      return;
+    }
+
+    if (sendRequestId) {
+      setRestockRequests((current) =>
+        current.filter((row) => row.id !== sendRequestId),
+      );
+    }
+    toast.success("Restock berhasil dikirim ke shift.");
+    setSendOpen(false);
+    refresh();
+  }
+
+  // ── Tolak request restock ──────────────────────────────────────────────
+  const [rejectTarget, setRejectTarget] =
+    useState<PendingRestockRequestRow | null>(null);
+  const [rejectReason, setRejectReason] = useState("");
+  const [rejectError, setRejectError] = useState<string | null>(null);
+  const [rejectSaving, setRejectSaving] = useState(false);
+
+  function openReject(row: PendingRestockRequestRow) {
+    setRejectTarget(row);
+    setRejectReason("");
+    setRejectError(null);
+  }
+
+  async function submitReject(event: React.FormEvent) {
+    event.preventDefault();
+    if (!rejectTarget) return;
+    setRejectError(null);
+    if (rejectReason.trim().length < 10) {
+      setRejectError("Alasan penolakan minimal 10 karakter.");
+      return;
+    }
+
+    setRejectSaving(true);
+    const result = await apiRequest<{ restockRequest: { id: string } }>(
+      `/api/admin/restock-requests/${rejectTarget.id}/reject`,
+      { method: "POST", json: { reason: rejectReason.trim() } },
+    );
+    setRejectSaving(false);
+
+    if (!result.ok) {
+      setRejectError(result.error);
+      return;
+    }
+
+    setRestockRequests((current) =>
+      current.filter((row) => row.id !== rejectTarget.id),
+    );
+    toast.success("Request restock ditolak.");
+    setRejectTarget(null);
+    refresh();
+  }
+
+  // ── Review selisih terima ───────────────────────────────────────────────
+  const [resolveId, setResolveId] = useState<string | null>(null);
+  const [resolveDetail, setResolveDetail] =
+    useState<AllocationDetail | null>(null);
+  const [resolveLoading, setResolveLoading] = useState(false);
+  const [resolveNote, setResolveNote] = useState("");
+  const [resolveError, setResolveError] = useState<string | null>(null);
+  const [resolveSaving, setResolveSaving] = useState<
+    "APPROVE_STAFF" | "KEEP_ADMIN" | null
+  >(null);
+
+  async function openResolve(row: AllocationAdminRow) {
+    setResolveId(row.id);
+    setResolveDetail(null);
+    setResolveNote("");
+    setResolveError(null);
+    setResolveLoading(true);
+    const detail = await fetchDetail(row.id);
+    setResolveLoading(false);
+    if (!detail) return;
+    setResolveDetail(detail);
+  }
+
+  async function submitResolve(decision: "APPROVE_STAFF" | "KEEP_ADMIN") {
+    if (!resolveId) return;
+    setResolveError(null);
+    setResolveSaving(decision);
+    const result = await apiRequest<{ allocation: { id: string } }>(
+      `/api/admin/allocations/${resolveId}/resolve`,
+      {
+        method: "POST",
+        json: {
+          decision,
+          note: resolveNote.trim() || undefined,
+        },
+      },
+    );
+    setResolveSaving(null);
+
+    if (!result.ok) {
+      setResolveError(result.error);
+      return;
+    }
+
+    toast.success(
+      decision === "APPROVE_STAFF"
+        ? "Angka staf disetujui. Stok shift sudah disesuaikan."
+        : "Angka admin dipertahankan. Stok shift tidak berubah.",
+    );
+    setResolveId(null);
+    setResolveDetail(null);
+    refresh();
+  }
+
+  const filterActive =
+    filters.date !== today || Boolean(filters.status) ||
+    Boolean(filters.branchId) || Boolean(filters.staffId);
+
+  return (
+    <div className="space-y-5 animate-fade-up sm:space-y-6">
+      <PageHeader
+        eyebrow="Operasional"
+        title="Alokasi stok harian"
+        description="Siapkan paket stok untuk staff sebelum shift dibuka. Isi cabang dan/atau staff, lalu bagikan qty produk untuk hari ini."
+        actions={
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+            <Button
+              variant="secondary"
+              onClick={openDirectSend}
+              className="min-h-11 w-full text-sm sm:min-h-9 sm:w-auto"
+            >
+              <Truck className="size-4" />
+              Kirim restock
+            </Button>
+            <Button
+              onClick={openCreate}
+              className="min-h-11 w-full text-sm sm:min-h-9 sm:w-auto"
+            >
+              <Plus className="size-4" />
+              Buat alokasi
+            </Button>
+          </div>
+        }
+      />
+
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-3">
+        <div className="card-flat flex items-center gap-2.5 p-3">
+          <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-[#f8f1e8] text-[#8d7662]">
+            <PackageCheck className="size-4" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-muted-foreground">
+              Paket
+            </p>
+            <p className="font-display text-lg leading-tight font-bold text-ink">
+              {summary.total}
+            </p>
+          </div>
+        </div>
+        <div className="card-flat flex items-center gap-2.5 p-3">
+          <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-sun-soft text-[#a77505]">
+            <ClipboardCheck className="size-4" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-muted-foreground">
+              Menunggu
+            </p>
+            <p className="font-display text-lg leading-tight font-bold text-ink">
+              {summary.pending}
+            </p>
+          </div>
+        </div>
+        <div className="card-flat flex items-center gap-2.5 p-3">
+          <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-berry-soft text-berry">
+            <CircleAlert className="size-4" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-muted-foreground">
+              Selisih
+            </p>
+            <p className="font-display text-lg leading-tight font-bold text-ink">
+              {summary.discrepancy}
+            </p>
+          </div>
+        </div>
+        <div className="card-flat flex items-center gap-2.5 p-3">
+          <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-brand-soft text-brand-dark">
+            <Inbox className="size-4" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-muted-foreground">
+              Request
+            </p>
+            <p className="font-display text-lg leading-tight font-bold text-ink">
+              {summary.restockRequests}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {restockRequests.length > 0 ? (
+        <section className="card overflow-hidden">
+          <div className="flex items-center justify-between gap-2 border-b border-line/80 px-4 py-3.5 sm:px-5">
+            <div className="flex items-center gap-2">
+              <Inbox className="size-4 text-brand" />
+              <div>
+                <h2 className="font-display text-base font-bold text-ink">
+                  Request restock menunggu
+                </h2>
+                <p className="text-xs text-muted-foreground">
+                  Staff meminta tambahan stok untuk shift yang sedang berjalan.
+                </p>
+              </div>
+            </div>
+            <Badge tone="warning" className="shrink-0">
+              {restockRequests.length}
+            </Badge>
+          </div>
+          <div className="divide-y divide-line/70">
+            {restockRequests.map((row) => (
+              <div key={row.id} className="px-4 py-3.5 sm:px-5">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-ink">
+                      {row.staffName} · {row.branchName}
+                    </p>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      Diminta {formatTime(row.createdAt)} · shift buka{" "}
+                      {formatTime(row.shiftOpenedAt)}
+                    </p>
+                    {row.note ? (
+                      <p className="mt-1 rounded-lg bg-[#fff8ef] px-2.5 py-1.5 text-xs leading-relaxed text-[#7d6552]">
+                        “{row.note}”
+                      </p>
+                    ) : null}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      size="sm"
+                      onClick={() => openSendFromRequest(row)}
+                      className="min-h-11 sm:min-h-8"
+                    >
+                      <Send className="size-3.5" />
+                      Kirim restock
+                    </Button>
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      onClick={() => openReject(row)}
+                      className="min-h-11 sm:min-h-8"
+                    >
+                      <XCircle className="size-3.5" />
+                      Tolak
+                    </Button>
+                  </div>
+                </div>
+                <div className="mt-2.5 flex flex-wrap gap-1.5">
+                  {row.items.map((item) => (
+                    <span
+                      key={item.productId}
+                      className="rounded-full border border-line bg-white px-2 py-0.5 text-xs font-semibold text-[#6f5b4c]"
+                    >
+                      {item.productName} ×{item.requestedQty}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      <section className="card p-3.5 sm:p-4">
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+          <Field label="Tanggal alokasi" htmlFor="filter-date">
+            <Input
+              id="filter-date"
+              type="date"
+              value={filters.date}
+              onChange={(event) =>
+                updateFilters({ date: event.target.value })
+              }
+            />
+          </Field>
+          <Field label="Status" htmlFor="filter-status">
+            <Select
+              id="filter-status"
+              value={filters.status}
+              onChange={(event) =>
+                updateFilters({
+                  status: event.target.value as Filters["status"],
+                })
+              }
+            >
+              {STATUS_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Cabang" htmlFor="filter-branch">
+            <Select
+              id="filter-branch"
+              value={filters.branchId}
+              onChange={(event) =>
+                updateFilters({ branchId: event.target.value })
+              }
+            >
+              <option value="">Semua cabang</option>
+              {branches.map((branch) => (
+                <option key={branch.id} value={branch.id}>
+                  {branch.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Staff" htmlFor="filter-staff">
+            <Select
+              id="filter-staff"
+              value={filters.staffId}
+              onChange={(event) =>
+                updateFilters({ staffId: event.target.value })
+              }
+            >
+              <option value="">Semua staff</option>
+              {staff.map((member) => (
+                <option key={member.id} value={member.id}>
+                  {member.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        </div>
+        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-muted-foreground">
+            Menampilkan {allocations.length} paket
+            {loading ? " · memuat…" : ""}
+          </p>
+          {filterActive ? (
+            <button
+              type="button"
+              onClick={() =>
+                updateFilters({
+                  date: today,
+                  status: "",
+                  branchId: "",
+                  staffId: "",
+                })
+              }
+              className="min-h-9 rounded-full px-3 text-xs font-semibold text-brand transition hover:bg-brand-soft"
+            >
+              Reset filter
+            </button>
+          ) : null}
+        </div>
+      </section>
+
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="font-display text-lg font-bold tracking-[-0.01em] text-ink">
+          Daftar alokasi
+        </h2>
+        <span className="text-xs font-semibold text-muted-foreground">
+          {allocations.length} paket
+        </span>
+      </div>
+
+      {allocations.length > 0 ? (
+        <>
+          <section className="card overflow-hidden sm:hidden">
+            <div className="divide-y divide-line/70">
+              {allocations.map((row) => (
+                <div key={row.id} className="p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-ink">
+                        {allocationDateLabel(row.allocationDate)}
+                      </p>
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        {row.itemCount} produk ·{" "}
+                        {formatNumber(row.totalAllocatedQty)} pcs
+                      </p>
+                    </div>
+                    <StatusBadge status={row.status} />
+                  </div>
+                  <div className="mt-2.5">
+                    <Destination row={row} />
+                  </div>
+                  {row.discrepancyNote && row.status === "DISCREPANCY" ? (
+                    <p className="mt-2 rounded-lg bg-berry-soft px-2.5 py-2 text-xs leading-relaxed text-berry">
+                      Lapor staff: {row.discrepancyNote}
+                    </p>
+                  ) : null}
+                  <AllocationActions
+                    row={row}
+                    onOverride={openOverride}
+                    onCancel={openCancel}
+                    onResolve={openResolve}
+                  />
+                </div>
+              ))}
+            </div>
+          </section>
+
+          <section className="card hidden overflow-hidden sm:block">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[860px] text-left text-sm">
+                <thead>
+                  <tr className="border-b border-line/80 bg-[#fffaf3] text-xs font-bold tracking-wide text-muted-foreground uppercase">
+                    <th className="px-4 py-3">Tanggal</th>
+                    <th className="px-4 py-3">Tujuan</th>
+                    <th className="px-4 py-3">Item</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3">Catatan</th>
+                    <th className="px-4 py-3 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line/70">
+                  {allocations.map((row) => (
+                    <tr key={row.id} className="align-top hover:bg-[#fffaf3]">
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        {allocationDateLabel(row.allocationDate)}
+                      </td>
+                      <td className="max-w-[260px] px-4 py-3">
+                        <Destination row={row} />
+                      </td>
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        <span className="font-semibold text-ink">
+                          {row.itemCount} produk
+                        </span>
+                        <span className="block text-xs text-muted-foreground">
+                          {formatNumber(row.totalAllocatedQty)} pcs
+                        </span>
+                      </td>
+                      <td className="px-4 py-3">
+                        <StatusBadge status={row.status} />
+                      </td>
+                      <td className="max-w-[240px] px-4 py-3">
+                        {row.discrepancyNote && row.status === "DISCREPANCY" ? (
+                          <p className="text-xs leading-relaxed text-berry">
+                            {row.discrepancyNote}
+                          </p>
+                        ) : null}
+                        {row.resolveNote ? (
+                          <p className="text-xs leading-relaxed text-muted-foreground">
+                            {row.resolveNote}
+                          </p>
+                        ) : null}
+                        {!row.discrepancyNote && !row.resolveNote ? (
+                          <span className="text-xs text-muted-foreground">—</span>
+                        ) : null}
+                      </td>
+                      <td className="px-4 py-3">
+                        <AllocationActions
+                          row={row}
+                          onOverride={openOverride}
+                          onCancel={openCancel}
+                          onResolve={openResolve}
+                          align="right"
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </>
+      ) : (
+        <section className="card p-4 sm:p-5">
+          <EmptyState
+            icon={<PackageCheck className="size-5" />}
+            title={loading ? "Memuat alokasi…" : "Belum ada alokasi stok"}
+            description="Buat paket alokasi agar staff bisa menerima stok dari admin saat membuka shift."
+            action={
+              <Button
+                onClick={openCreate}
+                className="min-h-11 text-sm sm:min-h-9"
+              >
+                <Plus className="size-3.5" />
+                Buat alokasi pertama
+              </Button>
+            }
+          />
+        </section>
+      )}
+
+      {/* Modal buat alokasi */}
+      <Modal
+        open={createOpen}
+        onClose={() => {
+          if (!createSaving) setCreateOpen(false);
+        }}
+        title="Buat alokasi stok"
+        description="Pintu 1: isi cabang + staff. Pintu 2: cukup salah satu, sisanya dilengkapi staff saat buka shift."
+        size="lg"
+        footer={
+          <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+            <Button
+              variant="secondary"
+              className="min-h-11 sm:min-h-10"
+              onClick={() => setCreateOpen(false)}
+              disabled={createSaving}
+            >
+              Batal
+            </Button>
+            <Button
+              type="submit"
+              form="create-allocation-form"
+              className="min-h-11 sm:min-h-10"
+              loading={createSaving}
+            >
+              Simpan alokasi ({createItems.length} produk ·{" "}
+              {formatNumber(createTotalPcs)} pcs)
+            </Button>
+          </div>
+        }
+      >
+        <form
+          id="create-allocation-form"
+          onSubmit={submitCreate}
+          className="space-y-4"
+        >
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field
+              label="Cabang"
+              htmlFor="create-branch"
+              optional
+              error={createFields.branchId}
+            >
+              <Select
+                id="create-branch"
+                value={createBranchId}
+                onChange={(event) => setCreateBranchId(event.target.value)}
+              >
+                <option value="">Belum ditentukan (Pintu 2)</option>
+                {branches.map((branch) => (
+                  <option key={branch.id} value={branch.id}>
+                    {branch.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field
+              label="Staff"
+              htmlFor="create-staff"
+              optional
+              error={createFields.staffId}
+            >
+              <Select
+                id="create-staff"
+                value={createStaffId}
+                onChange={(event) => setCreateStaffId(event.target.value)}
+              >
+                <option value="">Belum ditentukan (Pintu 2)</option>
+                {staff.map((member) => (
+                  <option key={member.id} value={member.id}>
+                    {member.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field
+              label="Tanggal alokasi"
+              htmlFor="create-date"
+              required
+              error={createFields.allocationDate}
+            >
+              <Input
+                id="create-date"
+                type="date"
+                value={createDate}
+                onChange={(event) => setCreateDate(event.target.value)}
+              />
+            </Field>
+            <Field
+              label="Catatan"
+              htmlFor="create-note"
+              optional
+              error={createFields.note}
+            >
+              <Input
+                id="create-note"
+                value={createNote}
+                onChange={(event) => setCreateNote(event.target.value)}
+                placeholder="mis. Titipan untuk shift pagi"
+                maxLength={300}
+              />
+            </Field>
+          </div>
+
+          <div className="flex flex-col gap-2 rounded-xl border border-line bg-[#fffaf3] px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-2">
+              <CalendarDays className="mt-0.5 size-4 shrink-0 text-[#a98f79]" />
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                Tombol salin mengambil qty dari alokasi terakhir sebelum tanggal
+                ini untuk tujuan yang sama.
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={copyYesterday}
+              loading={copying}
+              className="min-h-11 shrink-0 sm:min-h-9"
+            >
+              <Copy className="size-3.5" />
+              Salin dari kemarin
+            </Button>
+          </div>
+
+          <div>
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <p className="text-sm font-bold text-ink">Qty per produk</p>
+              <p className="text-xs text-muted-foreground">
+                {formatNumber(createTotalPcs)} pcs total
+              </p>
+            </div>
+            <ProductQtyEditor
+              products={products}
+              qty={createQty}
+              onQtyChange={(productId, value) =>
+                setCreateQty((current) => ({ ...current, [productId]: value }))
+              }
+            />
+          </div>
+
+          {createError ? (
+            <div className="flex items-start gap-2 rounded-xl bg-berry-soft px-3 py-2.5 text-sm leading-relaxed text-berry">
+              <CircleAlert className="mt-0.5 size-4 shrink-0" />
+              <span>{createError}</span>
+            </div>
+          ) : null}
+        </form>
+      </Modal>
+
+      {/* Modal override */}
+      <Modal
+        open={Boolean(overrideId)}
+        onClose={() => {
+          if (!overrideSaving) {
+            setOverrideId(null);
+            setOverrideDetail(null);
+          }
+        }}
+        title="Override alokasi stok"
+        description={
+          overrideDetail
+            ? `Alokasi ${allocationDateLabel(overrideDetail.allocationDate)} masih PENDING dan boleh diubah.`
+            : "Mengambil rincian alokasi…"
+        }
+        size="lg"
+        footer={
+          <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+            <Button
+              variant="secondary"
+              className="min-h-11 sm:min-h-10"
+              onClick={() => setOverrideId(null)}
+              disabled={overrideSaving}
+            >
+              Batal
+            </Button>
+            <Button
+              type="submit"
+              form="override-allocation-form"
+              className="min-h-11 sm:min-h-10"
+              loading={overrideSaving}
+              disabled={overrideLoading || !overrideDetail}
+            >
+              Simpan perubahan
+            </Button>
+          </div>
+        }
+      >
+        {overrideLoading ? (
+          <p className="py-8 text-center text-sm text-muted-foreground">
+            Memuat rincian alokasi…
+          </p>
+        ) : overrideDetail ? (
+          <form
+            id="override-allocation-form"
+            onSubmit={submitOverride}
+            className="space-y-4"
+          >
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Cabang" htmlFor="override-branch" optional>
+                <Select
+                  id="override-branch"
+                  value={overrideBranchId}
+                  onChange={(event) => setOverrideBranchId(event.target.value)}
+                >
+                  <option value="">Belum ditentukan (Pintu 2)</option>
+                  {branches.map((branch) => (
+                    <option key={branch.id} value={branch.id}>
+                      {branch.name}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label="Staff" htmlFor="override-staff" optional>
+                <Select
+                  id="override-staff"
+                  value={overrideStaffId}
+                  onChange={(event) => setOverrideStaffId(event.target.value)}
+                >
+                  <option value="">Belum ditentukan (Pintu 2)</option>
+                  {staff.map((member) => (
+                    <option key={member.id} value={member.id}>
+                      {member.name}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            </div>
+            <Field label="Catatan" htmlFor="override-note" optional>
+              <Input
+                id="override-note"
+                value={overrideNote}
+                onChange={(event) => setOverrideNote(event.target.value)}
+                placeholder="Catatan untuk staff"
+                maxLength={300}
+              />
+            </Field>
+            <div>
+              <p className="mb-2 text-sm font-bold text-ink">Qty per produk</p>
+              <ProductQtyEditor
+                products={overrideProducts}
+                qty={overrideQty}
+                onQtyChange={(productId, value) =>
+                  setOverrideQty((current) => ({
+                    ...current,
+                    [productId]: value,
+                  }))
+                }
+              />
+            </div>
+            {overrideError ? (
+              <div className="flex items-start gap-2 rounded-xl bg-berry-soft px-3 py-2.5 text-sm leading-relaxed text-berry">
+                <CircleAlert className="mt-0.5 size-4 shrink-0" />
+                <span>{overrideError}</span>
+              </div>
+            ) : null}
+          </form>
+        ) : (
+          <p className="py-8 text-center text-sm text-berry">
+            Rincian alokasi gagal dimuat. Tutup lalu coba lagi.
+          </p>
+        )}
+      </Modal>
+
+      {/* Modal batalkan */}
+      <Modal
+        open={Boolean(cancelTarget)}
+        onClose={() => {
+          if (!cancelSaving) setCancelTarget(null);
+        }}
+        title="Batalkan alokasi stok"
+        description="Alokasi yang dibatalkan tidak bisa dipakai staff untuk membuka shift."
+        size="sm"
+        footer={
+          <div className="flex gap-2">
+            <Button
+              variant="secondary"
+              className="flex-1"
+              onClick={() => setCancelTarget(null)}
+              disabled={cancelSaving}
+            >
+              Kembali
+            </Button>
+            <Button
+              type="submit"
+              form="cancel-allocation-form"
+              variant="danger"
+              className="flex-1"
+              loading={cancelSaving}
+            >
+              Batalkan alokasi
+            </Button>
+          </div>
+        }
+      >
+        <form
+          id="cancel-allocation-form"
+          onSubmit={submitCancel}
+          className="space-y-3"
+        >
+          {cancelTarget ? (
+            <div className="rounded-xl border border-line bg-[#fffaf3] px-3.5 py-3 text-sm">
+              <p className="font-semibold text-ink">
+                {allocationDateLabel(cancelTarget.allocationDate)}
+              </p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                {cancelTarget.branchName ?? "Cabang belum ditentukan"} ·{" "}
+                {cancelTarget.staffName ?? "Staff belum ditentukan"} ·{" "}
+                {cancelTarget.itemCount} produk
+              </p>
+            </div>
+          ) : null}
+          <Field label="Alasan pembatalan" htmlFor="cancel-reason" required>
+            <Textarea
+              id="cancel-reason"
+              value={cancelReason}
+              onChange={(event) => setCancelReason(event.target.value)}
+              placeholder="Jelaskan alasan, minimal 10 karakter…"
+              maxLength={300}
+            />
+          </Field>
+          {cancelError ? (
+            <div className="flex items-start gap-2 rounded-xl bg-berry-soft px-3 py-2.5 text-sm leading-relaxed text-berry">
+              <CircleAlert className="mt-0.5 size-4 shrink-0" />
+              <span>{cancelError}</span>
+            </div>
+          ) : null}
+        </form>
+      </Modal>
+
+      {/* Modal kirim restock */}
+      <Modal
+        open={sendOpen}
+        onClose={() => {
+          if (!sendSaving) setSendOpen(false);
+        }}
+        title={sendRequestId ? "Kirim restock dari request" : "Kirim restock langsung"}
+        description="Kirim tambahan stok ke shift yang sedang berjalan. Qty bisa diubah sebelum dikirim."
+        size="lg"
+        footer={
+          <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+            <Button
+              variant="secondary"
+              className="min-h-11 sm:min-h-10"
+              onClick={() => setSendOpen(false)}
+              disabled={sendSaving}
+            >
+              Batal
+            </Button>
+            <Button
+              type="submit"
+              form="send-restock-form"
+              className="min-h-11 sm:min-h-10"
+              loading={sendSaving}
+            >
+              <Send className="size-4" />
+              Kirim ({sendItems.length} produk · {formatNumber(sendTotalPcs)} pcs)
+            </Button>
+          </div>
+        }
+      >
+        <form id="send-restock-form" onSubmit={submitSend} className="space-y-4">
+          {sendRequestId ? (
+            <div className="rounded-xl border border-line bg-[#fffaf3] px-3.5 py-3 text-sm">
+              <p className="font-semibold text-ink">Menjawab request staff</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Shift & tujuan sudah terkunci. Ubah qty bila stok tersedia
+                berbeda dari permintaan.
+              </p>
+            </div>
+          ) : (
+            <Field label="Shift tujuan" htmlFor="send-shift" required>
+              <Select
+                id="send-shift"
+                value={sendShiftId}
+                onChange={(event) => setSendShiftId(event.target.value)}
+              >
+                <option value="">Pilih shift yang sedang berjalan</option>
+                {openShifts.map((shift) => (
+                  <option key={shift.id} value={shift.id}>
+                    {shift.branchName} · {shift.staffName} · buka{" "}
+                    {formatTime(shift.openedAt)}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          )}
+
+          <Field label="Catatan" htmlFor="send-note" optional>
+            <Input
+              id="send-note"
+              value={sendNote}
+              onChange={(event) => setSendNote(event.target.value)}
+              placeholder="mis. Kirim tambahan dari dapur"
+              maxLength={300}
+            />
+          </Field>
+
+          <div>
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <p className="text-sm font-bold text-ink">Qty per produk</p>
+              <p className="text-xs text-muted-foreground">
+                {formatNumber(sendTotalPcs)} pcs total
+              </p>
+            </div>
+            <ProductQtyEditor
+              products={products}
+              qty={sendQty}
+              onQtyChange={(productId, value) =>
+                setSendQty((current) => ({ ...current, [productId]: value }))
+              }
+            />
+          </div>
+
+          {sendError ? (
+            <div className="flex items-start gap-2 rounded-xl bg-berry-soft px-3 py-2.5 text-sm leading-relaxed text-berry">
+              <CircleAlert className="mt-0.5 size-4 shrink-0" />
+              <span>{sendError}</span>
+            </div>
+          ) : null}
+        </form>
+      </Modal>
+
+      {/* Modal tolak request restock */}
+      <Modal
+        open={Boolean(rejectTarget)}
+        onClose={() => {
+          if (!rejectSaving) setRejectTarget(null);
+        }}
+        title="Tolak request restock"
+        description="Staff akan melihat request ini sudah ditolak dan tidak bisa menerima stok."
+        size="sm"
+        footer={
+          <div className="flex gap-2">
+            <Button
+              variant="secondary"
+              className="flex-1"
+              onClick={() => setRejectTarget(null)}
+              disabled={rejectSaving}
+            >
+              Kembali
+            </Button>
+            <Button
+              type="submit"
+              form="reject-restock-form"
+              variant="danger"
+              className="flex-1"
+              loading={rejectSaving}
+            >
+              Tolak request
+            </Button>
+          </div>
+        }
+      >
+        <form
+          id="reject-restock-form"
+          onSubmit={submitReject}
+          className="space-y-3"
+        >
+          {rejectTarget ? (
+            <div className="rounded-xl border border-line bg-[#fffaf3] px-3.5 py-3 text-sm">
+              <p className="font-semibold text-ink">
+                {rejectTarget.staffName} · {rejectTarget.branchName}
+              </p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                {rejectTarget.items
+                  .map((item) => `${item.productName} ×${item.requestedQty}`)
+                  .join(", ")}
+              </p>
+            </div>
+          ) : null}
+          <Field label="Alasan penolakan" htmlFor="reject-reason" required>
+            <Textarea
+              id="reject-reason"
+              value={rejectReason}
+              onChange={(event) => setRejectReason(event.target.value)}
+              placeholder="Jelaskan alasan, minimal 10 karakter…"
+              maxLength={300}
+            />
+          </Field>
+          {rejectError ? (
+            <div className="flex items-start gap-2 rounded-xl bg-berry-soft px-3 py-2.5 text-sm leading-relaxed text-berry">
+              <CircleAlert className="mt-0.5 size-4 shrink-0" />
+              <span>{rejectError}</span>
+            </div>
+          ) : null}
+        </form>
+      </Modal>
+
+      {/* Modal review selisih */}
+      <Modal
+        open={Boolean(resolveId)}
+        onClose={() => {
+          if (!resolveSaving) {
+            setResolveId(null);
+            setResolveDetail(null);
+          }
+        }}
+        title="Review selisih terima"
+        description={
+          resolveDetail
+            ? "Bandingkan angka admin dengan laporan fisik staff sebelum memilih keputusan."
+            : "Mengambil rincian selisih…"
+        }
+        size="lg"
+        footer={
+          <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+            <Button
+              variant="secondary"
+              className="min-h-11 sm:min-h-10"
+              onClick={() => setResolveId(null)}
+              disabled={Boolean(resolveSaving)}
+            >
+              Tutup
+            </Button>
+            <Button
+              variant="dark"
+              className="min-h-11 sm:min-h-10"
+              onClick={() => submitResolve("KEEP_ADMIN")}
+              loading={resolveSaving === "KEEP_ADMIN"}
+              disabled={Boolean(resolveSaving) || resolveLoading || !resolveDetail}
+            >
+              Pertahankan Angka Admin
+            </Button>
+            <Button
+              className="min-h-11 sm:min-h-10"
+              onClick={() => submitResolve("APPROVE_STAFF")}
+              loading={resolveSaving === "APPROVE_STAFF"}
+              disabled={Boolean(resolveSaving) || resolveLoading || !resolveDetail}
+            >
+              <Check className="size-4" />
+              Setujui Angka Staff
+            </Button>
+          </div>
+        }
+      >
+        {resolveLoading ? (
+          <p className="py-8 text-center text-sm text-muted-foreground">
+            Memuat rincian selisih…
+          </p>
+        ) : resolveDetail ? (
+          <div className="space-y-4">
+            <div className="rounded-xl border border-sun/30 bg-sun-soft px-3.5 py-3">
+              <p className="text-sm font-bold text-[#8a6107]">
+                Stok kasir tetap memakai angka admin
+              </p>
+              <p className="mt-0.5 text-xs leading-relaxed text-[#8a6107]">
+                Angka staff baru dipakai setelah tombol Setujui Angka Staff
+                berhasil. Jika qty sudah terlanjur terjual melebihi angka staff,
+                sistem akan menolak dengan aman.
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-line bg-[#fffaf3] px-3.5 py-3">
+              <p className="text-xs font-bold tracking-wide text-muted-foreground uppercase">
+                Catatan selisih dari staff
+              </p>
+              <p className="mt-1 text-sm leading-relaxed text-ink">
+                {resolveDetail.discrepancyNote ??
+                  "Staff tidak menuliskan catatan tambahan."}
+              </p>
+            </div>
+
+            <div className="hidden overflow-x-auto sm:block">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b border-line text-xs font-bold tracking-wide text-muted-foreground uppercase">
+                    <th className="py-2 pr-3">Produk</th>
+                    <th className="px-3 py-2 text-right">Admin</th>
+                    <th className="px-3 py-2 text-right">Lapor Staff</th>
+                    <th className="px-3 py-2 text-right">Selisih</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line/70">
+                  {resolveDetail.items.map((item) => {
+                    const reported = item.reportedQty;
+                    const diff =
+                      reported === null ? null : reported - item.allocatedQty;
+                    return (
+                      <tr key={item.id}>
+                        <td className="py-2 pr-3 font-medium text-ink">
+                          {item.productName}
+                        </td>
+                        <td className="px-3 py-2 text-right">
+                          {formatNumber(item.allocatedQty)}
+                        </td>
+                        <td className="px-3 py-2 text-right font-semibold">
+                          {reported === null ? "—" : formatNumber(reported)}
+                        </td>
+                        <td
+                          className={cn(
+                            "px-3 py-2 text-right font-bold",
+                            diff === null || diff === 0
+                              ? "text-muted-foreground"
+                              : "text-berry",
+                          )}
+                        >
+                          {diff === null
+                            ? "—"
+                            : `${diff > 0 ? "+" : ""}${formatNumber(diff)}`}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="space-y-2 sm:hidden">
+              {resolveDetail.items.map((item) => {
+                const reported = item.reportedQty;
+                const diff =
+                  reported === null ? null : reported - item.allocatedQty;
+                return (
+                  <div
+                    key={item.id}
+                    className="rounded-xl border border-line bg-white px-3 py-2.5"
+                  >
+                    <p className="text-sm font-semibold text-ink">
+                      {item.productName}
+                    </p>
+                    <div className="mt-1 flex items-center justify-between text-xs">
+                      <span className="text-muted-foreground">
+                        Admin <strong>{item.allocatedQty}</strong> · Staff{" "}
+                        <strong>{reported === null ? "—" : reported}</strong>
+                      </span>
+                      <span
+                        className={cn(
+                          "font-bold",
+                          diff === null || diff === 0
+                            ? "text-muted-foreground"
+                            : "text-berry",
+                        )}
+                      >
+                        {diff === null
+                          ? "—"
+                          : `Selisih ${diff > 0 ? "+" : ""}${diff}`}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <Field label="Catatan resolusi" htmlFor="resolve-note" optional>
+              <Textarea
+                id="resolve-note"
+                value={resolveNote}
+                onChange={(event) => setResolveNote(event.target.value)}
+                placeholder="mis. Barang kurang 2 pcs karena rusak saat dibawa"
+                maxLength={300}
+              />
+            </Field>
+
+            {resolveError ? (
+              <div className="flex items-start gap-2 rounded-xl bg-berry-soft px-3 py-2.5 text-sm leading-relaxed text-berry">
+                <CircleAlert className="mt-0.5 size-4 shrink-0" />
+                <span>{resolveError}</span>
+              </div>
+            ) : null}
+          </div>
+        ) : (
+          <p className="py-8 text-center text-sm text-berry">
+            Rincian selisih gagal dimuat. Tutup lalu coba lagi.
+          </p>
+        )}
+      </Modal>
+    </div>
+  );
+}
+
+function AllocationActions({
+  row,
+  onOverride,
+  onCancel,
+  onResolve,
+  align = "left",
+}: {
+  row: AllocationAdminRow;
+  onOverride: (row: AllocationAdminRow) => void;
+  onCancel: (row: AllocationAdminRow) => void;
+  onResolve: (row: AllocationAdminRow) => void;
+  align?: "left" | "right";
+}) {
+  return (
+    <div
+      className={cn(
+        "mt-3 flex flex-wrap items-center gap-2 sm:mt-0",
+        align === "right" && "justify-end",
+      )}
+    >
+      {row.status === "PENDING" ? (
+        <>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => onOverride(row)}
+            className="min-h-11 sm:min-h-8"
+          >
+            Override
+          </Button>
+          <Button
+            variant="danger"
+            size="sm"
+            onClick={() => onCancel(row)}
+            className="min-h-11 sm:min-h-8"
+          >
+            Batalkan
+          </Button>
+        </>
+      ) : null}
+      {row.status === "DISCREPANCY" ? (
+        <Button
+          variant="dark"
+          size="sm"
+          onClick={() => onResolve(row)}
+          className="min-h-11 sm:min-h-8"
+        >
+          Review selisih
+        </Button>
+      ) : null}
+      {row.shiftId ? (
+        <Link
+          href={`/shifts/${row.shiftId}`}
+          className="inline-flex min-h-11 items-center rounded-lg px-2.5 text-xs font-semibold text-brand transition hover:bg-brand-soft sm:min-h-8"
+        >
+          Lihat shift
+        </Link>
+      ) : null}
+    </div>
+  );
+}

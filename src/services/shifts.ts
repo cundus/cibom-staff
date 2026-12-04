@@ -1,6 +1,6 @@
-import { and, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import type { z } from "zod";
-import { db } from "@/db";
+import { db, type DbExecutor } from "@/db";
 import {
   branches,
   expenseCategories,
@@ -8,10 +8,13 @@ import {
   shiftExpenses,
   shiftStock,
   shifts,
+  stockAllocationItems,
+  stockAllocations,
   transactions,
 } from "@/db/schema";
 import { effectiveExpenseLimit } from "@/lib/expense-rules";
 import { formatRupiah } from "@/lib/format";
+import { isProofKeyInFolder } from "@/lib/proof-image";
 import { calculateExpectedCash } from "@/lib/shift-cash";
 import type {
   closeShiftSchema,
@@ -41,9 +44,188 @@ const ALREADY_OPEN =
   "Kamu masih punya shift yang berjalan. Tutup dulu sebelum membuka shift baru.";
 
 /**
+ * Buka shift dari paket alokasi admin (H03). Baris alokasi dikunci supaya
+ * tidak bisa dipakai dua staff sekaligus. Stok aktif SELALU memakai angka
+ * admin (`allocatedQty`); laporan selisih hanya disimpan sebagai
+ * `reportedQty` sampai admin menyetujuinya.
+ */
+async function openShiftFromAllocation(
+  tx: DbExecutor,
+  staffId: string,
+  input: OpenShiftInput,
+  allocationId: string,
+) {
+  const [allocation] = await tx
+    .select()
+    .from(stockAllocations)
+    .where(eq(stockAllocations.id, allocationId))
+    .for("update")
+    .limit(1);
+
+  if (!allocation) {
+    throw new ServiceError("Paket alokasi stok tidak ditemukan.", 404);
+  }
+  if (allocation.status !== "PENDING") {
+    throw new ServiceError(
+      "Paket alokasi stok ini sudah dipakai, dibatalkan, atau sedang menunggu resolusi.",
+      409,
+    );
+  }
+  if (allocation.type !== "INITIAL") {
+    throw new ServiceError(
+      "Alokasi ini adalah kiriman restock, bukan paket buka shift.",
+      409,
+    );
+  }
+  if (allocation.staffId && allocation.staffId !== staffId) {
+    throw new ServiceError("Paket alokasi stok ini milik staff lain.", 403);
+  }
+
+  // Pintu 2: cabang yang belum ditentukan admin dilengkapi dari pilihan staff.
+  const branchId = allocation.branchId ?? input.branchId ?? null;
+  if (!branchId) {
+    throw new ServiceError("Pilih cabang tempat shift ini dibuka.", 400, {
+      branchId: "Pilih cabang",
+    });
+  }
+  if (allocation.branchId && input.branchId && allocation.branchId !== input.branchId) {
+    throw new ServiceError(
+      "Paket alokasi ini sudah terkunci untuk cabang lain.",
+      409,
+    );
+  }
+
+  const [branch] = await tx
+    .select({ id: branches.id })
+    .from(branches)
+    .where(and(eq(branches.id, branchId), eq(branches.isActive, true)))
+    .limit(1);
+  if (!branch) {
+    throw new ServiceError("Cabang tidak ditemukan atau sudah nonaktif.", 400);
+  }
+
+  const items = await tx
+    .select({
+      id: stockAllocationItems.id,
+      productId: stockAllocationItems.productId,
+      productName: stockAllocationItems.productName,
+      unitPrice: stockAllocationItems.unitPrice,
+      unitHpp: stockAllocationItems.unitHpp,
+      allocatedQty: stockAllocationItems.allocatedQty,
+      category: products.category,
+    })
+    .from(stockAllocationItems)
+    .leftJoin(products, eq(products.id, stockAllocationItems.productId))
+    .where(eq(stockAllocationItems.allocationId, allocationId))
+    .orderBy(asc(stockAllocationItems.productName));
+  if (items.length === 0) {
+    throw new ServiceError("Paket alokasi ini tidak memiliki item stok.", 409);
+  }
+
+  const itemByProduct = new Map(items.map((item) => [item.productId, item]));
+  const reportedByProduct = new Map<
+    string,
+    { reportedQty: number; note?: string }
+  >();
+  for (const discrepancy of input.discrepancies ?? []) {
+    const item = itemByProduct.get(discrepancy.productId);
+    if (!item) {
+      throw new ServiceError(
+        "Ada produk yang dilaporkan selisih tetapi tidak termasuk paket alokasi.",
+        400,
+        { discrepancies: "Periksa kembali produk yang dilaporkan" },
+      );
+    }
+    if (reportedByProduct.has(discrepancy.productId)) {
+      throw new ServiceError(
+        `Produk ${item.productName} dilaporkan lebih dari sekali.`,
+        400,
+      );
+    }
+    reportedByProduct.set(discrepancy.productId, {
+      reportedQty: discrepancy.reportedQty,
+      note: discrepancy.note,
+    });
+  }
+
+  const discrepancyEntries = items.filter((item) => {
+    const reported = reportedByProduct.get(item.productId);
+    return reported !== undefined && reported.reportedQty !== item.allocatedQty;
+  });
+  const hasDiscrepancy = discrepancyEntries.length > 0;
+
+  const [shift] = await tx
+    .insert(shifts)
+    .values({
+      staffId,
+      branchId,
+      openingCash: input.openingCash,
+      status: "OPEN",
+      isFallbackAllocation: false,
+    })
+    .returning({ id: shifts.id });
+
+  await tx.insert(shiftStock).values(
+    items.map((item, index) => ({
+      shiftId: shift.id,
+      productId: item.productId,
+      productName: item.productName,
+      category: item.category ?? "Snack",
+      // Snapshot dari alokasi admin, bukan dari request staff.
+      unitPrice: item.unitPrice,
+      unitHpp: item.unitHpp,
+      // Aturan kunci: stok kasir tetap memakai angka admin.
+      openingStock: item.allocatedQty,
+      sortOrder: index,
+    })),
+  );
+
+  for (const [productId, reported] of reportedByProduct) {
+    await tx
+      .update(stockAllocationItems)
+      .set({ reportedQty: reported.reportedQty })
+      .where(
+        and(
+          eq(stockAllocationItems.allocationId, allocationId),
+          eq(stockAllocationItems.productId, productId),
+        ),
+      );
+  }
+
+  const receivedAt = new Date();
+  const notes = discrepancyEntries
+    .map((item) => reportedByProduct.get(item.productId)?.note?.trim())
+    .filter((note): note is string => Boolean(note));
+  const discrepancyNote = hasDiscrepancy
+    ? notes.join("; ") || "Laporan selisih terima staff"
+    : null;
+
+  await tx
+    .update(stockAllocations)
+    .set({
+      branchId,
+      staffId,
+      shiftId: shift.id,
+      status: hasDiscrepancy ? "DISCREPANCY" : "RECEIVED",
+      receivedById: staffId,
+      receivedAt,
+      discrepancyNote,
+      updatedAt: receivedAt,
+    })
+    .where(eq(stockAllocations.id, allocationId));
+
+  return shift.id;
+}
+
+/**
  * Buka shift baru untuk staff: validasi cabang & produk aktif, lalu simpan
  * shift beserta stok awal. Satu staff hanya boleh punya satu shift OPEN
  * (dijaga juga oleh partial unique index).
+ *
+ * Dua mode (H03):
+ * - `allocationId` diisi → pakai paket alokasi admin (Pintu 1/2).
+ * - `allocationId` kosong → fallback darurat manual, ditandai
+ *   `isFallbackAllocation` dan dicatat di audit log.
  */
 export async function openShift(staffId: string, input: OpenShiftInput) {
   try {
@@ -55,17 +237,36 @@ export async function openShift(staffId: string, input: OpenShiftInput) {
         .limit(1);
       if (active) throw new ServiceError(ALREADY_OPEN, 409);
 
+      if (input.allocationId) {
+        return await openShiftFromAllocation(
+          tx,
+          staffId,
+          input,
+          input.allocationId,
+        );
+      }
+
+      // ── Mode fallback darurat (manual) ─────────────────────────────────
+      const branchId = input.branchId;
+      const items = input.items;
+      if (!branchId || !items || items.length === 0) {
+        throw new ServiceError(
+          "Lengkapi cabang dan daftar produk untuk membuka shift manual.",
+          400,
+        );
+      }
+
       const [branch] = await tx
         .select({ id: branches.id })
         .from(branches)
-        .where(and(eq(branches.id, input.branchId), eq(branches.isActive, true)))
+        .where(and(eq(branches.id, branchId), eq(branches.isActive, true)))
         .limit(1);
       if (!branch) {
         throw new ServiceError("Cabang tidak ditemukan atau sudah nonaktif.");
       }
 
-      const uniqueIds = [...new Set(input.items.map((item) => item.productId))];
-      if (uniqueIds.length !== input.items.length) {
+      const uniqueIds = [...new Set(items.map((item) => item.productId))];
+      if (uniqueIds.length !== items.length) {
         throw new ServiceError("Ada produk yang dipilih lebih dari sekali.");
       }
 
@@ -90,14 +291,15 @@ export async function openShift(staffId: string, input: OpenShiftInput) {
         .insert(shifts)
         .values({
           staffId,
-          branchId: input.branchId,
+          branchId,
           openingCash: input.openingCash,
           status: "OPEN",
+          isFallbackAllocation: true,
         })
         .returning({ id: shifts.id });
 
       await tx.insert(shiftStock).values(
-        input.items.map((item, index) => {
+        items.map((item, index) => {
           const product = productById.get(item.productId)!;
           return {
             shiftId: shift.id,
@@ -112,6 +314,27 @@ export async function openShift(staffId: string, input: OpenShiftInput) {
             sortOrder: index,
           };
         }),
+      );
+
+      await recordAudit(
+        {
+          actorId: staffId,
+          action: AUDIT_ACTIONS.ALLOCATION_FALLBACK,
+          entityType: AUDIT_ENTITY_TYPES.SHIFT,
+          entityId: shift.id,
+          reason: "Buka shift manual tanpa alokasi admin",
+          before: { allocationId: null },
+          after: {
+            shiftId: shift.id,
+            branchId,
+            isFallbackAllocation: true,
+            items: items.map((item) => ({
+              productId: item.productId,
+              openingStock: item.openingStock,
+            })),
+          },
+        },
+        tx,
       );
 
       return shift.id;
@@ -152,6 +375,18 @@ export async function closeShift(
     );
     const cashDifference = input.closingCash - expectedCash;
 
+    if (
+      input.stockCounts &&
+      input.stockCounts.some((item) => item.wasteQty > 0) &&
+      !input.notes?.trim()
+    ) {
+      throw new ServiceError(
+        "Tulis catatan shift untuk menjelaskan barang rusak/waste.",
+        400,
+        { notes: "Wajib diisi bila ada waste" },
+      );
+    }
+
     if (input.stockCounts && input.stockCounts.length > 0) {
       const existingStock = await tx
         .select({ id: shiftStock.id })
@@ -171,7 +406,10 @@ export async function closeShift(
       for (const item of input.stockCounts) {
         await tx
           .update(shiftStock)
-          .set({ physicalStock: item.physicalStock })
+          .set({
+            physicalStock: item.physicalStock,
+            wasteQty: item.wasteQty,
+          })
           .where(eq(shiftStock.id, item.shiftStockId));
       }
     }
@@ -359,13 +597,27 @@ export async function forceCloseShift(
     );
     const cashDifference = input.closingCash - expectedCash;
 
+    if (
+      input.stockCounts &&
+      input.stockCounts.some((item) => item.wasteQty > 0) &&
+      !input.notes?.trim()
+    ) {
+      throw new ServiceError(
+        "Tulis catatan shift untuk menjelaskan barang rusak/waste.",
+        400,
+        { notes: "Wajib diisi bila ada waste" },
+      );
+    }
+
     const stockBefore = await tx
       .select({
         id: shiftStock.id,
         productName: shiftStock.productName,
         openingStock: shiftStock.openingStock,
+        restockedQty: shiftStock.restockedQty,
         soldQty: shiftStock.soldQty,
         physicalStock: shiftStock.physicalStock,
+        wasteQty: shiftStock.wasteQty,
       })
       .from(shiftStock)
       .where(eq(shiftStock.shiftId, shiftId));
@@ -385,7 +637,10 @@ export async function forceCloseShift(
       for (const item of input.stockCounts) {
         await tx
           .update(shiftStock)
-          .set({ physicalStock: item.physicalStock })
+          .set({
+            physicalStock: item.physicalStock,
+            wasteQty: item.wasteQty,
+          })
           .where(eq(shiftStock.id, item.shiftStockId));
       }
     }
@@ -537,8 +792,10 @@ export async function reopenShift(
           id: shiftStock.id,
           productName: shiftStock.productName,
           openingStock: shiftStock.openingStock,
+          restockedQty: shiftStock.restockedQty,
           soldQty: shiftStock.soldQty,
           physicalStock: shiftStock.physicalStock,
+          wasteQty: shiftStock.wasteQty,
         })
         .from(shiftStock)
         .where(eq(shiftStock.shiftId, shiftId));
@@ -577,7 +834,7 @@ export async function reopenShift(
 
       await tx
         .update(shiftStock)
-        .set({ physicalStock: null })
+        .set({ physicalStock: null, wasteQty: 0 })
         .where(eq(shiftStock.shiftId, shiftId));
 
       await recordAudit(
@@ -679,6 +936,7 @@ export async function addShiftExpense(
           categoryName: expenseCategories.name,
           description: shiftExpenses.description,
           amount: shiftExpenses.amount,
+          receiptPhotoKey: shiftExpenses.receiptPhotoKey,
           isAboveLimit: shiftExpenses.isAboveLimit,
           limitReason: shiftExpenses.limitReason,
           status: shiftExpenses.status,
@@ -717,6 +975,19 @@ export async function addShiftExpense(
         categoryId: "Pilih kategori lain",
       });
     }
+
+    const receiptPhotoKey = input.receiptPhotoKey ?? null;
+    if (receiptPhotoKey && !isProofKeyInFolder(receiptPhotoKey, "expenses")) {
+      throw new ServiceError("Foto struk pengeluaran tidak valid.", 400, {
+        receiptPhotoKey: "Unggah ulang foto struk.",
+      });
+    }
+    if (category.requireReceiptPhoto && !receiptPhotoKey) {
+      throw new ServiceError("Kategori ini mewajibkan foto struk.", 400, {
+        receiptPhotoKey: "Foto struk wajib diunggah.",
+      });
+    }
+
     const limit = effectiveExpenseLimit(category.maxAmount);
     const isAboveLimit = input.amount > limit;
     if (isAboveLimit && (!input.limitReason || input.limitReason.length < 5)) {
@@ -733,6 +1004,7 @@ export async function addShiftExpense(
         categoryId: input.categoryId,
         description: input.description,
         amount: input.amount,
+        receiptPhotoKey,
         isAboveLimit,
         limitReason: isAboveLimit ? (input.limitReason ?? null) : null,
         idempotencyKey,
@@ -746,6 +1018,7 @@ export async function addShiftExpense(
         categoryName: category.name,
         description: created.description,
         amount: created.amount,
+        receiptPhotoKey: created.receiptPhotoKey,
         isAboveLimit: created.isAboveLimit,
         limitReason: created.limitReason,
         status: created.status,
@@ -776,6 +1049,11 @@ export async function verifyShiftSettlement(
         status: shifts.status,
         openingCash: shifts.openingCash,
         settlementStatus: shifts.settlementStatus,
+        actualSettlement: shifts.actualSettlement,
+        settledAt: shifts.settledAt,
+        settledById: shifts.settledById,
+        settlementReceivedDate: shifts.settlementReceivedDate,
+        settlementNote: shifts.settlementNote,
       })
       .from(shifts)
       .where(eq(shifts.id, shiftId))
@@ -821,13 +1099,17 @@ export async function verifyShiftSettlement(
       );
     }
 
+    const settledAt = new Date();
+    const settlementReceivedDate = input.receivedDate ?? settledAt;
+
     const [updated] = await tx
       .update(shifts)
       .set({
         actualSettlement: input.actualSettlement,
         settlementStatus: "VERIFIED",
         settledById: adminId,
-        settledAt: new Date(),
+        settledAt,
+        settlementReceivedDate,
         settlementNote: input.note?.trim() || null,
       })
       .where(
@@ -839,17 +1121,51 @@ export async function verifyShiftSettlement(
         settlementStatus: shifts.settlementStatus,
         settlementNote: shifts.settlementNote,
         settledAt: shifts.settledAt,
+        settlementReceivedDate: shifts.settlementReceivedDate,
       });
 
     if (!updated) {
       throw new ServiceError("Setoran shift ini baru saja diproses.", 409);
     }
 
+    await recordAudit(
+      {
+        actorId: adminId,
+        action: AUDIT_ACTIONS.SETTLEMENT_VERIFY,
+        entityType: AUDIT_ENTITY_TYPES.SHIFT,
+        entityId: shiftId,
+        reason: input.note?.trim() || "Verifikasi setoran shift",
+        before: {
+          settlementStatus: shift.settlementStatus,
+          actualSettlement: shift.actualSettlement,
+          settledAt: shift.settledAt?.toISOString() ?? null,
+          settledById: shift.settledById,
+          settlementReceivedDate:
+            shift.settlementReceivedDate?.toISOString() ?? null,
+          settlementNote: shift.settlementNote,
+          finalObligation,
+        },
+        after: {
+          settlementStatus: "VERIFIED",
+          actualSettlement: updated.actualSettlement,
+          settledAt: updated.settledAt?.toISOString() ?? null,
+          settledById: adminId,
+          settlementReceivedDate:
+            updated.settlementReceivedDate?.toISOString() ?? null,
+          settlementNote: updated.settlementNote,
+          finalObligation,
+        },
+      },
+      tx,
+    );
+
     return {
       ...updated,
       finalObligation,
       settlementDifference: input.actualSettlement - finalObligation,
       settledAt: updated.settledAt?.toISOString() ?? null,
+      settlementReceivedDate:
+        updated.settlementReceivedDate?.toISOString() ?? null,
     };
   });
 }
@@ -875,6 +1191,7 @@ export async function reopenSettlement(
         actualSettlement: shifts.actualSettlement,
         settledAt: shifts.settledAt,
         settledById: shifts.settledById,
+        settlementReceivedDate: shifts.settlementReceivedDate,
         settlementNote: shifts.settlementNote,
         settlementReopenCount: shifts.settlementReopenCount,
       })
@@ -914,6 +1231,7 @@ export async function reopenSettlement(
         settlementStatus: "PENDING",
         settledById: null,
         settledAt: null,
+        settlementReceivedDate: null,
         actualSettlement: null,
         settlementNote: null,
         settlementReopenedAt: reopenedAt,
@@ -948,6 +1266,8 @@ export async function reopenSettlement(
           actualSettlement: shift.actualSettlement,
           settledAt: shift.settledAt?.toISOString() ?? null,
           settledById: shift.settledById,
+          settlementReceivedDate:
+            shift.settlementReceivedDate?.toISOString() ?? null,
           settlementNote: shift.settlementNote,
           settlementReopenCount: shift.settlementReopenCount,
           finalObligation,
@@ -957,6 +1277,7 @@ export async function reopenSettlement(
           actualSettlement: null,
           settledAt: null,
           settledById: null,
+          settlementReceivedDate: null,
           settlementNote: null,
           settlementReopenedAt: reopenedAt.toISOString(),
           settlementReopenedById: adminId,

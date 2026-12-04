@@ -203,7 +203,11 @@ export default async function CloseShiftPage() {
                         {item.productName}
                       </p>
                       <p className="mt-0.5 text-xs text-muted-foreground">
-                        {item.openingStock} awal · {item.soldQty} terjual
+                        {item.openingStock} awal
+                        {item.restockedQty > 0
+                          ? ` + ${item.restockedQty} restock`
+                          : ""}{" "}
+                        · {item.soldQty} terjual
                       </p>
                     </div>
                     <div className="shrink-0 text-right">
@@ -232,6 +236,9 @@ export default async function CloseShiftPage() {
                 stock={shift.stock.map((item) => ({
                   id: item.id,
                   productName: item.productName,
+                  openingStock: item.openingStock,
+                  restockedQty: item.restockedQty,
+                  soldQty: item.soldQty,
                   remaining: item.remaining,
                 }))}
               />

@@ -1,5 +1,7 @@
 import { z } from "zod";
+import { jakartaDateKey } from "@/lib/format";
 import { PERMISSIONS, USER_ROLES } from "@/lib/permissions";
+import { isProofKeyInFolder, type ProofFolder } from "@/lib/proof-image";
 
 const password = z
   .string()
@@ -23,6 +25,22 @@ const optionalIdempotencyKey = z.preprocess(
     typeof value === "string" && value.trim().length === 0 ? undefined : value,
   idempotencyKeySchema.optional(),
 );
+
+/**
+ * Key foto bukti opsional; string kosong dianggap tidak dikirim. Folder
+ * dikunci agar foto QRIS tidak bisa dipakai sebagai struk pengeluaran.
+ */
+function optionalProofKey(folder: ProofFolder, message: string) {
+  return z.preprocess(
+    (value) =>
+      typeof value === "string" && value.trim().length === 0 ? undefined : value,
+    z
+      .string()
+      .trim()
+      .refine((value) => isProofKeyInFolder(value, folder), message)
+      .optional(),
+  );
+}
 
 export const loginSchema = z.object({
   identifier: z.string().trim().min(1, "Isi email, no. HP, atau username"),
@@ -115,27 +133,68 @@ export const productUpdateSchema = productSchema.extend({
   isActive: z.boolean(),
 });
 
-export const openShiftSchema = z.object({
-  branchId: z.uuid("Pilih cabang yang valid"),
-  openingCash: z
-    .number()
-    .int("Modal kas harus bilangan bulat")
-    .min(0, "Modal kas tidak boleh negatif")
-    .max(500_000_000),
-  items: z
-    .array(
-      z.object({
-        productId: z.uuid("Produk tidak valid"),
-        openingStock: z
-          .number()
-          .int("Stok harus bilangan bulat")
-          .min(1, "Stok minimal 1")
-          .max(100_000),
-      }),
-    )
-    .min(1, "Tambahkan minimal satu produk")
-    .max(100, "Maksimal 100 produk per shift"),
-});
+export const openShiftSchema = z
+  .object({
+    /**
+     * Opsional saat memakai paket alokasi admin yang sudah terkunci ke cabang.
+     * Wajib pada mode fallback manual.
+     */
+    branchId: z.uuid("Pilih cabang yang valid").optional(),
+    openingCash: z
+      .number()
+      .int("Modal kas harus bilangan bulat")
+      .min(0, "Modal kas tidak boleh negatif")
+      .max(500_000_000),
+    /** Wajib pada mode fallback; pada mode alokasi diambil dari angka admin. */
+    items: z
+      .array(
+        z.object({
+          productId: z.uuid("Produk tidak valid"),
+          openingStock: z
+            .number()
+            .int("Stok harus bilangan bulat")
+            .min(1, "Stok minimal 1")
+            .max(100_000),
+        }),
+      )
+      .min(1, "Tambahkan minimal satu produk")
+      .max(100, "Maksimal 100 produk per shift")
+      .optional(),
+    /** Paket alokasi stok admin (H03). Bila kosong → mode fallback darurat. */
+    allocationId: z.uuid("Paket alokasi tidak valid").optional(),
+    /** Laporan fisik yang diterima staff bila berbeda dari angka admin. */
+    discrepancies: z
+      .array(
+        z.object({
+          productId: z.uuid("Produk tidak valid"),
+          reportedQty: z
+            .number()
+            .int("Jumlah fisik harus bilangan bulat")
+            .min(0, "Jumlah fisik tidak boleh negatif")
+            .max(100_000),
+          note: z.string().trim().max(200, "Catatan maksimal 200 karakter").optional(),
+        }),
+      )
+      .max(100, "Maksimal 100 produk")
+      .optional(),
+  })
+  .superRefine((value, context) => {
+    if (value.allocationId) return;
+    if (!value.branchId) {
+      context.addIssue({
+        code: "custom",
+        path: ["branchId"],
+        message: "Pilih cabang yang valid",
+      });
+    }
+    if (!value.items || value.items.length === 0) {
+      context.addIssue({
+        code: "custom",
+        path: ["items"],
+        message: "Tambahkan minimal satu produk",
+      });
+    }
+  });
 
 export const shiftExpenseSchema = z.object({
   categoryId: z.uuid("Pilih kategori pengeluaran"),
@@ -151,6 +210,10 @@ export const shiftExpenseSchema = z.object({
     .max(200, "Alasan maksimal 200 karakter")
     .optional()
     .transform((value) => (value ? value : undefined)),
+  receiptPhotoKey: optionalProofKey(
+    "expenses",
+    "Foto struk pengeluaran tidak valid.",
+  ),
   idempotencyKey: optionalIdempotencyKey,
 });
 
@@ -164,6 +227,8 @@ export const expenseCategorySchema = z.object({
     .nullable()
     .optional(),
   sortOrder: z.number().int().min(0).max(999).optional(),
+  /** Wajib unggah foto struk untuk kategori ini (H02). */
+  requireReceiptPhoto: z.boolean().optional(),
 });
 
 export const expenseCategoryUpdateSchema = expenseCategorySchema.extend({
@@ -196,6 +261,13 @@ export const closeShiftSchema = z.object({
           .int("Stok fisik harus bilangan bulat")
           .min(0, "Stok fisik tidak boleh negatif")
           .max(100_000),
+        /** Barang rusak/waste; opsional agar payload lama tetap valid (H05). */
+        wasteQty: z
+          .number()
+          .int("Waste harus bilangan bulat")
+          .min(0, "Waste tidak boleh negatif")
+          .max(100_000)
+          .default(0),
       }),
     )
     .max(100)
@@ -208,6 +280,76 @@ const reversalReason = z
   .trim()
   .min(10, "Alasan minimal 10 karakter")
   .max(300, "Alasan maksimal 300 karakter");
+
+/** Catatan restock opsional; string kosong dianggap tidak dikirim. */
+const optionalRestockNote = z.preprocess(
+  (value) =>
+    typeof value === "string" && value.trim() === "" ? undefined : value,
+  z.string().trim().max(300, "Catatan maksimal 300 karakter").optional(),
+);
+
+/** Staff meminta restock produk selama shift berjalan (H05). */
+export const restockRequestCreateSchema = z.object({
+  items: z
+    .array(
+      z.object({
+        productId: z.uuid("Produk tidak valid"),
+        requestedQty: z
+          .number()
+          .int("Jumlah harus bilangan bulat")
+          .min(1, "Jumlah minimal 1")
+          .max(100_000, "Jumlah terlalu banyak"),
+      }),
+    )
+    .min(1, "Pilih minimal satu produk")
+    .max(100, "Maksimal 100 produk per request"),
+  note: optionalRestockNote,
+});
+
+/** Admin mengirim alokasi restock ke shift yang sedang OPEN (H05). */
+export const restockSendSchema = z.object({
+  items: z
+    .array(
+      z.object({
+        productId: z.uuid("Produk tidak valid"),
+        allocatedQty: z
+          .number()
+          .int("Jumlah harus bilangan bulat")
+          .min(1, "Jumlah minimal 1")
+          .max(100_000, "Jumlah terlalu banyak"),
+      }),
+    )
+    .min(1, "Pilih minimal satu produk")
+    .max(100, "Maksimal 100 produk per kiriman"),
+  note: optionalRestockNote,
+  /** Bila kiriman ini menjawab request staff, sertakan id request-nya. */
+  requestId: z.uuid("Request restock tidak valid").optional(),
+});
+
+/** Admin menolak request restock; alasan wajib dan tercatat di audit. */
+export const restockRejectSchema = z.object({ reason: reversalReason });
+
+/** Staff mengonfirmasi terima restock dan boleh melaporkan selisih fisik. */
+export const restockConfirmSchema = z.object({
+  discrepancies: z
+    .array(
+      z.object({
+        productId: z.uuid("Produk tidak valid"),
+        reportedQty: z
+          .number()
+          .int("Jumlah fisik harus bilangan bulat")
+          .min(0, "Jumlah fisik tidak boleh negatif")
+          .max(100_000),
+        note: z
+          .string()
+          .trim()
+          .max(200, "Catatan maksimal 200 karakter")
+          .optional(),
+      }),
+    )
+    .max(100, "Maksimal 100 produk")
+    .optional(),
+});
 
 /** Tanggal kalender `YYYY-MM-DD`; tanggal yang tidak ada (mis. 31 Feb) ditolak. */
 const dateKey = z
@@ -223,6 +365,92 @@ const dateKey = z
       date.getUTCDate() === day
     );
   }, "Tanggal tidak valid");
+
+/** Tanggal alokasi opsional; kosong berarti "hari ini" (dihitung service). */
+const optionalDateKey = z.preprocess(
+  (value) =>
+    typeof value === "string" && value.trim() === "" ? undefined : value,
+  dateKey.optional(),
+);
+
+/** UUID opsional yang boleh dikosongkan (null) untuk Pintu 2. */
+const optionalUuidOrNull = z.preprocess(
+  (value) =>
+    typeof value === "string" && value.trim() === "" ? null : value,
+  z.uuid("Pilih data yang valid").nullable().optional(),
+);
+
+/** Catatan teks opsional; string kosong dianggap null. */
+const optionalAllocationNote = z.preprocess(
+  (value) =>
+    typeof value === "string" && value.trim() === "" ? null : value,
+  z
+    .string()
+    .trim()
+    .max(300, "Catatan maksimal 300 karakter")
+    .nullable()
+    .optional(),
+);
+
+export const stockAllocationItemSchema = z.object({
+  productId: z.uuid("Produk tidak valid"),
+  allocatedQty: z
+    .number()
+    .int("Jumlah harus bilangan bulat")
+    .min(1, "Jumlah minimal 1")
+    .max(100_000, "Jumlah terlalu banyak"),
+});
+
+/** Admin membuat paket alokasi stok harian (Pintu 1 atau Pintu 2). */
+export const stockAllocationCreateSchema = z
+  .object({
+    allocationDate: optionalDateKey,
+    branchId: optionalUuidOrNull,
+    staffId: optionalUuidOrNull,
+    note: optionalAllocationNote,
+    items: z
+      .array(stockAllocationItemSchema)
+      .min(1, "Tambahkan minimal satu produk")
+      .max(100, "Maksimal 100 produk per alokasi"),
+  })
+  .refine((value) => Boolean(value.branchId || value.staffId), {
+    message: "Isi minimal cabang atau staff",
+    path: ["branchId"],
+  });
+
+/** Override alokasi selama masih PENDING; field yang tidak dikirim tidak diubah. */
+export const stockAllocationOverrideSchema = z
+  .object({
+    branchId: optionalUuidOrNull,
+    staffId: optionalUuidOrNull,
+    note: optionalAllocationNote,
+    items: z
+      .array(stockAllocationItemSchema)
+      .min(1, "Tambahkan minimal satu produk")
+      .max(100, "Maksimal 100 produk per alokasi")
+      .optional(),
+  })
+  .refine(
+    (value) =>
+      value.branchId !== undefined ||
+      value.staffId !== undefined ||
+      value.note !== undefined ||
+      value.items !== undefined,
+    { message: "Tidak ada perubahan yang dikirim", path: ["branchId"] },
+  );
+
+export const stockAllocationCancelSchema = z.object({ reason: reversalReason });
+
+/** Keputusan admin atas laporan selisih terima stok. */
+export const stockAllocationResolveSchema = z.object({
+  decision: z.enum(["APPROVE_STAFF", "KEEP_ADMIN"], "Keputusan tidak valid"),
+  note: z
+    .string()
+    .trim()
+    .max(300, "Catatan maksimal 300 karakter")
+    .optional()
+    .transform((value) => (value ? value : undefined)),
+});
 
 /** Catatan pemasukan/pengeluaran umum di luar shift (buku kas). */
 export const financeEntrySchema = z.object({
@@ -290,6 +518,53 @@ export const forceCloseShiftSchema = closeShiftSchema.extend({
   reason: reversalReason,
 });
 
+/**
+ * Tanggal uang setoran fisik diterima admin (H07). Menerima `YYYY-MM-DD`
+ * (dibaca sebagai tengah malam WIB agar tidak bergeser hari), ISO string, atau
+ * Date; kosong berarti `now`. Hasil selalu `Date` UTC yang aman disimpan.
+ */
+const settlementReceivedDate = z
+  .union([z.string(), z.date()])
+  .nullish()
+  .transform((value, ctx) => {
+    if (value === undefined || value === null) return new Date();
+    if (value instanceof Date) {
+      if (Number.isNaN(value.getTime())) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Tanggal uang diterima tidak valid",
+        });
+        return z.NEVER;
+      }
+      return value;
+    }
+
+    const raw = value.trim();
+    if (!raw) return new Date();
+
+    if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+      const parsed = new Date(`${raw}T00:00:00+07:00`);
+      if (Number.isNaN(parsed.getTime()) || jakartaDateKey(parsed) !== raw) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Tanggal uang diterima tidak valid",
+        });
+        return z.NEVER;
+      }
+      return parsed;
+    }
+
+    const parsed = new Date(raw);
+    if (Number.isNaN(parsed.getTime())) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Tanggal uang diterima tidak valid",
+      });
+      return z.NEVER;
+    }
+    return parsed;
+  });
+
 /** Verifikasi setoran kas aktual & serah-terima shift oleh admin (L13, AUDIT F04). */
 export const settlementReviewSchema = z.object({
   actualSettlement: z
@@ -298,6 +573,7 @@ export const settlementReviewSchema = z.object({
     .min(0, "Nominal setoran tidak boleh negatif")
     .max(500_000_000),
   note: z.string().trim().max(300, "Catatan maksimal 300 karakter").optional(),
+  receivedDate: settlementReceivedDate,
 });
 
 export const transactionSchema = z.object({
@@ -330,9 +606,70 @@ export const transactionSchema = z.object({
       (value) => !value || /^[a-zA-Z0-9._\-/: ]+$/.test(value),
       "Nomor referensi hanya boleh huruf, angka, spasi, dan tanda . - _ / :",
     ),
+  /** Foto bukti QRIS privat; wajib untuk pembayaran QRIS (dicek service). */
+  qrisPhotoKey: optionalProofKey("qris", "Foto bukti QRIS tidak valid."),
   note: z.string().trim().max(200, "Catatan maksimal 200 karakter").optional(),
   idempotencyKey: optionalIdempotencyKey,
 });
+
+/**
+ * Koreksi metode bayar mandiri oleh staff pemilik shift (H06). Arah
+ * ditentukan oleh `targetMethod`: ke QRIS wajib referensi + foto bukti,
+ * ke tunai wajib nominal uang diterima.
+ */
+export const changeSalePaymentMethodSchema = z
+  .object({
+    targetMethod: z.enum(["CASH", "QRIS"], "Metode pembayaran tidak valid"),
+    reason: z
+      .string()
+      .trim()
+      .min(5, "Alasan minimal 5 karakter")
+      .max(300, "Alasan maksimal 300 karakter"),
+    qrisReference: z
+      .string()
+      .trim()
+      .max(64, "Nomor referensi maksimal 64 karakter")
+      .optional()
+      .transform((value) => (value ? value : undefined))
+      .refine(
+        (value) => !value || /^[a-zA-Z0-9._\-/: ]+$/.test(value),
+        "Nomor referensi hanya boleh huruf, angka, spasi, dan tanda . - _ / :",
+      ),
+    qrisPhotoKey: optionalProofKey("qris", "Foto bukti QRIS tidak valid."),
+    cashReceived: z
+      .number()
+      .int("Nominal harus bilangan bulat")
+      .min(0, "Nominal tidak boleh negatif")
+      .max(500_000_000)
+      .optional(),
+  })
+  .superRefine((value, ctx) => {
+    if (value.targetMethod === "QRIS") {
+      if (!value.qrisReference) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["qrisReference"],
+          message: "Nomor referensi QRIS wajib diisi.",
+        });
+      }
+      if (!value.qrisPhotoKey) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["qrisPhotoKey"],
+          message: "Foto bukti QRIS wajib diunggah.",
+        });
+      }
+      return;
+    }
+
+    if (value.cashReceived === undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["cashReceived"],
+        message: "Uang tunai yang diterima wajib diisi.",
+      });
+    }
+  });
 
 /** Keputusan admin atas rekonsiliasi transaksi QRIS (L12, AUDIT F03). */
 export const qrisReviewSchema = z

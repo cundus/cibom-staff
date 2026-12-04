@@ -14,6 +14,8 @@ export * from "./products";
 export * from "./staff";
 export * from "./shifts";
 export * from "./expenses";
+export * from "./allocations";
+export * from "./restock";
 export * from "./sales";
 export * from "./reports";
 export * from "./finance";

@@ -992,14 +992,15 @@ export async function buildReportCsv(
       const perBranch = options.stockPerBranch ?? false;
       const rows = await getReportStock(filters, { perBranch });
       return csvFile(type, filters,
-        ["Produk", "Kategori", ...(perBranch ? ["Cabang"] : []), "Stok awal", "Terjual", "Sisa tercatat", "Sisa fisik", "Selisih fisik", "Nilai selisih fisik", "Laku (%)", "Nilai sisa tercatat", "Shift habis", "Jumlah shift"],
+        ["Produk", "Kategori", ...(perBranch ? ["Cabang"] : []), "Stok awal", "Restock", "Total stok", "Terjual", "Sisa tercatat", "Retur layak jual", "Waste", "Selisih fisik", "Nilai selisih fisik", "Laku (%)", "Nilai sisa tercatat", "Shift habis", "Jumlah shift"],
         rows.map((r) => [
           r.productName, r.category, ...(perBranch ? [r.branchName] : []),
-          r.openingStock, r.soldQty, r.remaining,
+          r.openingStock, r.restockedQty, r.totalStock, r.soldQty, r.remaining,
           r.countedShifts > 0 ? r.physicalStock : "",
+          r.countedShifts > 0 ? r.wasteQty : "",
           r.countedShifts > 0 ? r.stockDifference : "",
           r.countedShifts > 0 ? r.stockDifferenceValue : "",
-          Math.round(sellThroughPercent(r.soldQty, r.openingStock) * 10) / 10,
+          Math.round(sellThroughPercent(r.soldQty, r.totalStock) * 10) / 10,
           r.remainingValue, r.soldOutShifts, r.shiftCount,
         ]));
     }

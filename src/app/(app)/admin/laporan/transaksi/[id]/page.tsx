@@ -12,6 +12,8 @@ import {
   StickyNote,
 } from "lucide-react";
 import { PrintButton } from "@/components/print-button";
+import { PaymentMethodChangeBadge } from "@/components/payment-method-change-badge";
+import { ProofThumbnail } from "@/components/proof-thumbnail";
 import { ReversalBadge } from "@/components/reversal-badge";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -26,6 +28,7 @@ import {
   formatTime,
 } from "@/lib/format";
 import { isUuid } from "@/lib/validation";
+import { lastPaymentMethodChangeDirection } from "@/lib/payment-method";
 import { getTransactionDetail } from "@/queries";
 import { QRIS_STATUS_LABELS } from "@/services/reports";
 import { ReopenQrisReviewActions } from "@/app/(app)/admin/persetujuan/qris/reopen-actions";
@@ -105,6 +108,13 @@ export default async function ReportTransactionDetailPage({
             )}
             {isCash ? "Tunai" : "QRIS"}
           </Badge>
+          <PaymentMethodChangeBadge
+            originalPaymentMethod={trx.originalPaymentMethod}
+            paymentMethod={trx.paymentMethod}
+            changedAt={trx.paymentMethodChangedAt}
+            reason={trx.paymentMethodChangeReason}
+            changeCount={trx.paymentMethodChangeCount}
+          />
           {trx.status === "VOID" ? (
             <ReversalBadge kind="cancelled" />
           ) : null}
@@ -178,6 +188,15 @@ export default async function ReportTransactionDetailPage({
                     {trx.qrisReference ?? "Belum diisi"}
                   </span>
                 </div>
+                {trx.qrisPhotoKey ? (
+                  <div className="flex items-center justify-between text-muted-foreground">
+                    <span>Foto bukti QRIS</span>
+                    <ProofThumbnail
+                      photoKey={trx.qrisPhotoKey}
+                      label="Foto bukti QRIS"
+                    />
+                  </div>
+                ) : null}
                 {trx.qrisStatus ? (
                   <div className="flex items-center justify-between text-muted-foreground">
                     <span>Status rekonsiliasi</span>
@@ -256,6 +275,33 @@ export default async function ReportTransactionDetailPage({
               </div>
             )}
           </div>
+
+          {trx.originalPaymentMethod && trx.paymentMethodChangedAt ? (
+            <div className="border-t border-line/80 bg-[#fffaf3] px-4 py-3 text-xs sm:px-5">
+              <p className="font-bold text-[#8a6107]">Diubah staff</p>
+              <p className="mt-0.5 text-muted-foreground">
+                {lastPaymentMethodChangeDirection(
+                  trx.originalPaymentMethod,
+                  trx.paymentMethod,
+                  trx.paymentMethodChangeCount,
+                )}{" "}
+                · {formatDateTime(trx.paymentMethodChangedAt)}
+                {trx.paymentMethodChangedByName
+                  ? ` · ${trx.paymentMethodChangedByName}`
+                  : ""}
+              </p>
+              {trx.paymentMethodChangeReason ? (
+                <p className="mt-0.5 text-muted-foreground">
+                  Alasan: “{trx.paymentMethodChangeReason}”
+                </p>
+              ) : null}
+              {trx.paymentMethodChangeCount > 1 ? (
+                <p className="mt-0.5 text-muted-foreground">
+                  Total {trx.paymentMethodChangeCount}× perubahan metode.
+                </p>
+              ) : null}
+            </div>
+          ) : null}
 
           {trx.note ? (
             <div className="flex items-start gap-2 border-t border-line/80 px-4 py-3 text-sm text-ink sm:px-5">

@@ -233,12 +233,14 @@ test("master data and staff mutations write append-only audit logs", async () =>
     assert.deepEqual(categoryAudits[0].before, {
       name: categoryName,
       maxAmount: 50000,
+      requireReceiptPhoto: false,
       sortOrder: 1,
       isActive: true,
     });
     assert.deepEqual(categoryAudits[0].after, {
       name: categoryName,
       maxAmount: 150000,
+      requireReceiptPhoto: false,
       sortOrder: 5,
       isActive: true,
     });

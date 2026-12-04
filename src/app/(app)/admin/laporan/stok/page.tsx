@@ -25,6 +25,7 @@ const PATHNAME = "/admin/laporan/stok";
 const SORT_KEYS = [
   "productName",
   "openingStock",
+  "restockedQty",
   "soldQty",
   "remaining",
   "physicalStock",
@@ -70,6 +71,19 @@ const columns: DataTableColumn<StockRow>[] = [
     cell: (row) => row.openingStock,
   },
   {
+    id: "restockedQty",
+    header: "Restock",
+    sortKey: "restockedQty",
+    sortFirst: "desc",
+    align: "right",
+    hideBelow: "sm",
+    cell: (row) => (
+      <span className={cn(row.restockedQty === 0 && "text-muted-foreground")}>
+        {row.restockedQty === 0 ? "—" : `+${row.restockedQty}`}
+      </span>
+    ),
+  },
+  {
     id: "soldQty",
     header: "Terjual",
     sortKey: "soldQty",
@@ -92,13 +106,16 @@ const columns: DataTableColumn<StockRow>[] = [
   },
   {
     id: "physicalStock",
-    header: "Fisik & selisih",
+    header: "Retur, waste & selisih",
     sortKey: "stockDifference",
     align: "right",
     cell: (row) =>
       row.countedShifts > 0 ? (
         <>
-          <span className="font-semibold">{row.physicalStock}</span>
+          <span className="font-semibold">
+            Retur {row.physicalStock}
+            {row.wasteQty > 0 ? ` · waste ${row.wasteQty}` : ""}
+          </span>
           <span
             className={cn(
               "block text-xs font-semibold",
@@ -187,12 +204,13 @@ export default async function ReportStockPage({
   const stock = await getReportStock(context.filters, { perBranch });
   const withRate: StockRow[] = stock.map((row) => ({
     ...row,
-    sellThrough: sellThroughPercent(row.soldQty, row.openingStock),
+    sellThrough: sellThroughPercent(row.soldQty, row.totalStock),
   }));
   const { rows, total } = paginateInMemory(withRate, state, {
     sortValues: {
       productName: (r) => r.productName,
       openingStock: (r) => r.openingStock,
+      restockedQty: (r) => r.restockedQty,
       soldQty: (r) => r.soldQty,
       remaining: (r) => r.remaining,
       physicalStock: (r) => (r.countedShifts > 0 ? r.physicalStock : -1),
@@ -207,22 +225,30 @@ export default async function ReportStockPage({
   const totals = stock.reduce(
     (sum, r) => ({
       openingStock: sum.openingStock + r.openingStock,
+      restockedQty: sum.restockedQty + r.restockedQty,
+      totalStock: sum.totalStock + r.totalStock,
       soldQty: sum.soldQty + r.soldQty,
       remaining: sum.remaining + r.remaining,
       remainingValue: sum.remainingValue + r.remainingValue,
+      physicalStock: sum.physicalStock + r.physicalStock,
+      wasteQty: sum.wasteQty + r.wasteQty,
       stockDifference: sum.stockDifference + r.stockDifference,
       stockDifferenceValue: sum.stockDifferenceValue + r.stockDifferenceValue,
     }),
     {
       openingStock: 0,
+      restockedQty: 0,
+      totalStock: 0,
       soldQty: 0,
       remaining: 0,
       remainingValue: 0,
+      physicalStock: 0,
+      wasteQty: 0,
       stockDifference: 0,
       stockDifferenceValue: 0,
     },
   );
-  const overallRate = sellThroughPercent(totals.soldQty, totals.openingStock);
+  const overallRate = sellThroughPercent(totals.soldQty, totals.totalStock);
 
   const viewTabs = [
     { label: "Per produk", value: null },
@@ -233,17 +259,17 @@ export default async function ReportStockPage({
     <ReportDetailPage
       pathname={PATHNAME}
       title="Stok & sisa"
-      description="Stok awal, terjual, sisa tercatat (stok awal − terjual), dan hasil hitung fisik saat tutup shift pada periode ini."
+      description="Stok awal + restock, terjual, sisa tercatat, retur layak jual, waste, dan hasil hitung fisik saat tutup shift pada periode ini."
       context={context}
       exportType="stok"
       extraParams={{ per: perBranch ? "cabang" : undefined }}
     >
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
         <StatCard
-          label="Stok awal"
-          value={`${totals.openingStock} pcs`}
+          label="Stok awal + restock"
+          value={`${totals.totalStock} pcs`}
           icon={<Boxes className="size-4" />}
-          hint="Total yang dibawa semua shift"
+          hint={`${totals.openingStock} awal · ${totals.restockedQty} restock`}
         />
         <StatCard
           label="Terjual"

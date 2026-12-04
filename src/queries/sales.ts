@@ -173,15 +173,22 @@ export async function getTransactionsForExport(filters: DateFilter, limit: numbe
  */
 export async function getTransactionDetail(id: string) {
   const qrisReviewer = sql<string | null>`(select ${users.name} from ${users} where ${users.id} = ${transactions.qrisReviewedById})`;
+  const paymentMethodChangedBy = sql<string | null>`(select ${users.name} from ${users} where ${users.id} = ${transactions.paymentMethodChangedById})`;
   const [row] = await db
     .select({
       id: transactions.id,
       invoiceNumber: transactions.invoiceNumber,
       paymentMethod: transactions.paymentMethod,
+      originalPaymentMethod: transactions.originalPaymentMethod,
+      paymentMethodChangedAt: transactions.paymentMethodChangedAt,
+      paymentMethodChangeReason: transactions.paymentMethodChangeReason,
+      paymentMethodChangeCount: transactions.paymentMethodChangeCount,
+      paymentMethodChangedByName: paymentMethodChangedBy,
       total: transactions.total,
       cashReceived: transactions.cashReceived,
       changeAmount: transactions.changeAmount,
       qrisReference: transactions.qrisReference,
+      qrisPhotoKey: transactions.qrisPhotoKey,
       qrisStatus: transactions.qrisStatus,
       qrisReviewNote: transactions.qrisReviewNote,
       qrisReviewedAt: transactions.qrisReviewedAt,
@@ -242,6 +249,8 @@ export async function getTransactionDetail(id: string) {
     voidedAt: row.voidedAt?.toISOString() ?? null,
     qrisReviewedAt: row.qrisReviewedAt?.toISOString() ?? null,
     qrisReopenedAt: row.qrisReopenedAt?.toISOString() ?? null,
+    paymentMethodChangedAt:
+      row.paymentMethodChangedAt?.toISOString() ?? null,
     shiftOpenedAt: row.shiftOpenedAt.toISOString(),
     shiftClosedAt: row.shiftClosedAt?.toISOString() ?? null,
     items,
@@ -349,12 +358,17 @@ export async function listQrisApprovals(
         invoiceNumber: transactions.invoiceNumber,
         total: transactions.total,
         qrisReference: transactions.qrisReference,
+        qrisPhotoKey: transactions.qrisPhotoKey,
         qrisStatus: transactions.qrisStatus,
         qrisReviewNote: transactions.qrisReviewNote,
         qrisReviewedAt: transactions.qrisReviewedAt,
         qrisReopenedAt: transactions.qrisReopenedAt,
         qrisReopenCount: transactions.qrisReopenCount,
         qrisReopenReason: transactions.qrisReopenReason,
+        originalPaymentMethod: transactions.originalPaymentMethod,
+        paymentMethodChangedAt: transactions.paymentMethodChangedAt,
+        paymentMethodChangeReason: transactions.paymentMethodChangeReason,
+        paymentMethodChangeCount: transactions.paymentMethodChangeCount,
         reviewerName: reviewer,
         createdAt: transactions.createdAt,
         shiftStatus: shifts.status,
@@ -393,6 +407,8 @@ export async function listQrisApprovals(
       createdAt: row.createdAt.toISOString(),
       qrisReviewedAt: row.qrisReviewedAt?.toISOString() ?? null,
       qrisReopenedAt: row.qrisReopenedAt?.toISOString() ?? null,
+      paymentMethodChangedAt:
+        row.paymentMethodChangedAt?.toISOString() ?? null,
     })),
     total: summary?.count ?? 0,
     totalAmount: summary?.amount ?? 0,

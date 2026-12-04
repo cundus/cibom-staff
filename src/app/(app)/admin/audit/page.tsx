@@ -21,6 +21,7 @@ export const metadata: Metadata = {
 const ACTION_LABELS: Record<string, string> = {
   SALE_VOID: "Batalkan transaksi",
   SHIFT_REOPEN: "Buka kembali shift",
+  SETTLEMENT_VERIFY: "Verifikasi setoran",
   SETTLEMENT_REOPEN: "Buka kembali setoran",
   EXPENSE_REVIEW_REOPEN: "Buka kembali pengeluaran",
   QRIS_REVIEW_REOPEN: "Buka kembali rekonsiliasi QRIS",
@@ -40,6 +41,16 @@ const ACTION_LABELS: Record<string, string> = {
   FINANCE_ENTRY_VOID: "Batalkan transaksi keuangan",
   ROLE_PERMISSION_UPDATE: "Ubah hak akses role",
   ROLE_PERMISSION_RESET: "Reset hak akses role",
+  ALLOCATION_CREATE: "Buat alokasi stok",
+  ALLOCATION_OVERRIDE: "Override alokasi stok",
+  ALLOCATION_RESOLVE: "Selesaikan selisih alokasi",
+  ALLOCATION_CANCEL: "Batalkan alokasi stok",
+  ALLOCATION_FALLBACK: "Buka shift tanpa alokasi",
+  RESTOCK_REQUEST_CREATE: "Minta restock",
+  RESTOCK_REQUEST_REJECT: "Tolak request restock",
+  RESTOCK_SEND: "Kirim restock",
+  RESTOCK_CONFIRM: "Konfirmasi terima restock",
+  TRANSACTION_PAYMENT_METHOD_CHANGE: "Ubah metode pembayaran (staff)",
 };
 
 const ENTITY_LABELS: Record<string, string> = {
@@ -52,6 +63,8 @@ const ENTITY_LABELS: Record<string, string> = {
   EXPENSE_CATEGORY: "Kategori pengeluaran",
   FINANCE_ENTRY: "Catatan keuangan",
   ROLE_PERMISSION: "Hak akses role",
+  STOCK_ALLOCATION: "Alokasi stok",
+  RESTOCK_REQUEST: "Request restock",
 };
 
 function entityHref(entityType: string, entityId: string) {
@@ -65,6 +78,8 @@ function entityHref(entityType: string, entityId: string) {
   if (entityType === "EXPENSE_CATEGORY") return "/admin/kategori-pengeluaran";
   if (entityType === "FINANCE_ENTRY") return "/admin/keuangan/buku-kas";
   if (entityType === "ROLE_PERMISSION") return "/admin/role";
+  if (entityType === "STOCK_ALLOCATION") return "/admin/alokasi-stok";
+  if (entityType === "RESTOCK_REQUEST") return "/admin/alokasi-stok";
   return null;
 }
 
@@ -117,6 +132,12 @@ const FIELD_LABELS: Record<string, string> = {
   passwordChanged: "Password diubah",
   role: "Role",
   permissions: "Hak akses",
+  restockedQty: "Qty restock",
+  wasteQty: "Waste",
+  physicalStock: "Retur fisik",
+  discrepancyNote: "Catatan selisih",
+  handleNote: "Catatan admin",
+  allocationId: "Alokasi",
 };
 
 /** Field nominal ditampilkan sebagai rupiah agar diff audit mudah dibaca. */

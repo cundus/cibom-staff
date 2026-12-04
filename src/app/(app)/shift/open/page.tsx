@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { requirePermission } from "@/lib/auth";
+import { jakartaDateKey } from "@/lib/format";
 import {
   getActiveShift,
+  getAvailableAllocationsForStaff,
   getBranchOptions,
   getProductOptions,
 } from "@/queries";
@@ -17,10 +19,18 @@ export default async function OpenShiftPage() {
   const activeShift = await getActiveShift(user.id);
   if (activeShift) redirect("/shift/pos");
 
-  const [branches, products] = await Promise.all([
+  const today = jakartaDateKey();
+  const [branches, products, allocations] = await Promise.all([
     getBranchOptions(),
     getProductOptions(),
+    getAvailableAllocationsForStaff(user.id, today),
   ]);
 
-  return <OpenShiftForm branches={branches} products={products} />;
+  return (
+    <OpenShiftForm
+      branches={branches}
+      products={products}
+      allocations={allocations}
+    />
+  );
 }

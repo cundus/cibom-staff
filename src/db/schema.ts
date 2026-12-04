@@ -75,6 +75,25 @@ export const financePaymentMethodEnum = pgEnum("finance_payment_method", [
   "TRANSFER",
   "QRIS",
 ]);
+/** Jenis alokasi stok harian: paket buka shift atau kiriman restock tengah shift (H03/H05). */
+export const stockAllocationTypeEnum = pgEnum("stock_allocation_type", [
+  "INITIAL",
+  "RESTOCK",
+]);
+export const stockAllocationStatusEnum = pgEnum("stock_allocation_status", [
+  "PENDING",
+  "RECEIVED",
+  "DISCREPANCY",
+  "RESOLVED",
+  "CANCELLED",
+]);
+/** Status permintaan restock tengah shift dari staff (H05). */
+export const restockRequestStatusEnum = pgEnum("restock_request_status", [
+  "PENDING",
+  "FULFILLED",
+  "REJECTED",
+  "CANCELLED",
+]);
 
 export const users = pgTable(
   "users",
@@ -184,6 +203,13 @@ export const shifts = pgTable(
       .notNull()
       .references(() => branches.id, { onDelete: "restrict" }),
     status: shiftStatusEnum("status").notNull().default("OPEN"),
+    /**
+     * Shift darurat yang dibuka staff tanpa paket alokasi admin (H03). Dipakai
+     * untuk badge anomali "Tanpa Alokasi Admin" di halaman admin & laporan.
+     */
+    isFallbackAllocation: boolean("is_fallback_allocation")
+      .notNull()
+      .default(false),
     openingCash: integer("opening_cash").notNull(),
     closingCash: integer("closing_cash"),
     expectedCash: integer("expected_cash"),
@@ -201,6 +227,13 @@ export const shifts = pgTable(
       onDelete: "set null",
     }),
     settledAt: timestamp("settled_at", { withTimezone: true }),
+    /**
+     * Tanggal uang setoran fisik benar-benar diterima admin (H07). Dipisah dari
+     * `settledAt` (waktu verifikasi sistem) agar setoran H+1/H+2 tercatat jelas.
+     */
+    settlementReceivedDate: timestamp("settlement_received_date", {
+      withTimezone: true,
+    }),
     settlementNote: text("settlement_note"),
     /** Jejak terakhir kali admin membuka kembali setoran yang sudah diverifikasi (R06). */
     settlementReopenedAt: timestamp("settlement_reopened_at", {
@@ -293,6 +326,10 @@ export const expenseCategories = pgTable(
     name: text("name").notNull(),
     /** Batas wajar sekali pengeluaran di kategori ini (L16, AUDIT F01); `null` = pakai batas bawaan. */
     maxAmount: integer("max_amount"),
+    /** Bila aktif, staff wajib mengunggah foto struk untuk kategori ini (H02). */
+    requireReceiptPhoto: boolean("require_receipt_photo")
+      .notNull()
+      .default(false),
     isActive: boolean("is_active").notNull().default(true),
     sortOrder: integer("sort_order").notNull().default(0),
     createdById: uuid("created_by_id").references(() => users.id, {
@@ -327,6 +364,8 @@ export const shiftExpenses = pgTable(
     }),
     description: text("description").notNull(),
     amount: integer("amount").notNull(),
+    /** Key foto struk privat (`expenses/...`); opsional kecuali diwajibkan kategori (H02). */
+    receiptPhotoKey: text("receipt_photo_key"),
     /** Kunci idempotensi dari klien agar kirim ulang tidak mencatat ganda. */
     idempotencyKey: text("idempotency_key"),
     /** Alasan tambahan wajib saat nominal melewati batas wajar kategori/sistem (L16). */
@@ -401,7 +440,11 @@ export const shiftStock = pgTable(
     /** Snapshot HPP produk saat shift dibuka. */
     unitHpp: integer("unit_hpp").notNull().default(0),
     openingStock: integer("opening_stock").notNull(),
+    /** Tambahan stok dari kiriman restock admin; tidak menimpa `openingStock` (H05). */
+    restockedQty: integer("restocked_qty").notNull().default(0),
     soldQty: integer("sold_qty").notNull().default(0),
+    /** Barang rusak/waste yang dicatat saat tutup shift (H05). */
+    wasteQty: integer("waste_qty").notNull().default(0),
     /** Hitung fisik sisa barang saat tutup shift (L13, AUDIT F04); `null` sebelum dihitung. */
     physicalStock: integer("physical_stock"),
     sortOrder: integer("sort_order").notNull().default(0),
@@ -411,10 +454,15 @@ export const shiftStock = pgTable(
     uniqueIndex("shift_stock_shift_product_unique")
       .on(table.shiftId, table.productId)
       .where(sql`${table.productId} is not null`),
-    check("shift_stock_opening_positive", sql`${table.openingStock} > 0`),
+    check(
+      "shift_stock_total_opening_positive",
+      sql`${table.openingStock} >= 0 and (${table.openingStock} + ${table.restockedQty}) > 0`,
+    ),
+    check("shift_stock_restocked_non_negative", sql`${table.restockedQty} >= 0`),
+    check("shift_stock_waste_non_negative", sql`${table.wasteQty} >= 0`),
     check(
       "shift_stock_sold_within_opening",
-      sql`${table.soldQty} >= 0 and ${table.soldQty} <= ${table.openingStock}`,
+      sql`${table.soldQty} >= 0 and ${table.soldQty} <= (${table.openingStock} + ${table.restockedQty})`,
     ),
     check(
       "shift_stock_physical_non_negative",
@@ -422,6 +470,181 @@ export const shiftStock = pgTable(
     ),
     check("shift_stock_unit_price_non_negative", sql`${table.unitPrice} >= 0`),
     check("shift_stock_unit_hpp_non_negative", sql`${table.unitHpp} >= 0`),
+  ],
+);
+
+/**
+ * Paket alokasi stok harian dari admin (H03). Model 2 pintu: `branchId` dan
+ * `staffId` boleh kosong salah satu, lalu dilengkapi staff saat buka shift.
+ * Snapshot item disimpan di `stockAllocationItems` agar perubahan harga/HPP
+ * master tidak mengubah paket yang sudah dibagikan.
+ */
+export const stockAllocations = pgTable(
+  "stock_allocations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** Tanggal alokasi `YYYY-MM-DD` (Asia/Jakarta). */
+    allocationDate: text("allocation_date").notNull(),
+    type: stockAllocationTypeEnum("type").notNull().default("INITIAL"),
+    /** Boleh null pada Pintu 2 (staff belum pasti cabangnya). */
+    branchId: uuid("branch_id").references(() => branches.id, {
+      onDelete: "restrict",
+    }),
+    /** Boleh null pada Pintu 2 (admin belum menentukan siapa yang jaga). */
+    staffId: uuid("staff_id").references(() => users.id, {
+      onDelete: "restrict",
+    }),
+    /** Terisi saat paket dipakai membuka shift atau menerima restock. */
+    shiftId: uuid("shift_id").references(() => shifts.id, {
+      onDelete: "set null",
+    }),
+    status: stockAllocationStatusEnum("status").notNull().default("PENDING"),
+    note: text("note"),
+    /** Alasan/catatan laporan selisih terima dari staff. */
+    discrepancyNote: text("discrepancy_note"),
+    /** Catatan keputusan admin; juga menyimpan alasan pembatalan alokasi. */
+    resolveNote: text("resolve_note"),
+    createdById: uuid("created_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    receivedById: uuid("received_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    resolvedById: uuid("resolved_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    receivedAt: timestamp("received_at", { withTimezone: true }),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("stock_allocations_date_status_idx").on(
+      table.allocationDate,
+      table.status,
+    ),
+    index("stock_allocations_staff_status_idx").on(table.staffId, table.status),
+    index("stock_allocations_branch_status_idx").on(
+      table.branchId,
+      table.status,
+    ),
+    index("stock_allocations_shift_idx").on(table.shiftId),
+    check(
+      "stock_allocations_target_required",
+      sql`${table.branchId} is not null or ${table.staffId} is not null`,
+    ),
+  ],
+);
+
+export const stockAllocationItems = pgTable(
+  "stock_allocation_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    allocationId: uuid("allocation_id")
+      .notNull()
+      .references(() => stockAllocations.id, { onDelete: "cascade" }),
+    productId: uuid("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "restrict" }),
+    /** Snapshot nama & harga saat alokasi dibuat. */
+    productName: text("product_name").notNull(),
+    unitPrice: integer("unit_price").notNull(),
+    unitHpp: integer("unit_hpp").notNull().default(0),
+    allocatedQty: integer("allocated_qty").notNull(),
+    /** Jumlah fisik yang dilaporkan staff saat ada selisih terima. */
+    reportedQty: integer("reported_qty"),
+    /** Angka final yang disetujui admin setelah resolusi selisih. */
+    approvedQty: integer("approved_qty"),
+  },
+  (table) => [
+    index("stock_allocation_items_allocation_idx").on(table.allocationId),
+    uniqueIndex("stock_allocation_items_allocation_product_unique").on(
+      table.allocationId,
+      table.productId,
+    ),
+    check(
+      "stock_allocation_items_allocated_positive",
+      sql`${table.allocatedQty} > 0`,
+    ),
+    check(
+      "stock_allocation_items_reported_non_negative",
+      sql`${table.reportedQty} is null or ${table.reportedQty} >= 0`,
+    ),
+    check(
+      "stock_allocation_items_approved_non_negative",
+      sql`${table.approvedQty} is null or ${table.approvedQty} >= 0`,
+    ),
+    check(
+      "stock_allocation_items_unit_price_non_negative",
+      sql`${table.unitPrice} >= 0`,
+    ),
+    check(
+      "stock_allocation_items_unit_hpp_non_negative",
+      sql`${table.unitHpp} >= 0`,
+    ),
+  ],
+);
+
+export type RestockRequestItem = {
+  productId: string;
+  productName: string;
+  requestedQty: number;
+};
+
+/**
+ * Permintaan restock dari staff saat shift berjalan (H05). Admin dapat
+ * memenuhinya lewat alokasi bertipe `RESTOCK`; `allocationId` menyimpan
+ * kiriman yang menjawab permintaan ini.
+ */
+export const restockRequests = pgTable(
+  "restock_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    shiftId: uuid("shift_id")
+      .notNull()
+      .references(() => shifts.id, { onDelete: "restrict" }),
+    requestedById: uuid("requested_by_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    items: jsonb("items").$type<RestockRequestItem[]>().notNull(),
+    note: text("note"),
+    status: restockRequestStatusEnum("status").notNull().default("PENDING"),
+    handledById: uuid("handled_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    handledAt: timestamp("handled_at", { withTimezone: true }),
+    handleNote: text("handle_note"),
+    allocationId: uuid("allocation_id").references(() => stockAllocations.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("restock_requests_shift_status_idx").on(
+      table.shiftId,
+      table.status,
+    ),
+    index("restock_requests_status_created_idx").on(
+      table.status,
+      table.createdAt,
+    ),
+    index("restock_requests_requested_by_idx").on(
+      table.requestedById,
+      table.createdAt,
+    ),
+    index("restock_requests_pending_idx")
+      .on(table.createdAt)
+      .where(sql`${table.status} = 'PENDING'`),
+    check(
+      "restock_requests_items_not_empty",
+      sql`jsonb_array_length(${table.items}) > 0`,
+    ),
   ],
 );
 
@@ -445,6 +668,8 @@ export const transactions = pgTable(
     changeAmount: integer("change_amount").notNull().default(0),
     /** Nomor referensi / RRN pembayaran QRIS (opsional saat kasir input, ditandai bila kosong). */
     qrisReference: text("qris_reference"),
+    /** Key foto bukti QRIS privat (`qris/...`); wajib untuk transaksi QRIS baru (H02). */
+    qrisPhotoKey: text("qris_photo_key"),
     /** Status rekonsiliasi QRIS oleh admin (`null` untuk pembayaran CASH). */
     qrisStatus: qrisStatusEnum("qris_status"),
     qrisReviewedById: uuid("qris_reviewed_by_id").references(() => users.id, {
@@ -459,6 +684,22 @@ export const transactions = pgTable(
     }),
     qrisReopenReason: text("qris_reopen_reason"),
     qrisReopenCount: integer("qris_reopen_count").notNull().default(0),
+    /**
+     * Jejak koreksi metode bayar mandiri oleh staff (H06). Metode asli hanya
+     * diisi sekali saat perubahan pertama dan tidak ditimpa perubahan berikutnya.
+     */
+    originalPaymentMethod: paymentMethodEnum("original_payment_method"),
+    paymentMethodChangedAt: timestamp("payment_method_changed_at", {
+      withTimezone: true,
+    }),
+    paymentMethodChangedById: uuid("payment_method_changed_by_id").references(
+      () => users.id,
+      { onDelete: "set null" },
+    ),
+    paymentMethodChangeReason: text("payment_method_change_reason"),
+    paymentMethodChangeCount: integer("payment_method_change_count")
+      .notNull()
+      .default(0),
     /** Kunci idempotensi dari klien agar kirim ulang tidak mencatat ganda. */
     idempotencyKey: text("idempotency_key"),
     note: text("note"),
@@ -501,6 +742,10 @@ export const transactions = pgTable(
       sql`${table.paymentMethod} = 'QRIS' or ${table.qrisReference} is null`,
     ),
     check(
+      "transactions_qris_photo_only_qris",
+      sql`${table.paymentMethod} = 'QRIS' or ${table.qrisPhotoKey} is null`,
+    ),
+    check(
       "transactions_qris_review_consistent",
       sql`(${table.qrisStatus} is null or ${table.qrisStatus} = 'PENDING') = (${table.qrisReviewedAt} is null)`,
     ),
@@ -511,6 +756,10 @@ export const transactions = pgTable(
     check(
       "transactions_qris_reopen_consistent",
       sql`${table.qrisReopenCount} >= 0 and (${table.qrisReopenedAt} is null) = (${table.qrisReopenReason} is null)`,
+    ),
+    check(
+      "transactions_payment_method_change_count_non_negative",
+      sql`${table.paymentMethodChangeCount} >= 0`,
     ),
   ],
 );
@@ -663,3 +912,6 @@ export type ShiftStock = typeof shiftStock.$inferSelect;
 export type Transaction = typeof transactions.$inferSelect;
 export type TransactionItem = typeof transactionItems.$inferSelect;
 export type FinanceEntry = typeof financeEntries.$inferSelect;
+export type StockAllocation = typeof stockAllocations.$inferSelect;
+export type StockAllocationItem = typeof stockAllocationItems.$inferSelect;
+export type RestockRequest = typeof restockRequests.$inferSelect;

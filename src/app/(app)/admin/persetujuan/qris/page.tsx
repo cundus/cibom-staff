@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { QrCode, TriangleAlert } from "lucide-react";
 import { DataTable, type DataTableColumn } from "@/components/data-table";
+import { PaymentMethodChangeBadge } from "@/components/payment-method-change-badge";
+import { ProofThumbnail } from "@/components/proof-thumbnail";
 import { ReversalBadge } from "@/components/reversal-badge";
 import { Badge } from "@/components/ui/badge";
 import { PageHeader } from "@/components/ui/page-header";
@@ -66,7 +68,21 @@ function baseColumns(): DataTableColumn<Row>[] {
                 className="px-1.5 py-0.5 text-xs"
               />
             ) : null}
+            <PaymentMethodChangeBadge
+              originalPaymentMethod={row.originalPaymentMethod}
+              paymentMethod="QRIS"
+              changedAt={row.paymentMethodChangedAt}
+              reason={row.paymentMethodChangeReason}
+              changeCount={row.paymentMethodChangeCount}
+            />
           </p>
+          {row.qrisPhotoKey ? (
+            <ProofThumbnail
+              photoKey={row.qrisPhotoKey}
+              label="Foto bukti QRIS"
+              className="mt-1.5"
+            />
+          ) : null}
           <p className="mt-0.5 text-xs text-muted-foreground">
             {row.staffName} · {row.branchName}
             {row.shiftStatus === "CLOSED" ? " · shift ditutup" : " · shift berjalan"}

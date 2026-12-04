@@ -16,6 +16,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { Avatar } from "@/components/ui/avatar";
+import { AllocationAnomalyBadges } from "@/components/allocation-anomaly-badges";
 import { buttonClass } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { StatCard } from "@/components/ui/stat-card";
@@ -281,6 +282,13 @@ export default async function AdminDashboardPage() {
                         <span className="mx-1 size-0.5 rounded-full bg-[#cdbcaa]" />
                         {formatTime(shift.openedAt)}
                       </p>
+                      <AllocationAnomalyBadges
+                        isFallbackAllocation={shift.isFallbackAllocation}
+                        allocationStatus={shift.allocationStatus}
+                        allocationHasDiscrepancy={shift.allocationHasDiscrepancy}
+                        cashToQrisChangeCount={shift.cashToQrisChangeCount}
+                        className="mt-1"
+                      />
                     </div>
                     <div className="shrink-0 text-right">
                       <p className="text-sm font-bold text-ink">

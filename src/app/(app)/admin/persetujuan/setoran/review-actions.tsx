@@ -5,11 +5,17 @@ import { useRouter } from "next/navigation";
 import { Check, CircleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Field, Textarea } from "@/components/ui/field";
+import { Field, Input, Textarea } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
 import { MoneyInput } from "@/components/ui/money-input";
 import { apiRequest } from "@/lib/client-api";
-import { cn, formatRupiah } from "@/lib/format";
+import {
+  cn,
+  dayOffsetLabel,
+  formatDate,
+  formatRupiah,
+  jakartaDateKey,
+} from "@/lib/format";
 
 /**
  * Tombol & modal verifikasi setoran kas aktual oleh admin (L13, AUDIT F04).
@@ -19,23 +25,35 @@ export function SettlementReviewActions({
   shiftId,
   staffName,
   branchName,
+  openedAt,
   closingCash,
   finalObligation,
   pendingExpenses,
   pendingQrisSales,
+  stockSummary,
 }: {
   shiftId: string;
   staffName: string;
   branchName: string;
+  openedAt?: string;
   closingCash: number;
   finalObligation: number;
   pendingExpenses: number;
   pendingQrisSales: number;
+  stockSummary?: {
+    restockedQty: number;
+    physicalStockQty: number;
+    wasteQty: number;
+    expectedRemainingQty: number;
+    stockDifferenceQty: number;
+    uncountedStockItems: number;
+  };
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [actualSettlement, setActualSettlement] = useState(closingCash);
+  const [receivedDate, setReceivedDate] = useState(jakartaDateKey());
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -44,6 +62,7 @@ export function SettlementReviewActions({
 
   function openModal() {
     setActualSettlement(closingCash);
+    setReceivedDate(jakartaDateKey());
     setNote("");
     setError(null);
     setOpen(true);
@@ -61,6 +80,7 @@ export function SettlementReviewActions({
       method: "PATCH",
       json: {
         actualSettlement,
+        receivedDate: receivedDate || undefined,
         note: note.trim() || undefined,
       },
     });
@@ -127,6 +147,76 @@ export function SettlementReviewActions({
               <span className="font-semibold text-ink">{formatRupiah(closingCash)}</span>
             </div>
           </div>
+
+          {stockSummary ? (
+            <div className="space-y-1 rounded-xl border border-line bg-white px-3.5 py-2.5 text-sm">
+              <p className="font-semibold text-ink">Serah-terima stok</p>
+              <div className="flex justify-between text-xs">
+                <span className="text-muted-foreground">Restock diterima</span>
+                <span className="font-semibold text-ink">
+                  +{stockSummary.restockedQty} pcs
+                </span>
+              </div>
+              <div className="flex justify-between text-xs">
+                <span className="text-muted-foreground">Retur layak jual</span>
+                <span className="font-semibold text-ink">
+                  {stockSummary.physicalStockQty} pcs
+                </span>
+              </div>
+              <div className="flex justify-between text-xs">
+                <span className="text-muted-foreground">Waste / rusak</span>
+                <span className="font-semibold text-ink">
+                  {stockSummary.wasteQty} pcs
+                </span>
+              </div>
+              <div className="flex justify-between border-t border-dashed border-line pt-1 text-xs">
+                <span className="text-muted-foreground">
+                  {stockSummary.uncountedStockItems > 0
+                    ? `${stockSummary.uncountedStockItems} produk belum dihitung`
+                    : "Selisih stok akhir"}
+                </span>
+                <span
+                  className={cn(
+                    "font-bold",
+                    stockSummary.stockDifferenceQty === 0
+                      ? "text-leaf"
+                      : "text-berry",
+                  )}
+                >
+                  {stockSummary.stockDifferenceQty === 0
+                    ? "Sesuai"
+                    : `${stockSummary.stockDifferenceQty > 0 ? "+" : ""}${stockSummary.stockDifferenceQty} pcs`}
+                </span>
+              </div>
+            </div>
+          ) : null}
+
+          <Field
+            label="Tanggal uang diterima"
+            htmlFor={`settlement-received-${shiftId}`}
+            hint="Default hari ini (WIB). Ubah ke tanggal sebenarnya bila uang disetor H+1/H+2."
+          >
+            <Input
+              id={`settlement-received-${shiftId}`}
+              type="date"
+              value={receivedDate}
+              onChange={(event) => setReceivedDate(event.target.value)}
+            />
+            {openedAt ? (
+              <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                <span>Tanggal shift {formatDate(openedAt)}</span>
+                <span aria-hidden>·</span>
+                <span className="font-semibold text-ink">
+                  {receivedDate
+                    ? dayOffsetLabel(
+                        openedAt,
+                        `${receivedDate}T12:00:00+07:00`,
+                      )
+                    : "Pilih tanggal"}
+                </span>
+              </p>
+            ) : null}
+          </Field>
 
           <Field
             label="Uang setoran diterima"

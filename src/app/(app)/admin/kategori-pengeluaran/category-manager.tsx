@@ -20,6 +20,7 @@ type CategoryForm = {
   maxAmount: number;
   sortOrder: string;
   isActive: boolean;
+  requireReceiptPhoto: boolean;
 };
 
 type CategoryResponse = {
@@ -29,6 +30,7 @@ type CategoryResponse = {
     maxAmount: number | null;
     isActive: boolean;
     sortOrder: number;
+    requireReceiptPhoto: boolean;
   };
 };
 
@@ -37,6 +39,7 @@ const emptyForm: CategoryForm = {
   maxAmount: 0,
   sortOrder: "",
   isActive: true,
+  requireReceiptPhoto: false,
 };
 
 function sortCategories(rows: ExpenseCategoryRow[]) {
@@ -74,6 +77,7 @@ export function ExpenseCategoryManager({
       maxAmount: category.maxAmount ?? 0,
       sortOrder: String(category.sortOrder),
       isActive: category.isActive,
+      requireReceiptPhoto: category.requireReceiptPhoto,
     });
     setFields({});
     setError(null);
@@ -91,6 +95,7 @@ export function ExpenseCategoryManager({
       name: form.name,
       maxAmount: form.maxAmount > 0 ? form.maxAmount : null,
       sortOrder,
+      requireReceiptPhoto: form.requireReceiptPhoto,
     };
     if (editing) payload.isActive = form.isActive;
 
@@ -183,6 +188,11 @@ export function ExpenseCategoryManager({
                     {category.expenseCount} kali
                   </p>
                 </div>
+                {category.requireReceiptPhoto ? (
+                  <Badge tone="brand" className="shrink-0">
+                    Wajib struk
+                  </Badge>
+                ) : null}
                 <Badge tone={category.isActive ? "success" : "danger"} dot className="shrink-0">
                   {category.isActive ? "Aktif" : "Nonaktif"}
                 </Badge>
@@ -278,6 +288,27 @@ export function ExpenseCategoryManager({
               placeholder="0"
             />
           </Field>
+          <label className="flex items-center justify-between gap-3 rounded-xl border border-line bg-[#fffaf3] px-3.5 py-3">
+            <span>
+              <span className="block text-sm font-semibold text-ink">
+                Wajib foto struk
+              </span>
+              <span className="mt-0.5 block text-xs text-muted-foreground">
+                Staff harus mengunggah foto struk saat memakai kategori ini.
+              </span>
+            </span>
+            <input
+              type="checkbox"
+              checked={form.requireReceiptPhoto}
+              onChange={(event) =>
+                setForm((c) => ({
+                  ...c,
+                  requireReceiptPhoto: event.target.checked,
+                }))
+              }
+              className="size-4 shrink-0 accent-[var(--color-leaf,#3f8f5a)]"
+            />
+          </label>
           {editing ? (
             <label className="flex items-center justify-between rounded-xl border border-line bg-[#fffaf3] px-3.5 py-3">
               <span>

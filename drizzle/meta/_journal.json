@@ -162,6 +162,55 @@
       "when": 1796390002000,
       "tag": "0022_familiar_may_parker",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796400000000,
+      "tag": "0023_stock_allocation_enums",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796400001000,
+      "tag": "0024_stock_allocation_schema",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796400002000,
+      "tag": "0025_restock_request_enums",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796400003000,
+      "tag": "0026_restock_request_schema",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1796400004000,
+      "tag": "0027_low_dragon_lord",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1796400005000,
+      "tag": "0028_friendly_scarecrow",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1796400006000,
+      "tag": "0029_eager_living_tribunal",
+      "breakpoints": true
     }
   ]
 }

@@ -1,5 +1,5 @@
 import { and, eq, gte, lte, sql, type SQL } from "drizzle-orm";
-import { shiftExpenses, transactions } from "@/db/schema";
+import { shiftExpenses, shifts, transactions } from "@/db/schema";
 
 /** Filter rentang waktu (sudah dikonversi ke Date) untuk query transaksi. */
 export type DateFilter = {
@@ -86,3 +86,10 @@ export const missingQrisReference = sql`${transactions.paymentMethod} = 'QRIS' a
 
 /** Transaksi QRIS yang ditolak/bermasalah saat rekonsiliasi mutasi. */
 export const disputedQris = sql`${transactions.paymentMethod} = 'QRIS' and ${transactions.qrisStatus} = 'DISPUTED' and ${countedTransaction}`;
+
+/**
+ * Jumlah transaksi dalam satu shift yang saat ini berstatus hasil koreksi
+ * `CASH → QRIS` (H06). Dipakai untuk penanda anomali > 3 transaksi.
+ */
+export const cashToQrisChangeCount =
+  sql<number>`(select count(*) from ${transactions} where ${transactions.shiftId} = ${shifts.id} and ${transactions.originalPaymentMethod} = 'CASH' and ${transactions.paymentMethod} = 'QRIS')`;

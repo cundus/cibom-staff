@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ReceiptText, TriangleAlert } from "lucide-react";
 import { DataTable, type DataTableColumn } from "@/components/data-table";
+import { PaymentMethodChangeBadge } from "@/components/payment-method-change-badge";
 import { ReportDetailPage } from "@/components/report-page";
 import { Badge } from "@/components/ui/badge";
 import { requirePermission } from "@/lib/auth";
@@ -51,6 +52,13 @@ const columns: DataTableColumn<TransactionRow>[] = [
               </Badge>
             )
           ) : null}
+          <PaymentMethodChangeBadge
+            originalPaymentMethod={trx.originalPaymentMethod}
+            paymentMethod={trx.paymentMethod}
+            changedAt={trx.paymentMethodChangedAt}
+            reason={trx.paymentMethodChangeReason}
+            changeCount={trx.paymentMethodChangeCount}
+          />
         </p>
         <p className="mt-0.5 truncate text-xs text-muted-foreground">
           <span className="sm:hidden">{formatDateTime(trx.createdAt)} · </span>

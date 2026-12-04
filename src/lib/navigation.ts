@@ -13,6 +13,7 @@ import {
   KeyRound,
   Landmark,
   LayoutDashboard,
+  PackageCheck,
   QrCode,
   ReceiptText,
   ShieldCheck,
@@ -139,6 +140,12 @@ export const navGroups: NavGroup[] = [
         permission: "admin:dashboard",
         mobile: true,
         match: (p) => p === "/admin",
+      },
+      {
+        href: "/admin/alokasi-stok",
+        label: "Alokasi stok",
+        icon: PackageCheck,
+        permission: "approvals:manage",
       },
       {
         href: "/admin/laporan",

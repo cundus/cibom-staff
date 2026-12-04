@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ClipboardCheck, TriangleAlert } from "lucide-react";
 import { DataTable, type DataTableColumn } from "@/components/data-table";
+import { ProofThumbnail } from "@/components/proof-thumbnail";
 import { ReversalBadge } from "@/components/reversal-badge";
 import { Badge } from "@/components/ui/badge";
 import { PageHeader } from "@/components/ui/page-header";
@@ -84,6 +85,13 @@ function baseColumns(): DataTableColumn<Row>[] {
               {row.staffName} · {row.branchName}
               {row.shiftStatus === "CLOSED" ? " · shift sudah ditutup" : " · shift berjalan"}
             </p>
+            {row.receiptPhotoKey ? (
+              <ProofThumbnail
+                photoKey={row.receiptPhotoKey}
+                label="Foto struk pengeluaran"
+                className="mt-1.5"
+              />
+            ) : null}
             {row.limitReason ? (
               <p className="mt-0.5 text-xs text-[#8a6107]">
                 Alasan nominal besar: “{row.limitReason}”

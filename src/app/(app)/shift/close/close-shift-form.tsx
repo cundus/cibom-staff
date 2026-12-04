@@ -20,6 +20,9 @@ import { cn, formatRupiah } from "@/lib/format";
 type StockCountItem = {
   id: string;
   productName: string;
+  openingStock: number;
+  restockedQty: number;
+  soldQty: number;
   remaining: number;
 };
 
@@ -36,6 +39,7 @@ export function CloseShiftForm({
   const [closingCash, setClosingCash] = useState(0);
   const [cashTouched, setCashTouched] = useState(false);
   const [counts, setCounts] = useState<Record<string, string>>({});
+  const [waste, setWaste] = useState<Record<string, string>>({});
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -52,21 +56,45 @@ export function CloseShiftForm({
     const raw = counts[item.id];
     const valid = raw !== undefined && raw.trim() !== "" && /^\d+$/.test(raw.trim());
     const value = valid ? Number(raw.trim()) : null;
+    const rawWaste = waste[item.id];
+    const wasteValid =
+      rawWaste === undefined ||
+      rawWaste.trim() === "" ||
+      /^\d+$/.test(rawWaste.trim());
+    const wasteValue =
+      !wasteValid || !rawWaste || rawWaste.trim() === ""
+        ? 0
+        : Number(rawWaste.trim());
+    const expectedRemaining =
+      item.openingStock + item.restockedQty - item.soldQty;
     return {
       ...item,
       value,
-      diff: value !== null ? value - item.remaining : null,
+      wasteValue,
+      wasteValid,
+      expectedRemaining,
+      diff:
+        value !== null ? value + wasteValue - expectedRemaining : null,
     };
   });
   const allStockCounted = parsedCounts.every((item) => item.value !== null);
+  const wasteInvalid = parsedCounts.some((item) => !item.wasteValid);
+  const hasWaste = parsedCounts.some((item) => item.wasteValue > 0);
   const stockVarianceItems = parsedCounts.filter(
     (item) => item.diff !== null && item.diff !== 0,
   );
 
   function fillRecordedStock() {
     const next: Record<string, string> = {};
-    for (const item of stock) next[item.id] = String(item.remaining);
+    const nextWaste: Record<string, string> = {};
+    for (const item of stock) {
+      next[item.id] = String(
+        item.openingStock + item.restockedQty - item.soldQty,
+      );
+      nextWaste[item.id] = "0";
+    }
     setCounts(next);
+    setWaste(nextWaste);
     setError(null);
   }
 
@@ -78,6 +106,14 @@ export function CloseShiftForm({
     }
     if (!allStockCounted) {
       setError("Hitung dan isi sisa stok fisik semua produk terlebih dahulu.");
+      return;
+    }
+    if (wasteInvalid) {
+      setError("Jumlah waste harus bilangan bulat 0 atau lebih.");
+      return;
+    }
+    if (hasWaste && !notes.trim()) {
+      setError("Tulis catatan shift untuk menjelaskan barang rusak/waste.");
       return;
     }
 
@@ -97,6 +133,7 @@ export function CloseShiftForm({
         stockCounts: parsedCounts.map((item) => ({
           shiftStockId: item.id,
           physicalStock: item.value!,
+          wasteQty: item.wasteValue,
         })),
         notes: notes.trim() || undefined,
       },
@@ -229,7 +266,7 @@ export function CloseShiftForm({
           <div className="flex items-center justify-between gap-2">
             <span className="flex items-center gap-1.5 text-sm font-bold text-ink">
               <Boxes className="size-4 text-brand" />
-              Hitung sisa stok fisik <span className="text-brand">*</span>
+              Hitung retur & waste <span className="text-brand">*</span>
             </span>
             <button
               type="button"
@@ -239,53 +276,90 @@ export function CloseShiftForm({
               Sesuai catatan
             </button>
           </div>
-          <div className="mt-2.5 max-h-[220px] space-y-2 overflow-y-auto pr-1">
+          <div className="mt-2.5 max-h-[320px] space-y-2 overflow-y-auto pr-1">
             {parsedCounts.map((item) => (
               <div
                 key={item.id}
-                className="flex items-center justify-between gap-2 rounded-xl bg-white px-2.5 py-2 border border-line/70"
+                className="rounded-xl border border-line/70 bg-white px-2.5 py-2.5"
               >
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-semibold text-ink">
-                    {item.productName}
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    Catatan: {item.remaining} pcs
-                    {item.diff !== null && item.diff !== 0 ? (
-                      <span
-                        className={cn(
-                          "ml-1.5 font-semibold",
-                          item.diff < 0 ? "text-berry" : "text-[#8a6107]",
-                        )}
-                      >
-                        ({item.diff > 0 ? `+${item.diff}` : item.diff})
-                      </span>
-                    ) : null}
-                  </p>
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-semibold text-ink">
+                      {item.productName}
+                    </p>
+                    <p className="text-xs leading-relaxed text-muted-foreground">
+                      Sisa sistem {item.expectedRemaining} pcs · {item.openingStock} awal
+                      {item.restockedQty > 0 ? ` + ${item.restockedQty} restock` : ""} −{" "}
+                      {item.soldQty} terjual
+                    </p>
+                  </div>
+                  {item.diff !== null && item.diff !== 0 ? (
+                    <span
+                      className={cn(
+                        "shrink-0 rounded-full px-2 py-0.5 text-xs font-bold",
+                        item.diff < 0
+                          ? "bg-berry-soft text-berry"
+                          : "bg-sun-soft text-[#8a6107]",
+                      )}
+                    >
+                      {item.diff > 0 ? `+${item.diff}` : item.diff}
+                    </span>
+                  ) : null}
                 </div>
-                <Input
-                  type="number"
-                  inputMode="numeric"
-                  min={0}
-                  max={100000}
-                  value={counts[item.id] ?? ""}
-                  onChange={(event) => {
-                    setCounts((prev) => ({
-                      ...prev,
-                      [item.id]: event.target.value,
-                    }));
-                    setError(null);
-                  }}
-                  placeholder="Fisik"
-                  aria-label={`Stok fisik ${item.productName}`}
-                  className="h-11 w-20 rounded-lg px-2 text-right text-base sm:text-sm"
-                />
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <label className="block">
+                    <span className="mb-1 block text-xs font-semibold text-muted-foreground">
+                      Retur ke dapur
+                    </span>
+                    <Input
+                      type="number"
+                      inputMode="numeric"
+                      min={0}
+                      max={100000}
+                      value={counts[item.id] ?? ""}
+                      onChange={(event) => {
+                        setCounts((prev) => ({
+                          ...prev,
+                          [item.id]: event.target.value,
+                        }));
+                        setError(null);
+                      }}
+                      placeholder="Fisik"
+                      aria-label={`Retur layak jual ${item.productName}`}
+                      className="h-11 rounded-lg px-2 text-right text-base sm:text-sm"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="mb-1 block text-xs font-semibold text-muted-foreground">
+                      Rusak / waste
+                    </span>
+                    <Input
+                      type="number"
+                      inputMode="numeric"
+                      min={0}
+                      max={100000}
+                      value={waste[item.id] ?? ""}
+                      onChange={(event) => {
+                        setWaste((prev) => ({
+                          ...prev,
+                          [item.id]: event.target.value,
+                        }));
+                        setError(null);
+                      }}
+                      placeholder="0"
+                      aria-label={`Waste ${item.productName}`}
+                      className="h-11 rounded-lg px-2 text-right text-base sm:text-sm"
+                    />
+                  </label>
+                </div>
               </div>
             ))}
           </div>
           {stockVarianceItems.length > 0 ? (
             <p className="mt-2 text-xs text-[#8a6107]">
-              Ada selisih stok fisik pada {stockVarianceItems.length} produk. Jelaskan di catatan shift bila barang rusak/retur.
+              Selisih stok pada {stockVarianceItems.length} produk. Rumusnya
+              (retur + waste) − sisa sistem; tulis catatan shift bila ada
+              barang rusak.
             </p>
           ) : null}
         </div>

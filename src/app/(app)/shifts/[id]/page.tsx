@@ -16,9 +16,14 @@ import {
   UserRound,
   Wallet,
 } from "lucide-react";
+import { ProofThumbnail } from "@/components/proof-thumbnail";
+import { ChangePaymentMethodDialog } from "@/components/change-payment-method-dialog";
+import { PaymentMethodChangeBadge } from "@/components/payment-method-change-badge";
 import { ShiftExpenses } from "@/components/shift-expenses";
+import { AllocationAnomalyBadges } from "@/components/allocation-anomaly-badges";
 import { ReversalBadge } from "@/components/reversal-badge";
 import { calculateExpectedCash } from "@/lib/shift-cash";
+import { CASH_TO_QRIS_ANOMALY_THRESHOLD } from "@/lib/payment-method";
 import { PrintButton } from "@/components/print-button";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -27,6 +32,8 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { requireAnyPermission } from "@/lib/auth";
 import { hasAnyPermission, hasPermission } from "@/lib/permissions";
 import {
+  dayOffsetLabel,
+  formatDate,
   formatDateTime,
   formatRupiah,
   formatTime,
@@ -87,6 +94,9 @@ export default async function ShiftDetailPage({
     canViewAllShifts ? undefined : user.id,
   );
   if (!shift) notFound();
+  // Staff hanya boleh mengoreksi transaksi shift miliknya yang masih OPEN (H06).
+  const canCorrectOwnTransactions =
+    canOperate && shift.status === "OPEN" && shift.staff.id === user.id;
   const justClosed = query.closed === "1";
   const isClosed = shift.status === "CLOSED";
   const isCancelled = shift.status === "CANCELLED";
@@ -119,9 +129,28 @@ export default async function ShiftDetailPage({
     0,
   );
   const initialStock = shift.stock.reduce(
-    (sum, item) => sum + item.openingStock,
+    (sum, item) => sum + item.totalStock,
     0,
   );
+  const restockedStock = shift.stock.reduce(
+    (sum, item) => sum + item.restockedQty,
+    0,
+  );
+  const physicalStockTotal = shift.stock.reduce(
+    (sum, item) => sum + (item.physicalStock ?? 0),
+    0,
+  );
+  const wasteStockTotal = shift.stock.reduce(
+    (sum, item) => sum + item.wasteQty,
+    0,
+  );
+  const stockDifferenceTotal = shift.stock.reduce(
+    (sum, item) => sum + (item.stockDifference ?? 0),
+    0,
+  );
+  const uncountedStockItems = shift.stock.filter(
+    (item) => item.physicalStock === null,
+  ).length;
 
   return (
     <div className="space-y-5 animate-fade-up sm:space-y-6">
@@ -169,6 +198,36 @@ export default async function ShiftDetailPage({
         </div>
       ) : null}
 
+      {shift.isFallbackAllocation ? (
+        <div className="flex items-start gap-3 rounded-2xl border border-berry/15 bg-berry-soft px-4 py-3.5">
+          <ShieldAlert className="mt-0.5 size-5 shrink-0 text-berry" />
+          <div>
+            <p className="text-sm font-bold text-berry">Tanpa Alokasi Admin</p>
+            <p className="mt-0.5 text-sm leading-relaxed text-berry">
+              Shift ini dibuka manual dalam mode darurat. Stok awal diisi staff,
+              bukan dari paket alokasi admin.
+            </p>
+          </div>
+        </div>
+      ) : null}
+
+      {shift.cashToQrisChangeCount > CASH_TO_QRIS_ANOMALY_THRESHOLD ? (
+        <div className="flex items-start gap-3 rounded-2xl border border-berry/20 bg-berry-soft px-4 py-3.5">
+          <ShieldAlert className="mt-0.5 size-5 shrink-0 text-berry" />
+          <div>
+            <p className="text-sm font-bold text-berry">
+              Anomali perubahan metode bayar
+            </p>
+            <p className="mt-0.5 text-sm leading-relaxed text-berry">
+              Ada {shift.cashToQrisChangeCount} transaksi yang diubah dari Tunai
+              ke QRIS oleh staff di shift ini (batas wajar{" "}
+              {CASH_TO_QRIS_ANOMALY_THRESHOLD}). Periksa alasan dan bukti
+              QRIS-nya sebelum memverifikasi setoran.
+            </p>
+          </div>
+        </div>
+      ) : null}
+
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
         <div>
           <div className="flex flex-wrap items-center gap-2">
@@ -182,6 +241,12 @@ export default async function ShiftDetailPage({
                   ? "Shift selesai"
                   : "Shift berjalan"}
             </Badge>
+            <AllocationAnomalyBadges
+              isFallbackAllocation={shift.isFallbackAllocation}
+              allocationStatus={shift.allocationStatus}
+              allocationHasDiscrepancy={shift.allocationHasDiscrepancy}
+              cashToQrisChangeCount={shift.cashToQrisChangeCount}
+            />
             {isClosed || isCancelled ? (
               <span className="text-sm text-muted-foreground">
                 {formatDateTime(
@@ -396,6 +461,15 @@ export default async function ShiftDetailPage({
                               · {transaction.qrisReference ? `Ref ${transaction.qrisReference}` : "Tanpa ref"}
                             </span>
                           ) : null}
+                          <PaymentMethodChangeBadge
+                            originalPaymentMethod={
+                              transaction.originalPaymentMethod
+                            }
+                            paymentMethod={transaction.paymentMethod}
+                            changedAt={transaction.paymentMethodChangedAt}
+                            reason={transaction.paymentMethodChangeReason}
+                            changeCount={transaction.paymentMethodChangeCount}
+                          />
                           {transaction.status === "VOID" ? (
                             <ReversalBadge
                               kind="cancelled"
@@ -403,6 +477,21 @@ export default async function ShiftDetailPage({
                             />
                           ) : null}
                         </p>
+                        {canCorrectOwnTransactions &&
+                        transaction.status === "COMPLETED" ? (
+                          <ChangePaymentMethodDialog
+                            shiftId={shift.id}
+                            transaction={transaction}
+                            className="mt-1.5 inline-flex"
+                          />
+                        ) : null}
+                        {transaction.qrisPhotoKey ? (
+                          <ProofThumbnail
+                            photoKey={transaction.qrisPhotoKey}
+                            label="Foto bukti QRIS"
+                            className="mt-1.5"
+                          />
+                        ) : null}
                         <div className="mt-1.5 space-y-1">
                           {transaction.items.map((item, index) => (
                             <div
@@ -592,6 +681,38 @@ export default async function ShiftDetailPage({
                     </div>
                     {shift.settlementStatus === "VERIFIED" ? (
                       <>
+                        <div className="flex items-center justify-between gap-2 text-sm">
+                          <span className="text-muted-foreground">Tanggal shift</span>
+                          <span className="font-semibold text-ink">
+                            {formatDate(shift.openedAt)}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-2 text-sm">
+                          <span className="text-muted-foreground">Uang diterima</span>
+                          <span className="flex flex-wrap items-center justify-end gap-1.5 font-semibold text-ink">
+                            {shift.settlementReceivedDate
+                              ? formatDate(shift.settlementReceivedDate)
+                              : "—"}
+                            {shift.settlementReceivedDate ? (
+                              <Badge
+                                tone={
+                                  dayOffsetLabel(
+                                    shift.openedAt,
+                                    shift.settlementReceivedDate,
+                                  ) === "Hari yang sama"
+                                    ? "neutral"
+                                    : "warning"
+                                }
+                                className="px-1.5 py-0.5 text-xs"
+                              >
+                                {dayOffsetLabel(
+                                  shift.openedAt,
+                                  shift.settlementReceivedDate,
+                                )}
+                              </Badge>
+                            ) : null}
+                          </span>
+                        </div>
                         <div className="flex items-center justify-between text-sm">
                           <span className="text-muted-foreground">Diterima admin</span>
                           <span className="font-bold text-ink">
@@ -636,10 +757,19 @@ export default async function ShiftDetailPage({
                           shiftId={shift.id}
                           staffName={shift.staff.name}
                           branchName={shift.branch.name}
+                          openedAt={shift.openedAt}
                           closingCash={shift.closingCash ?? 0}
                           finalObligation={finalObligation}
                           pendingExpenses={shift.totals.pendingExpenses}
                           pendingQrisSales={shift.totals.pendingQrisSales}
+                          stockSummary={{
+                            restockedQty: restockedStock,
+                            physicalStockQty: physicalStockTotal,
+                            wasteQty: wasteStockTotal,
+                            expectedRemainingQty: initialStock - shift.totals.totalItemsSold,
+                            stockDifferenceQty: stockDifferenceTotal,
+                            uncountedStockItems,
+                          }}
                         />
                       </div>
                     ) : null}
@@ -681,8 +811,32 @@ export default async function ShiftDetailPage({
                 Rekap stok
               </h2>
               <span className="text-xs text-muted-foreground">
-                {initialStock - shift.totals.totalItemsSold} dari {initialStock} sisa
+                {remainingStock} dari {initialStock} sisa
               </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 border-b border-line/70 bg-[#fffaf3] px-4 py-2 text-xs text-muted-foreground">
+              <span className="font-semibold text-ink">
+                Restock +{restockedStock}
+              </span>
+              <span>·</span>
+              <span>Retur {physicalStockTotal}</span>
+              <span>·</span>
+              <span>Waste {wasteStockTotal}</span>
+              {uncountedStockItems === 0 ? (
+                <>
+                  <span>·</span>
+                  <span
+                    className={
+                      stockDifferenceTotal === 0
+                        ? "font-semibold text-leaf"
+                        : "font-semibold text-berry"
+                    }
+                  >
+                    Selisih {stockDifferenceTotal > 0 ? "+" : ""}
+                    {stockDifferenceTotal}
+                  </span>
+                </>
+              ) : null}
             </div>
             <div className="max-h-[300px] divide-y divide-line/70 overflow-y-auto">
               {shift.stock.map((item) => (
@@ -695,9 +849,13 @@ export default async function ShiftDetailPage({
                       {item.productName}
                     </p>
                     <p className="mt-0.5 text-xs text-muted-foreground">
-                      {formatRupiah(item.unitPrice)} · {item.soldQty} terjual
+                      {formatRupiah(item.unitPrice)} · {item.openingStock} awal
+                      {item.restockedQty > 0
+                        ? ` + ${item.restockedQty} restock`
+                        : ""}{" "}
+                      · {item.soldQty} terjual
                       {item.physicalStock !== null
-                        ? ` · fisik ${item.physicalStock} pcs`
+                        ? ` · retur ${item.physicalStock}${item.wasteQty > 0 ? ` · waste ${item.wasteQty}` : ""}`
                         : ""}
                     </p>
                   </div>

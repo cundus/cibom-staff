@@ -36,6 +36,7 @@ const categoryColumns = {
   id: expenseCategories.id,
   name: expenseCategories.name,
   maxAmount: expenseCategories.maxAmount,
+  requireReceiptPhoto: expenseCategories.requireReceiptPhoto,
   isActive: expenseCategories.isActive,
   sortOrder: expenseCategories.sortOrder,
 };
@@ -51,6 +52,7 @@ export async function createExpenseCategory(input: CategoryInput, createdById: s
           .values({
             name: input.name,
             maxAmount: input.maxAmount ?? null,
+            requireReceiptPhoto: input.requireReceiptPhoto ?? false,
             sortOrder: input.sortOrder ?? 0,
             createdById,
           })
@@ -69,6 +71,7 @@ export async function createExpenseCategory(input: CategoryInput, createdById: s
         after: {
           name: category.name,
           maxAmount: category.maxAmount,
+          requireReceiptPhoto: category.requireReceiptPhoto,
           sortOrder: category.sortOrder,
           isActive: true,
         },
@@ -95,6 +98,7 @@ export async function updateExpenseCategory(
       .select({
         name: expenseCategories.name,
         maxAmount: expenseCategories.maxAmount,
+        requireReceiptPhoto: expenseCategories.requireReceiptPhoto,
         sortOrder: expenseCategories.sortOrder,
         isActive: expenseCategories.isActive,
       })
@@ -113,6 +117,8 @@ export async function updateExpenseCategory(
           .set({
             name: input.name,
             maxAmount: input.maxAmount ?? null,
+            requireReceiptPhoto:
+              input.requireReceiptPhoto ?? existing.requireReceiptPhoto,
             sortOrder: input.sortOrder ?? 0,
             isActive: input.isActive,
             updatedAt: new Date(),
@@ -133,6 +139,7 @@ export async function updateExpenseCategory(
         after: {
           name: category.name,
           maxAmount: category.maxAmount,
+          requireReceiptPhoto: category.requireReceiptPhoto,
           sortOrder: category.sortOrder,
           isActive: category.isActive,
         },

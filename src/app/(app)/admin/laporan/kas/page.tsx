@@ -14,7 +14,7 @@ import {
   type RawSearchParams,
   type TableParamKeys,
 } from "@/lib/data-table";
-import { formatDate, formatRupiah, formatTime } from "@/lib/format";
+import { dayOffsetLabel, formatDate, formatRupiah, formatTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { REPORT_CASH_SORT_KEYS } from "@/queries";
 import {
@@ -70,6 +70,25 @@ const shiftColumns: DataTableColumn<ShiftRow>[] = [
         <p className="mt-0.5 truncate text-xs text-muted-foreground">
           {formatTime(shift.openedAt)} · {shift.staffName} · {shift.branchName}
         </p>
+        {shift.settlementReceivedDate ? (
+          <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="text-muted-foreground">Uang diterima</span>
+            <span className="font-semibold text-ink">
+              {formatDate(shift.settlementReceivedDate)}
+            </span>
+            <Badge
+              tone={
+                dayOffsetLabel(shift.openedAt, shift.settlementReceivedDate) ===
+                "Hari yang sama"
+                  ? "neutral"
+                  : "warning"
+              }
+              className="px-1.5 py-0.5 text-xs"
+            >
+              {dayOffsetLabel(shift.openedAt, shift.settlementReceivedDate)}
+            </Badge>
+          </p>
+        ) : null}
       </div>
     ),
   },
