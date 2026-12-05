@@ -197,7 +197,7 @@ export default async function ProfitLossPage({
               </TableHeader>
               <TableBody>
                 {summary.products.map((product) => (
-                  <TableRow key={`${product.productId ?? product.productName}`}>
+                  <TableRow key={product.productKey}>
                     <TableCell>
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="font-semibold text-ink">

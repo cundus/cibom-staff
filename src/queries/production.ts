@@ -3,16 +3,14 @@ import { db } from "@/db";
 import { products, transactionItems, transactions } from "@/db/schema";
 import { jakartaDateKey, jakartaRange } from "@/lib/format";
 import { addDays } from "@/lib/report-filters";
+import { soldProductKey, soldProductName } from "./sales";
 
 type SoldRow = {
+  productKey: string;
   productId: string | null;
   productName: string;
   quantity: number;
 };
-
-function productKey(row: { productId: string | null; productName: string }) {
-  return row.productId ?? `name:${row.productName}`;
-}
 
 /** Katalog produk aktif untuk ruang produksi (tanpa HPP/harga modal). */
 export async function getActiveProductionProducts() {
@@ -32,8 +30,9 @@ async function getSoldByProduct(fromKey: string, toKey: string) {
   const { from, to } = jakartaRange(fromKey, toKey);
   return db
     .select({
-      productId: transactionItems.productId,
-      productName: transactionItems.productName,
+      productKey: soldProductKey,
+      productId: sql<string | null>`max(${transactionItems.productId}::text)`,
+      productName: soldProductName,
       quantity:
         sql<number>`coalesce(sum(${transactionItems.quantity}), 0)`.mapWith(
           Number,
@@ -41,6 +40,7 @@ async function getSoldByProduct(fromKey: string, toKey: string) {
     })
     .from(transactionItems)
     .innerJoin(transactions, eq(transactions.id, transactionItems.transactionId))
+    .leftJoin(products, eq(products.id, transactionItems.productId))
     .where(
       and(
         eq(transactions.status, "COMPLETED"),
@@ -48,7 +48,7 @@ async function getSoldByProduct(fromKey: string, toKey: string) {
         lte(transactions.createdAt, to),
       ),
     )
-    .groupBy(transactionItems.productId, transactionItems.productName)
+    .groupBy(soldProductKey)
     .orderBy(sql`coalesce(sum(${transactionItems.quantity}), 0) desc`);
 }
 
@@ -67,12 +67,12 @@ export async function getProductionOverview() {
     getSoldByProduct(weekStart, today),
   ]);
 
-  const todayByKey = new Map(todayRows.map((row) => [productKey(row), row]));
+  const todayByKey = new Map(todayRows.map((row) => [row.productKey, row]));
 
   const soldRows = weekRows.map((row) => ({
     ...row,
-    key: productKey(row),
-    todayQty: todayByKey.get(productKey(row))?.quantity ?? 0,
+    key: row.productKey,
+    todayQty: todayByKey.get(row.productKey)?.quantity ?? 0,
     weekQty: row.quantity,
   }));
 

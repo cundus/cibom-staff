@@ -5,6 +5,7 @@ import {
   branches,
   expenseCategories,
   financeEntries,
+  products,
   shiftExpenses,
   shifts,
   transactionItems,
@@ -12,6 +13,7 @@ import {
   users,
 } from "@/db/schema";
 import { jakartaRange } from "@/lib/format";
+import { soldProductKey, soldProductName } from "./sales";
 import { countedTransaction } from "./shared";
 
 /** Filter dasar laporan keuangan (tanpa staff; data keuangan per cabang). */
@@ -95,6 +97,7 @@ function shiftExpenseConditions(
 }
 
 export type ProfitLossProduct = {
+  productKey: string;
   productId: string | null;
   productName: string;
   qtySold: number;
@@ -138,7 +141,7 @@ export async function getProfitLossSummary(filters: FinanceFilters) {
           zeroHppQty:
             sql<number>`coalesce(sum(${transactionItems.quantity}) filter (where ${transactionItems.unitHpp} = 0), 0)`.mapWith(Number),
           zeroHppProductCount:
-            sql<number>`count(distinct case when ${transactionItems.unitHpp} = 0 then coalesce(${transactionItems.productId}::text, ${transactionItems.productName}) end)`.mapWith(Number),
+            sql<number>`count(distinct case when ${transactionItems.unitHpp} = 0 then ${soldProductKey} end)`.mapWith(Number),
         })
         .from(transactionItems)
         .innerJoin(
@@ -181,8 +184,9 @@ export async function getProfitLossSummary(filters: FinanceFilters) {
         .groupBy(financeEntries.category),
       db
         .select({
-          productId: transactionItems.productId,
-          productName: transactionItems.productName,
+          productKey: soldProductKey,
+          productId: sql<string | null>`max(${transactionItems.productId}::text)`,
+          productName: soldProductName,
           qtySold:
             sql<number>`coalesce(sum(${transactionItems.quantity}), 0)`.mapWith(Number),
           omzet:
@@ -196,8 +200,9 @@ export async function getProfitLossSummary(filters: FinanceFilters) {
           transactions,
           eq(transactions.id, transactionItems.transactionId),
         )
+        .leftJoin(products, eq(products.id, transactionItems.productId))
         .where(itemWhere)
-        .groupBy(transactionItems.productId, transactionItems.productName)
+        .groupBy(soldProductKey)
         .orderBy(
           desc(sql`coalesce(sum(${transactionItems.subtotal}), 0)`),
         ),
@@ -219,7 +224,7 @@ export async function getProfitLossSummary(filters: FinanceFilters) {
     otherIncome,
   });
 
-  const products: ProfitLossProduct[] = productRows.map((row) => {
+  const productSummaries: ProfitLossProduct[] = productRows.map((row) => {
     const grossProfit = row.omzet - row.totalHpp;
     return {
       ...row,
@@ -265,7 +270,7 @@ export async function getProfitLossSummary(filters: FinanceFilters) {
     generalExpenses,
     otherIncome,
     ...metrics,
-    products,
+    products: productSummaries,
     expenseCategories: expenseCategoriesList,
   };
 }
