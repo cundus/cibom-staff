@@ -2,6 +2,7 @@
 // node --env-file=.env --import tsx --test tests/storage.test.ts
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createHash } from "node:crypto";
 import { rm, rmdir, stat } from "node:fs/promises";
 import path from "node:path";
 import {
@@ -11,6 +12,7 @@ import {
   deleteProofObject,
   getProofObject,
   isSafeProofKey,
+  signCloudinaryParams,
   uploadProofImage,
   validateProofUpload,
   type ProofMimeType,
@@ -39,6 +41,10 @@ const STORAGE_ENV_KEYS = [
   "STORAGE_ACCESS_KEY_ID",
   "STORAGE_SECRET_ACCESS_KEY",
   "STORAGE_REGION",
+  "CLOUDINARY_CLOUD_NAME",
+  "CLOUDINARY_API_KEY",
+  "CLOUDINARY_API_SECRET",
+  "CLOUDINARY_FOLDER_PREFIX",
 ] as const;
 
 function statusIs(status: number) {
@@ -287,6 +293,123 @@ test("konfigurasi S3 sebagian ditolak, tidak diam-diam memakai disk lokal", asyn
       statusIs(500),
     );
   } finally {
+    restoreEnv();
+  }
+});
+
+test("signCloudinaryParams menyortir parameter alfabetis dan menghasilkan SHA-1 hex", () => {
+  const sig = signCloudinaryParams(
+    {
+      timestamp: "1700000000",
+      public_id: "cibom-proofs/qris/2026-12/abc",
+      type: "authenticated",
+      empty: "",
+    },
+    "my_secret",
+  );
+  const expected = createHash("sha1")
+    .update(
+      "public_id=cibom-proofs/qris/2026-12/abc&timestamp=1700000000&type=authenticatedmy_secret",
+    )
+    .digest("hex");
+  assert.equal(sig, expected);
+});
+
+test("konfigurasi Cloudinary sebagian ditolak, tidak diam-diam memakai disk lokal", async () => {
+  const restoreEnv = clearStorageEnv();
+  process.env.CLOUDINARY_CLOUD_NAME = "demo-cloud";
+
+  try {
+    await assert.rejects(
+      () =>
+        uploadProofImage({
+          buffer: JPEG,
+          mimeType: "image/jpeg",
+          folder: "misc",
+        }),
+      statusIs(500),
+    );
+  } finally {
+    restoreEnv();
+  }
+});
+
+test("Cloudinary mode privat: upload → get → 404 → delete memakai type=authenticated", async () => {
+  const restoreEnv = clearStorageEnv();
+  const originalFetch = globalThis.fetch;
+  process.env.CLOUDINARY_CLOUD_NAME = "demo-cloud";
+  process.env.CLOUDINARY_API_KEY = "123456";
+  process.env.CLOUDINARY_API_SECRET = "secret_key";
+  process.env.CLOUDINARY_FOLDER_PREFIX = "cibom-test";
+
+  const calls: Array<{ url: string; method: string; body?: FormData }> = [];
+  let deleted = false;
+
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    const method = init?.method ?? "GET";
+    calls.push({
+      url,
+      method,
+      body: init?.body instanceof FormData ? init.body : undefined,
+    });
+
+    if (url.includes("/image/upload")) {
+      return new Response(JSON.stringify({ result: "ok" }), { status: 200 });
+    }
+    if (url.includes("/image/download")) {
+      if (deleted) return new Response("Not Found", { status: 404 });
+      return new Response(JPEG, {
+        status: 200,
+        headers: { "Content-Type": "image/jpeg" },
+      });
+    }
+    if (url.includes("/image/destroy")) {
+      deleted = true;
+      return new Response(JSON.stringify({ result: "ok" }), { status: 200 });
+    }
+    throw new Error(`Unexpected fetch URL: ${url}`);
+  }) as typeof fetch;
+
+  try {
+    const uploaded = await uploadProofImage({
+      buffer: JPEG,
+      mimeType: "image/jpeg",
+      folder: "qris",
+    });
+    assert.equal(uploaded.mimeType, "image/jpeg");
+    assert.equal(uploaded.size, JPEG.byteLength);
+
+    const uploadCall = calls[0];
+    assert.equal(
+      uploadCall.url,
+      "https://api.cloudinary.com/v1_1/demo-cloud/image/upload",
+    );
+    assert.equal(uploadCall.body?.get("type"), "authenticated");
+    assert.equal(uploadCall.body?.get("api_key"), "123456");
+    assert.match(
+      String(uploadCall.body?.get("public_id")),
+      /^cibom-test\/qris\/2026-\d{2}\/[0-9a-f-]{36}$/,
+    );
+
+    const fetched = await getProofObject(uploaded.key);
+    assert.ok(fetched);
+    assert.deepEqual(fetched.buffer, JPEG);
+    assert.match(calls[1].url, /\/v1_1\/demo-cloud\/image\/download\?/);
+    assert.match(calls[1].url, /type=authenticated/);
+    assert.match(calls[1].url, /format=jpg/);
+
+    await deleteProofObject(uploaded.key);
+    assert.equal(
+      calls[2].url,
+      "https://api.cloudinary.com/v1_1/demo-cloud/image/destroy",
+    );
+    assert.equal(calls[2].body?.get("type"), "authenticated");
+
+    const afterDelete = await getProofObject(uploaded.key);
+    assert.equal(afterDelete, null);
+  } finally {
+    globalThis.fetch = originalFetch;
     restoreEnv();
   }
 });

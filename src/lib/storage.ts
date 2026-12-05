@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { jakartaDateKey } from "@/lib/format";
@@ -65,6 +65,13 @@ type StorageConfig =
       accessKeyId: string;
       secretAccessKey: string;
       region: string;
+    }
+  | {
+      mode: "cloudinary";
+      cloudName: string;
+      apiKey: string;
+      apiSecret: string;
+      folderPrefix: string;
     };
 
 function assertProofFolder(value: unknown): ProofFolder {
@@ -150,34 +157,93 @@ function getStorageConfig(): StorageConfig {
   const bucket = process.env.STORAGE_BUCKET?.trim();
   const accessKeyId = process.env.STORAGE_ACCESS_KEY_ID?.trim();
   const secretAccessKey = process.env.STORAGE_SECRET_ACCESS_KEY?.trim();
-  const values = [endpoint, bucket, accessKeyId, secretAccessKey];
-  const provided = values.filter(Boolean).length;
+  const s3Provided = [endpoint, bucket, accessKeyId, secretAccessKey].filter(
+    Boolean,
+  ).length;
 
-  if (provided === 0) {
-    if (process.env.NODE_ENV === "production") {
+  if (s3Provided > 0) {
+    if (!endpoint || !bucket || !accessKeyId || !secretAccessKey) {
       throw new ServiceError(
-        "Penyimpanan foto privat belum dikonfigurasi. Isi STORAGE_ENDPOINT, STORAGE_BUCKET, STORAGE_ACCESS_KEY_ID, dan STORAGE_SECRET_ACCESS_KEY.",
+        "Konfigurasi storage S3 tidak lengkap. Isi keempat variabel STORAGE_ENDPOINT, STORAGE_BUCKET, STORAGE_ACCESS_KEY_ID, dan STORAGE_SECRET_ACCESS_KEY.",
         500,
       );
     }
-    return { mode: "local" };
+
+    return {
+      mode: "s3",
+      endpoint,
+      bucket,
+      accessKeyId,
+      secretAccessKey,
+      region: process.env.STORAGE_REGION?.trim() || "auto",
+    };
   }
 
-  if (!endpoint || !bucket || !accessKeyId || !secretAccessKey) {
+  const cloudName = process.env.CLOUDINARY_CLOUD_NAME?.trim();
+  const apiKey = process.env.CLOUDINARY_API_KEY?.trim();
+  const apiSecret = process.env.CLOUDINARY_API_SECRET?.trim();
+  const cloudinaryProvided = [cloudName, apiKey, apiSecret].filter(
+    Boolean,
+  ).length;
+
+  if (cloudinaryProvided > 0) {
+    if (!cloudName || !apiKey || !apiSecret) {
+      throw new ServiceError(
+        "Konfigurasi Cloudinary tidak lengkap. Isi ketiga variabel CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, dan CLOUDINARY_API_SECRET.",
+        500,
+      );
+    }
+
+    const rawPrefix = (
+      process.env.CLOUDINARY_FOLDER_PREFIX ?? "cibom-proofs"
+    ).trim();
+    const folderPrefix = rawPrefix.replace(/^\/+|\/+$/g, "");
+
+    return {
+      mode: "cloudinary",
+      cloudName,
+      apiKey,
+      apiSecret,
+      folderPrefix,
+    };
+  }
+
+  if (process.env.NODE_ENV === "production") {
     throw new ServiceError(
-      "Konfigurasi storage tidak lengkap. Isi keempat variabel STORAGE_ENDPOINT, STORAGE_BUCKET, STORAGE_ACCESS_KEY_ID, dan STORAGE_SECRET_ACCESS_KEY.",
+      "Penyimpanan foto privat belum dikonfigurasi. Isi variabel S3 (STORAGE_*) atau Cloudinary (CLOUDINARY_*).",
       500,
     );
   }
+  return { mode: "local" };
+}
 
-  return {
-    mode: "s3",
-    endpoint,
-    bucket,
-    accessKeyId,
-    secretAccessKey,
-    region: process.env.STORAGE_REGION?.trim() || "auto",
-  };
+/**
+ * Hitung signature SHA-1 resmi Cloudinary dari parameter yang diurutkan
+ * alfabetis (`k1=v1&k2=v2<apiSecret>`). Diekspor untuk unit test.
+ */
+export function signCloudinaryParams(
+  params: Record<string, string>,
+  apiSecret: string,
+): string {
+  const payload = Object.keys(params)
+    .filter((k) => params[k] !== "")
+    .sort()
+    .map((k) => `${k}=${params[k]}`)
+    .join("&");
+  return createHash("sha1")
+    .update(`${payload}${apiSecret}`)
+    .digest("hex");
+}
+
+function cloudinaryAssetForKey(
+  key: string,
+  folderPrefix: string,
+): { publicId: string; format: string } {
+  const dot = key.lastIndexOf(".");
+  const baseId = dot >= 0 ? key.slice(0, dot) : key;
+  const format = dot >= 0 ? key.slice(dot + 1) : "jpg";
+  const publicId = folderPrefix ? `${folderPrefix}/${baseId}` : baseId;
+  return { publicId, format };
 }
 
 let s3ClientPromise: Promise<import("@aws-sdk/client-s3").S3Client> | null =
@@ -250,6 +316,43 @@ export async function uploadProofImage(
     return { key, mimeType: validated.mimeType, size: buffer.byteLength };
   }
 
+  if (config.mode === "cloudinary") {
+    try {
+      const { publicId } = cloudinaryAssetForKey(key, config.folderPrefix);
+      const timestamp = String(Math.floor(Date.now() / 1000));
+      const signedParams: Record<string, string> = {
+        overwrite: "false",
+        public_id: publicId,
+        timestamp,
+        type: "authenticated",
+      };
+      const signature = signCloudinaryParams(signedParams, config.apiSecret);
+      const form = new FormData();
+      form.append(
+        "file",
+        new Blob([buffer], { type: validated.mimeType }),
+        path.posix.basename(key),
+      );
+      form.append("api_key", config.apiKey);
+      form.append("signature", signature);
+      for (const [k, v] of Object.entries(signedParams)) {
+        form.append(k, v);
+      }
+
+      const res = await fetch(
+        `https://api.cloudinary.com/v1_1/${encodeURIComponent(config.cloudName)}/image/upload`,
+        { method: "POST", body: form },
+      );
+      if (!res.ok) {
+        const body = await res.text().catch(() => "");
+        throw new Error(`Cloudinary upload HTTP ${res.status}: ${body}`);
+      }
+    } catch (error) {
+      storageUnavailable("mengunggah", error);
+    }
+    return { key, mimeType: validated.mimeType, size: buffer.byteLength };
+  }
+
   try {
     const { PutObjectCommand } = await import("@aws-sdk/client-s3");
     const client = await getS3Client(config);
@@ -297,6 +400,47 @@ export async function getProofObject(
     }
   }
 
+  if (config.mode === "cloudinary") {
+    try {
+      const { publicId, format } = cloudinaryAssetForKey(
+        key,
+        config.folderPrefix,
+      );
+      const nowSec = Math.floor(Date.now() / 1000);
+      const signedParams: Record<string, string> = {
+        expires_at: String(nowSec + 60),
+        format,
+        public_id: publicId,
+        timestamp: String(nowSec),
+        type: "authenticated",
+      };
+      const signature = signCloudinaryParams(signedParams, config.apiSecret);
+      const query = new URLSearchParams({
+        ...signedParams,
+        api_key: config.apiKey,
+        signature,
+      });
+
+      const res = await fetch(
+        `https://api.cloudinary.com/v1_1/${encodeURIComponent(config.cloudName)}/image/download?${query.toString()}`,
+        { method: "GET" },
+      );
+      if (res.status === 404) return null;
+      if (!res.ok) {
+        const body = await res.text().catch(() => "");
+        throw new Error(`Cloudinary download HTTP ${res.status}: ${body}`);
+      }
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      return {
+        buffer: Buffer.from(bytes),
+        mimeType,
+        size: bytes.byteLength,
+      };
+    } catch (error) {
+      storageUnavailable("membaca", error);
+    }
+  }
+
   try {
     const { GetObjectCommand } = await import("@aws-sdk/client-s3");
     const client = await getS3Client(config);
@@ -325,6 +469,38 @@ export async function deleteProofObject(key: string): Promise<void> {
 
   if (config.mode === "local") {
     await rm(localPathFor(key), { force: true });
+    return;
+  }
+
+  if (config.mode === "cloudinary") {
+    try {
+      const { publicId } = cloudinaryAssetForKey(key, config.folderPrefix);
+      const timestamp = String(Math.floor(Date.now() / 1000));
+      const signedParams: Record<string, string> = {
+        invalidate: "true",
+        public_id: publicId,
+        timestamp,
+        type: "authenticated",
+      };
+      const signature = signCloudinaryParams(signedParams, config.apiSecret);
+      const form = new FormData();
+      form.append("api_key", config.apiKey);
+      form.append("signature", signature);
+      for (const [k, v] of Object.entries(signedParams)) {
+        form.append(k, v);
+      }
+
+      const res = await fetch(
+        `https://api.cloudinary.com/v1_1/${encodeURIComponent(config.cloudName)}/image/destroy`,
+        { method: "POST", body: form },
+      );
+      if (!res.ok) {
+        const body = await res.text().catch(() => "");
+        throw new Error(`Cloudinary destroy HTTP ${res.status}: ${body}`);
+      }
+    } catch (error) {
+      storageUnavailable("menghapus", error);
+    }
     return;
   }
 
