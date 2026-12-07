@@ -8,6 +8,7 @@ Dokumen pelacakan terkait:
 
 - [`TASKS-FASE1-HARDENING.md`](TASKS-FASE1-HARDENING.md): checklist implementasi Fase 1 Hardening Operasional (`H01`–`H11`, selesai 100%).
 - [`TASKS-AUTOMATION-CRON.md`](TASKS-AUTOMATION-CRON.md): rencana otomasi serverless tanpa VPS (*auto-close shift* & *auto-delete* foto bukti kedaluwarsa, `A01`–`A05`).
+- [`TASKS-MULTI-BUSINESS-UNIT.md`](TASKS-MULTI-BUSINESS-UNIT.md): rencana dukungan multi unit usaha (mis. Cimol & Jasuke dalam 1 app, `M01`–`M07`).
 - [`future/PRD-FASE1-HARDENING.md`](future/PRD-FASE1-HARDENING.md) & [`future/brainstorm.md`](future/brainstorm.md): spesifikasi bisnis pasca-diskusi client (Fase 1 Hardening, Fase 2 Produksi, Fase 3 Akuntansi).
 - [`TECH-FIXES.md`](TECH-FIXES.md): perbaikan teknis hasil review kode (keamanan, integritas data, bersih-bersih).
 - [`LAPORAN-TRACKER.md`](LAPORAN-TRACKER.md): status per tugas untuk kelengkapan laporan.
