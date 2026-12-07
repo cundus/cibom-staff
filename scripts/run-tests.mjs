@@ -17,6 +17,7 @@ const TESTS_DIR = path.join(ROOT, "tests");
 
 const UNIT_TESTS = [
   "tests/expense-limits.test.ts",
+  "tests/held-transactions.test.ts",
   "tests/nav-badges.test.ts",
   "tests/qris-reconciliation.test.ts",
   "tests/shift-settlement.test.ts",

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -11,9 +11,12 @@ import {
   CheckCircle2,
   ChevronLeft,
   CircleAlert,
+  Clock,
   Minus,
   PackageOpen,
   PackagePlus,
+  PauseCircle,
+  Play,
   Plus,
   QrCode,
   ReceiptText,
@@ -34,6 +37,17 @@ import { PaymentMethodChangeBadge } from "@/components/payment-method-change-bad
 import { ProofUploadInput } from "@/components/proof-upload-input";
 import { countedExpenseTotal, ShiftExpenses } from "@/components/shift-expenses";
 import { calculateExpectedCash } from "@/lib/shift-cash";
+import {
+  createHeldTransaction,
+  getHeldTransactionsSnapshot,
+  getServerHeldTransactionsSnapshot,
+  heldTransactionSummary,
+  MAX_HELD_TRANSACTIONS,
+  resolveHeldTransactionToCart,
+  saveHeldTransactions,
+  subscribeHeldTransactions,
+  type HeldTransaction,
+} from "@/lib/held-transactions";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -152,6 +166,27 @@ export function PosScreen({
   const [expenses, setExpenses] = useState(initialShift.expenses);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [closeConfirmOpen, setCloseConfirmOpen] = useState(false);
+  const subscribeHeld = useCallback(
+    (onStoreChange: () => void) =>
+      subscribeHeldTransactions(initialShift.id, onStoreChange),
+    [initialShift.id],
+  );
+  const getHeldSnapshot = useCallback(
+    () => getHeldTransactionsSnapshot(initialShift.id),
+    [initialShift.id],
+  );
+  const heldTransactions = useSyncExternalStore(
+    subscribeHeld,
+    getHeldSnapshot,
+    getServerHeldTransactionsSnapshot,
+  );
+  const [heldSequenceOffset, setHeldSequenceOffset] = useState(0);
+  const nextHeldSequence = heldTransactions.length + heldSequenceOffset + 1;
+  const [holdModalOpen, setHoldModalOpen] = useState(false);
+  const [holdLabel, setHoldLabel] = useState("");
+  const [holdNote, setHoldNote] = useState("");
+  const [heldListOpen, setHeldListOpen] = useState(false);
+  const [pendingResumeId, setPendingResumeId] = useState<string | null>(null);
   const [successPayment, setSuccessPayment] = useState<SuccessPayment | null>(
     null,
   );
@@ -247,6 +282,132 @@ export function PosScreen({
     idempotencyKeyRef.current = null;
     setCart({});
     toast.success("Pesanan dikosongkan.");
+  }
+
+  function openHoldModal() {
+    if (cartLines.length === 0) return;
+    if (heldTransactions.length >= MAX_HELD_TRANSACTIONS) {
+      toast.error(
+        `Maksimal ${MAX_HELD_TRANSACTIONS} transaksi ditunda sekaligus. Selesaikan atau hapus yang lama dulu.`,
+      );
+      return;
+    }
+    setHoldLabel("");
+    setHoldNote("");
+    setHoldModalOpen(true);
+  }
+
+  function confirmHoldTransaction(event: React.FormEvent) {
+    event.preventDefault();
+    if (cartLines.length === 0) {
+      setHoldModalOpen(false);
+      return;
+    }
+    const created = createHeldTransaction({
+      items: cartLines.map((line) => ({
+        shiftStockId: line.id,
+        productName: line.productName,
+        unitPrice: line.unitPrice,
+        quantity: line.quantity,
+      })),
+      label: holdLabel,
+      note: holdNote,
+      nextSequence: nextHeldSequence,
+    });
+    saveHeldTransactions(initialShift.id, [created, ...heldTransactions]);
+    idempotencyKeyRef.current = null;
+    setCart({});
+    setHoldModalOpen(false);
+    setCartOpen(false);
+    toast.success(`Transaksi "${created.label}" ditunda.`);
+  }
+
+  function handleResumeClick(held: HeldTransaction) {
+    if (itemCount > 0) {
+      setPendingResumeId(held.id);
+      return;
+    }
+    resumeHeldTransaction(held, "replace");
+  }
+
+  function resumeHeldTransaction(
+    held: HeldTransaction,
+    mode: "replace" | "swap",
+  ) {
+    const resolved = resolveHeldTransactionToCart(held, stock);
+    if (resolved.restoredItemCount === 0) {
+      toast.error(
+        `Semua produk pada "${held.label}" sudah habis. Hapus pesanan ditunda ini atau tunggu restock.`,
+      );
+      setPendingResumeId(null);
+      return;
+    }
+
+    if (mode === "swap" && cartLines.length > 0) {
+      const parkedCurrent = createHeldTransaction({
+        items: cartLines.map((line) => ({
+          shiftStockId: line.id,
+          productName: line.productName,
+          unitPrice: line.unitPrice,
+          quantity: line.quantity,
+        })),
+        nextSequence: nextHeldSequence,
+      });
+      saveHeldTransactions(initialShift.id, [
+        parkedCurrent,
+        ...heldTransactions.filter((item) => item.id !== held.id),
+      ]);
+      setHeldSequenceOffset((offset) => offset + 1);
+    } else {
+      saveHeldTransactions(
+        initialShift.id,
+        heldTransactions.filter((item) => item.id !== held.id),
+      );
+      setHeldSequenceOffset((offset) => offset + 1);
+    }
+
+    idempotencyKeyRef.current = null;
+    setCart(resolved.cart);
+    setPendingResumeId(null);
+    setHeldListOpen(false);
+
+    if (
+      resolved.adjustedItems.length > 0 ||
+      resolved.unavailableItems.length > 0
+    ) {
+      const notes: string[] = [];
+      if (resolved.adjustedItems.length > 0) {
+        notes.push(
+          resolved.adjustedItems
+            .map(
+              (item) =>
+                `${item.productName} (${item.requested}→${item.available})`,
+            )
+            .join(", "),
+        );
+      }
+      if (resolved.unavailableItems.length > 0) {
+        notes.push(`habis: ${resolved.unavailableItems.join(", ")}`);
+      }
+      toast.warning(
+        `Pesanan "${held.label}" dilanjutkan dengan penyesuaian stok: ${notes.join("; ")}.`,
+      );
+      return;
+    }
+
+    toast.success(`Pesanan "${held.label}" dilanjutkan.`);
+  }
+
+  function deleteHeldTransaction(held: HeldTransaction) {
+    saveHeldTransactions(
+      initialShift.id,
+      heldTransactions.filter((item) => item.id !== held.id),
+    );
+    setHeldSequenceOffset((offset) => offset + 1);
+    if (pendingResumeId === held.id) {
+      setPendingResumeId(null);
+    }
+    toast.success(`Transaksi ditunda "${held.label}" dihapus.`);
   }
 
   function openPayment() {
@@ -619,6 +780,28 @@ export function PosScreen({
               </Button>
               <button
                 type="button"
+                onClick={() => {
+                  setPendingResumeId(null);
+                  setHeldListOpen(true);
+                }}
+                className={cn(
+                  "relative grid size-9 place-items-center rounded-full border transition",
+                  heldTransactions.length > 0
+                    ? "border-[#f0c97a] bg-sun-soft text-[#8a6107] hover:border-[#e0b35c]"
+                    : "border-line bg-white text-muted-foreground hover:border-[#d8c5b4] hover:text-ink",
+                )}
+                aria-label="Lihat transaksi ditunda"
+                title="Transaksi ditunda"
+              >
+                <Clock className="size-4" />
+                {heldTransactions.length > 0 ? (
+                  <span className="absolute -top-1 -right-1 grid size-[18px] place-items-center rounded-full bg-[#b45309] text-xs font-bold text-white">
+                    {Math.min(heldTransactions.length, 9)}
+                  </span>
+                ) : null}
+              </button>
+              <button
+                type="button"
                 onClick={() => setHistoryOpen(true)}
                 className="relative grid size-9 place-items-center rounded-full border border-line bg-white text-muted-foreground transition hover:border-[#d8c5b4] hover:text-ink"
                 aria-label="Lihat transaksi shift"
@@ -889,15 +1072,30 @@ export function PosScreen({
                       {itemCount}
                     </span>
                   </div>
-                  {itemCount > 0 ? (
-                    <button
-                      type="button"
-                      onClick={clearCart}
-                      className="text-xs font-semibold text-muted-foreground transition hover:text-berry"
-                    >
-                      Kosongkan
-                    </button>
-                  ) : null}
+                  <div className="flex items-center gap-2.5">
+                    {heldTransactions.length > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPendingResumeId(null);
+                          setHeldListOpen(true);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-full bg-sun-soft px-2 py-0.5 text-xs font-bold text-[#8a6107] transition hover:bg-[#f9e7b8]"
+                      >
+                        <Clock className="size-3" />
+                        {heldTransactions.length} ditunda
+                      </button>
+                    ) : null}
+                    {itemCount > 0 ? (
+                      <button
+                        type="button"
+                        onClick={clearCart}
+                        className="text-xs font-semibold text-muted-foreground transition hover:text-berry"
+                      >
+                        Kosongkan
+                      </button>
+                    ) : null}
+                  </div>
                 </div>
 
                 <div className="max-h-[calc(100dvh-390px)] min-h-[230px] overflow-y-auto">
@@ -935,15 +1133,28 @@ export function PosScreen({
                       {formatRupiah(total)}
                     </span>
                   </div>
-                  <Button
-                    size="lg"
-                    className="mt-3 w-full"
-                    onClick={openPayment}
-                    disabled={itemCount === 0}
-                  >
-                    <Banknote className="size-4.5" />
-                    Bayar sekarang
-                  </Button>
+                  <div className="mt-3 flex gap-2">
+                    <Button
+                      variant="secondary"
+                      size="lg"
+                      className="shrink-0 px-3.5"
+                      onClick={openHoldModal}
+                      disabled={itemCount === 0}
+                      title="Tunda transaksi ini sementara"
+                    >
+                      <PauseCircle className="size-4" />
+                      Tunda
+                    </Button>
+                    <Button
+                      size="lg"
+                      className="flex-1"
+                      onClick={openPayment}
+                      disabled={itemCount === 0}
+                    >
+                      <Banknote className="size-4.5" />
+                      Bayar sekarang
+                    </Button>
+                  </div>
                   <p className="mt-2 flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
                     <CheckCircle2 className="size-3 text-leaf" />
                     Tunai & QRIS tersedia
@@ -1043,15 +1254,27 @@ export function PosScreen({
         description={`${itemCount} item siap dibayar`}
         size="sm"
         footer={
-          <Button
-            size="lg"
-            className="w-full"
-            onClick={openPayment}
-            disabled={itemCount === 0}
-          >
-            <Banknote className="size-4.5" />
-            Bayar {formatRupiah(total)}
-          </Button>
+          <div className="flex gap-2">
+            <Button
+              variant="secondary"
+              size="lg"
+              className="shrink-0 px-3.5"
+              onClick={openHoldModal}
+              disabled={itemCount === 0}
+            >
+              <PauseCircle className="size-4" />
+              Tunda
+            </Button>
+            <Button
+              size="lg"
+              className="flex-1"
+              onClick={openPayment}
+              disabled={itemCount === 0}
+            >
+              <Banknote className="size-4.5" />
+              Bayar {formatRupiah(total)}
+            </Button>
+          </div>
         }
       >
         {cartLines.length > 0 ? (
@@ -1659,6 +1882,184 @@ export function PosScreen({
         )}
       </Modal>
 
+      {/* Hold transaction modal */}
+      <Modal
+        open={holdModalOpen}
+        onClose={() => setHoldModalOpen(false)}
+        title="Tunda transaksi"
+        description={`${itemCount} item · ${formatRupiah(total)}`}
+        size="sm"
+      >
+        <form onSubmit={confirmHoldTransaction} className="space-y-3.5">
+          <div className="rounded-xl border border-line/80 bg-[#fffaf3] px-3.5 py-2.5 text-sm">
+            <p className="font-semibold text-ink">
+              {cartLines
+                .map((line) => `${line.quantity}× ${line.productName}`)
+                .join(", ")}
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Stok belum dipotong sampai pesanan dilanjutkan dan dibayar.
+            </p>
+          </div>
+          <Field
+            label="Label / nama pembeli (opsional)"
+            htmlFor="hold-tx-label"
+            hint={`Kosongkan untuk label otomatis "Pesanan #${nextHeldSequence}".`}
+          >
+            <Input
+              id="hold-tx-label"
+              value={holdLabel}
+              onChange={(event) => setHoldLabel(event.target.value)}
+              placeholder="Contoh: Mas Budi / Antrian depan"
+              maxLength={60}
+              autoFocus
+            />
+          </Field>
+          <Field label="Catatan (opsional)" htmlFor="hold-tx-note">
+            <Textarea
+              id="hold-tx-note"
+              value={holdNote}
+              onChange={(event) => setHoldNote(event.target.value)}
+              placeholder="Contoh: ambil dompet dulu, tambah es..."
+              rows={2}
+              maxLength={160}
+            />
+          </Field>
+          <div className="flex gap-2 pt-1">
+            <Button
+              type="button"
+              variant="secondary"
+              className="flex-1"
+              onClick={() => setHoldModalOpen(false)}
+            >
+              Batal
+            </Button>
+            <Button type="submit" className="flex-1">
+              <PauseCircle className="size-4" />
+              Simpan & tunda
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Held transactions list modal */}
+      <Modal
+        open={heldListOpen}
+        onClose={() => {
+          setPendingResumeId(null);
+          setHeldListOpen(false);
+        }}
+        title="Transaksi ditunda"
+        description={
+          heldTransactions.length > 0
+            ? `${heldTransactions.length} pesanan menunggu dilanjutkan`
+            : "Belum ada pesanan yang ditunda"
+        }
+        size="md"
+      >
+        {heldTransactions.length > 0 ? (
+          <div className="space-y-3">
+            {heldTransactions.map((held) => {
+              const summary = heldTransactionSummary(held);
+              const askingConflict = pendingResumeId === held.id;
+              return (
+                <div
+                  key={held.id}
+                  className="rounded-2xl border border-line bg-white p-3.5 shadow-[0_2px_8px_-6px_rgba(58,38,22,0.12)]"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <p className="truncate font-display text-sm font-bold text-ink">
+                          {held.label}
+                        </p>
+                        <Badge tone="warning">
+                          {formatTime(held.createdAt)}
+                        </Badge>
+                      </div>
+                      <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                        {held.items
+                          .map((item) => `${item.quantity}× ${item.productName}`)
+                          .join(", ")}
+                      </p>
+                      {held.note ? (
+                        <p className="mt-1 text-xs italic text-[#8a6107]">
+                          “{held.note}”
+                        </p>
+                      ) : null}
+                    </div>
+                    <div className="shrink-0 text-right">
+                      <p className="font-display text-sm font-extrabold text-ink">
+                        {formatRupiah(summary.total)}
+                      </p>
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        {summary.itemCount} item
+                      </p>
+                    </div>
+                  </div>
+
+                  {askingConflict ? (
+                    <div className="mt-3 rounded-xl border border-[#f0dca9] bg-sun-soft p-3">
+                      <p className="text-xs font-semibold text-[#81631b]">
+                        Keranjang aktif masih berisi {itemCount} item. Pilih
+                        tindakan:
+                      </p>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        <Button
+                          size="sm"
+                          onClick={() => resumeHeldTransaction(held, "swap")}
+                        >
+                          Tunda keranjang aktif & lanjutkan
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => resumeHeldTransaction(held, "replace")}
+                        >
+                          Timpa keranjang aktif
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => setPendingResumeId(null)}
+                        >
+                          Batal
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="mt-3 flex items-center justify-end gap-2 border-t border-line/60 pt-2.5">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => deleteHeldTransaction(held)}
+                        className="text-muted-foreground hover:bg-berry-soft hover:text-berry"
+                      >
+                        <Trash2 className="size-3.5" />
+                        Hapus
+                      </Button>
+                      <Button
+                        size="sm"
+                        onClick={() => handleResumeClick(held)}
+                      >
+                        <Play className="size-3.5" />
+                        Lanjutkan
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <EmptyState
+            icon={<Clock className="size-5" />}
+            title="Tidak ada transaksi ditunda"
+            description="Saat pembeli masih memilih atau belum siap bayar, tekan tombol Tunda di keranjang pesanan."
+          />
+        )}
+      </Modal>
+
       {/* Close shift confirmation */}
       <Modal
         open={closeConfirmOpen}
@@ -1706,6 +2107,13 @@ export function PosScreen({
             <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
             Masih ada {itemCount} item di keranjang yang belum dibayar. Item ini
             tidak akan tercatat.
+          </div>
+        ) : null}
+        {heldTransactions.length > 0 ? (
+          <div className="mt-3 flex items-start gap-2 rounded-xl border border-[#f0dca9] bg-sun-soft px-3 py-2.5 text-sm text-[#81631b]">
+            <Clock className="mt-0.5 size-3.5 shrink-0" />
+            Masih ada {heldTransactions.length} transaksi ditunda yang belum
+            dibayar. Pesanan ditunda tidak akan tercatat sebagai penjualan.
           </div>
         ) : null}
         <div className="mt-3 flex items-center justify-between rounded-xl border border-line px-3 py-2.5 text-sm">
