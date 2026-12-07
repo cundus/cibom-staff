@@ -37,6 +37,8 @@ const ACTION_LABELS: Record<string, string> = {
   BRANCH_UPDATE: "Ubah cabang",
   EXPENSE_CATEGORY_CREATE: "Tambah kategori pengeluaran",
   EXPENSE_CATEGORY_UPDATE: "Ubah kategori pengeluaran",
+  PAYMENT_METHOD_CREATE: "Tambah metode pembayaran",
+  PAYMENT_METHOD_UPDATE: "Ubah metode pembayaran",
   FINANCE_ENTRY_CREATE: "Catat transaksi keuangan",
   FINANCE_ENTRY_VOID: "Batalkan transaksi keuangan",
   ROLE_PERMISSION_UPDATE: "Ubah hak akses role",
@@ -64,6 +66,7 @@ const ENTITY_LABELS: Record<string, string> = {
   PRODUCT: "Produk",
   BRANCH: "Cabang",
   EXPENSE_CATEGORY: "Kategori pengeluaran",
+  PAYMENT_METHOD: "Metode pembayaran",
   FINANCE_ENTRY: "Catatan keuangan",
   ROLE_PERMISSION: "Hak akses role",
   STOCK_ALLOCATION: "Alokasi stok",
@@ -80,6 +83,7 @@ function entityHref(entityType: string, entityId: string) {
   if (entityType === "PRODUCT") return "/admin/produk";
   if (entityType === "BRANCH") return "/admin/cabang";
   if (entityType === "EXPENSE_CATEGORY") return "/admin/kategori-pengeluaran";
+  if (entityType === "PAYMENT_METHOD") return "/admin/metode-pembayaran";
   if (entityType === "FINANCE_ENTRY") return "/admin/keuangan/buku-kas";
   if (entityType === "ROLE_PERMISSION") return "/admin/role";
   if (entityType === "STOCK_ALLOCATION") return "/admin/alokasi-stok";

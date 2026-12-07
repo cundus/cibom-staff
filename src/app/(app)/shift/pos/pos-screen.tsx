@@ -38,6 +38,10 @@ import { ProofUploadInput } from "@/components/proof-upload-input";
 import { countedExpenseTotal, ShiftExpenses } from "@/components/shift-expenses";
 import { calculateExpectedCash } from "@/lib/shift-cash";
 import {
+  calculatePaymentFee,
+  formatFeePercent,
+} from "@/lib/payment-method";
+import {
   createHeldTransaction,
   getHeldTransactionsSnapshot,
   getServerHeldTransactionsSnapshot,
@@ -56,6 +60,7 @@ import { MoneyInput } from "@/components/ui/money-input";
 import { Modal } from "@/components/ui/modal";
 import { apiRequest } from "@/lib/client-api";
 import type {
+  ActivePaymentMethodOption,
   ExpenseCategoryOption,
   OpenShiftData,
   PendingRestock,
@@ -102,6 +107,7 @@ type SuccessPayment = {
   invoiceNumber: string;
   total: number;
   paymentMethod: "CASH" | "QRIS";
+  paymentMethodName?: string | null;
   cashReceived: number;
   changeAmount: number;
   qrisReference: string | null;
@@ -114,6 +120,8 @@ type SaleResponse = {
     invoiceNumber: string;
     total: number;
     paymentMethod: "CASH" | "QRIS";
+    paymentMethodId?: string | null;
+    paymentMethodName?: string | null;
     cashReceived: number;
     changeAmount: number;
     qrisReference: string | null;
@@ -134,12 +142,14 @@ export function PosScreen({
   initialShift,
   staffName,
   expenseCategories,
+  paymentMethods,
   pendingRestocks: initialPendingRestocks,
   products: restockProducts,
 }: {
   initialShift: OpenShiftData;
   staffName: string;
   expenseCategories: ExpenseCategoryOption[];
+  paymentMethods: ActivePaymentMethodOption[];
   pendingRestocks: PendingRestock[];
   products: RestockProduct[];
 }) {
@@ -210,6 +220,22 @@ export function PosScreen({
   const [receivingId, setReceivingId] = useState<string | null>(null);
 
   const [paymentMethod, setPaymentMethod] = useState<"CASH" | "QRIS">("CASH");
+  const [selectedPaymentMethodId, setSelectedPaymentMethodId] = useState<
+    string | null
+  >(() => paymentMethods[0]?.id ?? null);
+  const selectedPaymentMethod = useMemo(
+    () =>
+      paymentMethods.find((method) => method.id === selectedPaymentMethodId) ??
+      paymentMethods[0] ??
+      null,
+    [paymentMethods, selectedPaymentMethodId],
+  );
+  const requiresProofPhoto =
+    paymentMethod === "QRIS" &&
+    (selectedPaymentMethod ? selectedPaymentMethod.requireProofPhoto : true);
+  const requiresReference =
+    paymentMethod === "QRIS" &&
+    Boolean(selectedPaymentMethod?.requireReference);
   const [cashReceived, setCashReceived] = useState(0);
   const [qrisReference, setQrisReference] = useState("");
   const [qrisPhotoKey, setQrisPhotoKey] = useState<string | null>(null);
@@ -413,7 +439,18 @@ export function PosScreen({
   function openPayment() {
     if (itemCount === 0 || paying) return;
     idempotencyKeyRef.current = null;
-    setPaymentMethod("CASH");
+    const defaultMethod =
+      paymentMethods.find((method) => method.kind === "CASH") ??
+      paymentMethods[0] ??
+      null;
+    setSelectedPaymentMethodId(defaultMethod?.id ?? null);
+    setPaymentMethod(
+      defaultMethod
+        ? defaultMethod.kind === "CASH"
+          ? "CASH"
+          : "QRIS"
+        : "CASH",
+    );
     setCashReceived(total);
     setQrisReference("");
     setQrisPhotoKey(null);
@@ -428,8 +465,16 @@ export function PosScreen({
       setPaymentError("Uang tunai yang diterima belum cukup.");
       return;
     }
-    if (paymentMethod === "QRIS" && !qrisPhotoKey) {
-      setPaymentError("Foto bukti QRIS wajib diunggah.");
+    if (requiresReference && !qrisReference.trim()) {
+      setPaymentError(
+        `Nomor referensi wajib diisi untuk ${selectedPaymentMethod?.name ?? "pembayaran ini"}.`,
+      );
+      return;
+    }
+    if (requiresProofPhoto && !qrisPhotoKey) {
+      setPaymentError(
+        `Foto bukti pembayaran wajib diunggah untuk ${selectedPaymentMethod?.name ?? "QRIS"}.`,
+      );
       return;
     }
 
@@ -451,6 +496,7 @@ export function PosScreen({
             quantity: item.quantity,
           })),
           paymentMethod,
+          paymentMethodId: selectedPaymentMethod?.id ?? undefined,
           cashReceived:
             paymentMethod === "CASH" ? cashReceived : total,
           qrisReference:
@@ -1326,7 +1372,8 @@ export function PosScreen({
             disabled={
               itemCount === 0 ||
               (paymentMethod === "CASH" && cashReceived < total) ||
-              (paymentMethod === "QRIS" && !qrisPhotoKey)
+              (requiresProofPhoto && !qrisPhotoKey) ||
+              (requiresReference && !qrisReference.trim())
             }
           >
             {paymentMethod === "CASH" ? (
@@ -1352,38 +1399,74 @@ export function PosScreen({
             <p className="mb-2 text-sm font-semibold text-muted-foreground">
               Metode pembayaran
             </p>
-            <div className="grid grid-cols-2 gap-2 rounded-xl bg-[#f6eee5] p-1">
-              {[
-                { value: "CASH" as const, label: "Tunai", icon: Banknote },
-                { value: "QRIS" as const, label: "QRIS", icon: QrCode },
-              ].map((method) => {
-                const active = paymentMethod === method.value;
-                return (
-                  <button
-                    key={method.value}
-                    type="button"
-                    onClick={() => {
-                      idempotencyKeyRef.current = null;
-                      setPaymentMethod(method.value);
-                      setPaymentError(null);
-                      if (method.value === "CASH") {
-                        setQrisPhotoKey(null);
-                        if (cashReceived < total) setCashReceived(total);
-                      }
-                    }}
-                    className={cn(
-                      "flex min-h-11 items-center justify-center gap-2 rounded-lg text-sm font-semibold transition",
-                      active
-                        ? "bg-white text-ink shadow-sm"
-                        : "text-muted-foreground hover:text-ink",
-                    )}
-                  >
-                    <method.icon className="size-4" />
-                    {method.label}
-                  </button>
-                );
-              })}
-            </div>
+            {paymentMethods.length > 0 ? (
+              <div className="grid grid-cols-2 gap-2 rounded-xl bg-[#f6eee5] p-1">
+                {paymentMethods.map((method) => {
+                  const active = selectedPaymentMethod?.id === method.id;
+                  const Icon = method.kind === "CASH" ? Banknote : QrCode;
+                  return (
+                    <button
+                      key={method.id}
+                      type="button"
+                      onClick={() => {
+                        idempotencyKeyRef.current = null;
+                        setSelectedPaymentMethodId(method.id);
+                        const nextKind =
+                          method.kind === "CASH" ? "CASH" : "QRIS";
+                        setPaymentMethod(nextKind);
+                        setPaymentError(null);
+                        if (nextKind === "CASH") {
+                          setQrisPhotoKey(null);
+                          if (cashReceived < total) setCashReceived(total);
+                        }
+                      }}
+                      className={cn(
+                        "flex min-h-11 items-center justify-center gap-2 rounded-lg px-2 text-sm font-semibold transition",
+                        active
+                          ? "bg-white text-ink shadow-sm"
+                          : "text-muted-foreground hover:text-ink",
+                      )}
+                    >
+                      <Icon className="size-4 shrink-0" />
+                      <span className="truncate">{method.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-2 rounded-xl bg-[#f6eee5] p-1">
+                {[
+                  { value: "CASH" as const, label: "Tunai", icon: Banknote },
+                  { value: "QRIS" as const, label: "QRIS", icon: QrCode },
+                ].map((method) => {
+                  const active = paymentMethod === method.value;
+                  return (
+                    <button
+                      key={method.value}
+                      type="button"
+                      onClick={() => {
+                        idempotencyKeyRef.current = null;
+                        setPaymentMethod(method.value);
+                        setPaymentError(null);
+                        if (method.value === "CASH") {
+                          setQrisPhotoKey(null);
+                          if (cashReceived < total) setCashReceived(total);
+                        }
+                      }}
+                      className={cn(
+                        "flex min-h-11 items-center justify-center gap-2 rounded-lg text-sm font-semibold transition",
+                        active
+                          ? "bg-white text-ink shadow-sm"
+                          : "text-muted-foreground hover:text-ink",
+                      )}
+                    >
+                      <method.icon className="size-4" />
+                      {method.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {paymentMethod === "CASH" ? (
@@ -1462,21 +1545,42 @@ export function PosScreen({
                   <QrCode className="size-5" />
                 </span>
                 <p className="mt-2 text-sm font-bold text-ink">
-                  Pembayaran QRIS
+                  Pembayaran {selectedPaymentMethod?.name ?? "QRIS"}
                 </p>
+                {selectedPaymentMethod?.accountInfo ? (
+                  <p className="mt-1.5 rounded-lg border border-line/80 bg-white px-3 py-2 text-xs font-semibold whitespace-pre-line text-ink">
+                    {selectedPaymentMethod.accountInfo}
+                  </p>
+                ) : null}
                 <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
                   Pastikan notifikasi dana masuk sudah muncul sebelum menekan
-                  tombol bayar. Transaksi QRIS akan dicocokkan admin dengan
+                  tombol bayar. Transaksi non-tunai akan dicocokkan admin dengan
                   mutasi rekening.
                 </p>
+                {selectedPaymentMethod &&
+                selectedPaymentMethod.feePercentBps > 0 ? (
+                  <p className="mt-1.5 text-xs font-semibold text-[#8a6107]">
+                    Biaya admin / MDR{" "}
+                    {formatFeePercent(selectedPaymentMethod.feePercentBps)} (est.{" "}
+                    {formatRupiah(
+                      calculatePaymentFee(
+                        total,
+                        selectedPaymentMethod.feePercentBps,
+                      ),
+                    )}
+                    )
+                  </p>
+                ) : null}
               </div>
               <div>
                 <label
                   htmlFor="qris-reference"
                   className="mb-1.5 flex items-center justify-between text-sm font-semibold text-muted-foreground"
                 >
-                  <span>No. referensi / RRN QRIS</span>
-                  <span className="font-normal">Opsional</span>
+                  <span>No. referensi / RRN</span>
+                  <span className={requiresReference ? "text-berry" : "font-normal"}>
+                    {requiresReference ? "Wajib" : "Opsional"}
+                  </span>
                 </label>
                 <Input
                   id="qris-reference"
@@ -1493,8 +1597,8 @@ export function PosScreen({
                   }}
                 />
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Isi 4–12 digit terakhir RRN agar admin mudah mencocokkan mutasi.
-                  Kosongkan hanya jika tidak sempat tercatat; laporan akan menandainya.
+                  Isi 4–12 digit terakhir RRN / ID order agar admin mudah
+                  mencocokkan mutasi.
                 </p>
               </div>
               <ProofUploadInput
@@ -1505,9 +1609,9 @@ export function PosScreen({
                   setPaymentError(null);
                 }}
                 folder="qris"
-                label="Foto bukti QRIS (Wajib)"
+                label={`Foto bukti ${selectedPaymentMethod?.name ?? "QRIS"} (${requiresProofPhoto ? "Wajib" : "Opsional"})`}
                 hint="Ambil screenshot notifikasi dana masuk atau foto bukti pembayaran pelanggan."
-                required
+                required={requiresProofPhoto}
                 disabled={paying}
               />
             </div>

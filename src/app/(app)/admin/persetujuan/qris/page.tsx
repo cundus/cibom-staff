@@ -51,6 +51,11 @@ function baseColumns(): DataTableColumn<Row>[] {
             >
               {row.invoiceNumber}
             </Link>
+            {row.paymentMethodName && row.paymentMethodName !== "QRIS" ? (
+              <Badge tone="brand" className="px-1.5 py-0.5 text-xs">
+                {row.paymentMethodName}
+              </Badge>
+            ) : null}
             {row.qrisReference ? (
               <Badge tone="neutral" className="px-1.5 py-0.5 text-xs">
                 Ref {row.qrisReference}
@@ -136,6 +141,11 @@ function baseColumns(): DataTableColumn<Row>[] {
           )}
         >
           {formatRupiah(row.total)}
+          {row.paymentFeeAmount > 0 ? (
+            <span className="block text-xs font-normal text-muted-foreground">
+              MDR {formatRupiah(row.paymentFeeAmount)}
+            </span>
+          ) : null}
         </span>
       ),
     },

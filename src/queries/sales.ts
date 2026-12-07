@@ -356,6 +356,8 @@ export async function listQrisApprovals(
         id: transactions.id,
         shiftId: transactions.shiftId,
         invoiceNumber: transactions.invoiceNumber,
+        paymentMethodName: transactions.paymentMethodName,
+        paymentFeeAmount: transactions.paymentFeeAmount,
         total: transactions.total,
         qrisReference: transactions.qrisReference,
         qrisPhotoKey: transactions.qrisPhotoKey,

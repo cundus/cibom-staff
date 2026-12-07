@@ -661,6 +661,83 @@ export const settlementReviewSchema = z.object({
   receivedDate: settlementReceivedDate,
 });
 
+export const paymentMethodCodeSchema = z
+  .string()
+  .trim()
+  .min(2, "Kode minimal 2 karakter")
+  .max(32, "Kode maksimal 32 karakter")
+  .transform((value) => value.toUpperCase().replace(/[\s-]+/g, "_"))
+  .refine(
+    (value) => /^[A-Z0-9_]+$/.test(value),
+    "Kode hanya boleh huruf, angka, dan garis bawah (_)",
+  );
+
+const optionalAccountInfo = z.preprocess(
+  (value) =>
+    typeof value === "string" && value.trim() === "" ? null : value,
+  z
+    .string()
+    .trim()
+    .max(300, "Info rekening / instruksi maksimal 300 karakter")
+    .nullable()
+    .optional(),
+);
+
+export const paymentMethodCreateSchema = z.object({
+  code: paymentMethodCodeSchema,
+  name: z
+    .string()
+    .trim()
+    .min(2, "Nama metode minimal 2 karakter")
+    .max(60, "Nama metode maksimal 60 karakter"),
+  kind: z.enum(["CASH", "NON_CASH"], "Pilih tipe Tunai atau Non-tunai"),
+  requireProofPhoto: z.boolean().default(false),
+  requireReference: z.boolean().default(false),
+  accountInfo: optionalAccountInfo,
+  feePercentBps: z
+    .number()
+    .int("Biaya admin harus bilangan bulat (basis points)")
+    .min(0, "Biaya admin minimal 0%")
+    .max(10_000, "Biaya admin maksimal 100%")
+    .default(0),
+  sortOrder: z
+    .number()
+    .int("Urutan tampil harus bilangan bulat")
+    .min(0, "Urutan tampil minimal 0")
+    .max(9_999, "Urutan tampil maksimal 9999")
+    .default(0),
+  isActive: z.boolean().default(true),
+});
+
+export const paymentMethodUpdateSchema = z.object({
+  code: paymentMethodCodeSchema.optional(),
+  name: z
+    .string()
+    .trim()
+    .min(2, "Nama metode minimal 2 karakter")
+    .max(60, "Nama metode maksimal 60 karakter")
+    .optional(),
+  kind: z
+    .enum(["CASH", "NON_CASH"], "Pilih tipe Tunai atau Non-tunai")
+    .optional(),
+  requireProofPhoto: z.boolean().optional(),
+  requireReference: z.boolean().optional(),
+  accountInfo: optionalAccountInfo,
+  feePercentBps: z
+    .number()
+    .int("Biaya admin harus bilangan bulat (basis points)")
+    .min(0, "Biaya admin minimal 0%")
+    .max(10_000, "Biaya admin maksimal 100%")
+    .optional(),
+  sortOrder: z
+    .number()
+    .int("Urutan tampil harus bilangan bulat")
+    .min(0, "Urutan tampil minimal 0")
+    .max(9_999, "Urutan tampil maksimal 9999")
+    .optional(),
+  isActive: z.boolean().optional(),
+});
+
 export const transactionSchema = z.object({
   items: z
     .array(
@@ -676,6 +753,7 @@ export const transactionSchema = z.object({
     .min(1, "Keranjang masih kosong")
     .max(50, "Maksimal 50 jenis produk per transaksi"),
   paymentMethod: z.enum(["CASH", "QRIS"], "Metode pembayaran tidak valid"),
+  paymentMethodId: z.uuid("Metode pembayaran tidak valid").optional(),
   cashReceived: z
     .number()
     .int("Nominal harus bilangan bulat")

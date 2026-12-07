@@ -24,6 +24,7 @@ import { formatDate, formatDateTime, formatRupiah } from "@/lib/format";
 import { reportQuery } from "@/lib/report-filters";
 import { cn } from "@/lib/utils";
 import {
+  getPaymentMethodBreakdown,
   getQrisReconciliationSummary,
   listReportTransactions,
   REPORT_TRANSACTION_SORT_KEYS,
@@ -234,7 +235,7 @@ export default async function ReportPaymentsPage({
     defaultSort: { key: "createdAt", dir: "desc" },
   });
 
-  const [days, qrisSummary, qrisList] = await Promise.all([
+  const [days, qrisSummary, qrisList, methodBreakdown] = await Promise.all([
     getDailyReport(context.filters),
     getQrisReconciliationSummary(context.filters),
     listReportTransactions(
@@ -246,6 +247,7 @@ export default async function ReportPaymentsPage({
       },
       qrisState,
     ),
+    getPaymentMethodBreakdown(context.filters),
   ]);
 
   const { rows: dayRows, total: dayTotal } = paginateInMemory(days, dayState, {
@@ -343,6 +345,53 @@ export default async function ReportPaymentsPage({
           </span>
         </div>
       </section>
+
+      {methodBreakdown.length > 0 ? (
+        <section className="card overflow-hidden">
+          <div className="border-b border-line/80 px-4 py-3.5 sm:px-5">
+            <h2 className="font-display text-base font-bold text-ink">
+              Rincian per metode pembayaran
+            </h2>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Berdasarkan master metode pembayaran, termasuk estimasi biaya admin (MDR).
+            </p>
+          </div>
+          <div className="divide-y divide-line/70">
+            {methodBreakdown.map((item) => {
+              const netAmount = Math.max(0, item.grossAmount - item.feeAmount);
+              return (
+                <div
+                  key={item.key}
+                  className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-5"
+                >
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold text-ink">{item.name}</span>
+                    <Badge tone={item.kind === "CASH" ? "success" : "brand"}>
+                      {item.kind === "CASH" ? "Tunai" : "Non-tunai"}
+                    </Badge>
+                    <span className="text-xs text-muted-foreground">
+                      {item.transactionCount} trx
+                    </span>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-sm font-bold text-ink">
+                      {formatRupiah(item.grossAmount)}
+                    </p>
+                    {item.feeAmount > 0 ? (
+                      <p className="text-xs text-muted-foreground">
+                        MDR {formatRupiah(item.feeAmount)} · bersih{" "}
+                        <span className="font-semibold text-ink">
+                          {formatRupiah(netAmount)}
+                        </span>
+                      </p>
+                    ) : null}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
 
       <section className="card space-y-4 p-4 sm:p-5">
         <div className="flex flex-wrap items-start justify-between gap-2">

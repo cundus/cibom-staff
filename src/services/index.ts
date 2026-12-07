@@ -19,3 +19,4 @@ export * from "./restock";
 export * from "./sales";
 export * from "./reports";
 export * from "./finance";
+export * from "./payment-methods";

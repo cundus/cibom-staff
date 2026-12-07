@@ -27,6 +27,11 @@ export const shiftStatusEnum = pgEnum("shift_status", [
   "CANCELLED",
 ]);
 export const paymentMethodEnum = pgEnum("payment_method", ["CASH", "QRIS"]);
+/** Tipe dasar metode pembayaran master: masuk laci kas (CASH) atau non-tunai/rekonsiliasi (NON_CASH). */
+export const paymentMethodKindEnum = pgEnum("payment_method_kind", [
+  "CASH",
+  "NON_CASH",
+]);
 /** Status transaksi penjualan: VOID tidak dihitung di laporan/kas (R02). */
 export const transactionStatusEnum = pgEnum("transaction_status", [
   "COMPLETED",
@@ -722,6 +727,51 @@ export const masterRequests = pgTable(
   ],
 );
 
+/**
+ * Master data metode pembayaran (Tunai, QRIS, Transfer Bank, Ojol, dll.).
+ * `kind` menentukan aliran akuntansi: `CASH` masuk kewajiban setor kas laci,
+ * sedangkan `NON_CASH` masuk antrian rekonsiliasi mutasi.
+ */
+export const paymentMethods = pgTable(
+  "payment_methods",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    code: text("code").notNull().unique(),
+    name: text("name").notNull(),
+    kind: paymentMethodKindEnum("kind").notNull().default("NON_CASH"),
+    /** Wajib unggah foto bukti pembayaran saat dipakai di POS (berlaku untuk NON_CASH). */
+    requireProofPhoto: boolean("require_proof_photo").notNull().default(false),
+    /** Wajib mengisi nomor referensi/RRN saat dipakai di POS (berlaku untuk NON_CASH). */
+    requireReference: boolean("require_reference").notNull().default(false),
+    /** Info rekening / instruksi bayar yang ditampilkan kepada kasir di POS. */
+    accountInfo: text("account_info"),
+    /** Biaya admin / MDR dalam basis points (mis. 70 = 0,70%, 2000 = 20,00%). */
+    feePercentBps: integer("fee_percent_bps").notNull().default(0),
+    sortOrder: integer("sort_order").notNull().default(0),
+    /** Metode bawaan sistem (`CASH`, `QRIS`): kode dan tipenya dikunci. */
+    isSystem: boolean("is_system").notNull().default(false),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("payment_methods_active_sort_idx").on(
+      table.isActive,
+      table.sortOrder,
+      table.name,
+    ),
+    check(
+      "payment_methods_fee_bps_range",
+      sql`${table.feePercentBps} >= 0 and ${table.feePercentBps} <= 10000`,
+    ),
+    check("payment_methods_sort_non_negative", sql`${table.sortOrder} >= 0`),
+  ],
+);
+
 export const transactions = pgTable(
   "transactions",
   {
@@ -737,6 +787,14 @@ export const transactions = pgTable(
       .references(() => branches.id, { onDelete: "restrict" }),
     invoiceNumber: text("invoice_number").notNull().unique(),
     paymentMethod: paymentMethodEnum("payment_method").notNull(),
+    /** Referensi ke master `payment_methods` + snapshot nama & biaya admin saat transaksi. */
+    paymentMethodId: uuid("payment_method_id").references(
+      () => paymentMethods.id,
+      { onDelete: "restrict" },
+    ),
+    paymentMethodName: text("payment_method_name"),
+    paymentFeeBps: integer("payment_fee_bps").notNull().default(0),
+    paymentFeeAmount: integer("payment_fee_amount").notNull().default(0),
     total: integer("total").notNull(),
     cashReceived: integer("cash_received").notNull(),
     changeAmount: integer("change_amount").notNull().default(0),
@@ -791,6 +849,7 @@ export const transactions = pgTable(
     index("transactions_shift_idx").on(table.shiftId),
     index("transactions_created_at_idx").on(table.createdAt),
     index("transactions_branch_idx").on(table.branchId),
+    index("transactions_payment_method_id_idx").on(table.paymentMethodId),
     index("transactions_staff_created_at_idx").on(table.staffId, table.createdAt),
     uniqueIndex("transactions_shift_idempotency_unique")
       .on(table.shiftId, table.idempotencyKey)
@@ -834,6 +893,10 @@ export const transactions = pgTable(
     check(
       "transactions_payment_method_change_count_non_negative",
       sql`${table.paymentMethodChangeCount} >= 0`,
+    ),
+    check(
+      "transactions_payment_fee_non_negative",
+      sql`${table.paymentFeeBps} >= 0 and ${table.paymentFeeBps} <= 10000 and ${table.paymentFeeAmount} >= 0`,
     ),
   ],
 );
@@ -990,3 +1053,4 @@ export type StockAllocation = typeof stockAllocations.$inferSelect;
 export type StockAllocationItem = typeof stockAllocationItems.$inferSelect;
 export type RestockRequest = typeof restockRequests.$inferSelect;
 export type MasterRequest = typeof masterRequests.$inferSelect;
+export type PaymentMethod = typeof paymentMethods.$inferSelect;

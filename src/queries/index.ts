@@ -23,3 +23,4 @@ export * from "./audit";
 export * from "./finance";
 export * from "./role-permissions";
 export * from "./nav-badges";
+export * from "./payment-methods";

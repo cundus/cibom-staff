@@ -2,6 +2,7 @@ import { and, eq, gte, inArray, lte, ne, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { db } from "@/db";
 import {
+  paymentMethods,
   shiftStock,
   shifts,
   transactionItems,
@@ -9,6 +10,7 @@ import {
 } from "@/db/schema";
 import { jakartaDateKey } from "@/lib/format";
 import {
+  calculatePaymentFee,
   CASH_TO_QRIS_ANOMALY_THRESHOLD,
   PAYMENT_CORRECTION_WINDOW_MINUTES,
 } from "@/lib/payment-method";
@@ -160,7 +162,68 @@ export async function createSale(
     const total = lines.reduce((sum, line) => sum + line.subtotal, 0);
     if (total <= 0) throw new ServiceError("Total transaksi tidak valid.");
 
-    const paymentMethod = input.paymentMethod;
+    let masterMethod: {
+      id: string;
+      code: string;
+      name: string;
+      kind: "CASH" | "NON_CASH";
+      requireProofPhoto: boolean;
+      requireReference: boolean;
+      feePercentBps: number;
+    } | null = null;
+
+    if (input.paymentMethodId) {
+      const [found] = await tx
+        .select({
+          id: paymentMethods.id,
+          code: paymentMethods.code,
+          name: paymentMethods.name,
+          kind: paymentMethods.kind,
+          requireProofPhoto: paymentMethods.requireProofPhoto,
+          requireReference: paymentMethods.requireReference,
+          feePercentBps: paymentMethods.feePercentBps,
+          isActive: paymentMethods.isActive,
+        })
+        .from(paymentMethods)
+        .where(eq(paymentMethods.id, input.paymentMethodId))
+        .limit(1);
+
+      if (!found || !found.isActive) {
+        throw new ServiceError(
+          "Metode pembayaran tidak tersedia atau sudah dinonaktifkan. Muat ulang halaman.",
+          400,
+          { paymentMethodId: "Pilih metode pembayaran yang aktif." },
+        );
+      }
+      masterMethod = found;
+    } else {
+      const [fallback] = await tx
+        .select({
+          id: paymentMethods.id,
+          code: paymentMethods.code,
+          name: paymentMethods.name,
+          kind: paymentMethods.kind,
+          requireProofPhoto: paymentMethods.requireProofPhoto,
+          requireReference: paymentMethods.requireReference,
+          feePercentBps: paymentMethods.feePercentBps,
+        })
+        .from(paymentMethods)
+        .where(eq(paymentMethods.code, input.paymentMethod))
+        .limit(1);
+      masterMethod = fallback ?? null;
+    }
+
+    const paymentMethod: "CASH" | "QRIS" = masterMethod
+      ? masterMethod.kind === "CASH"
+        ? "CASH"
+        : "QRIS"
+      : input.paymentMethod;
+    const paymentMethodId = masterMethod?.id ?? null;
+    const paymentMethodName =
+      masterMethod?.name ?? (paymentMethod === "CASH" ? "Tunai" : "QRIS");
+    const paymentFeeBps = masterMethod?.feePercentBps ?? 0;
+    const paymentFeeAmount = calculatePaymentFee(total, paymentFeeBps);
+
     const cashReceived = paymentMethod === "CASH" ? input.cashReceived : total;
     if (paymentMethod === "CASH" && cashReceived < total) {
       throw new ServiceError(
@@ -171,15 +234,28 @@ export async function createSale(
       paymentMethod === "QRIS" ? (input.qrisReference ?? null) : null;
     const qrisPhotoKey =
       paymentMethod === "QRIS" ? (input.qrisPhotoKey ?? null) : null;
+
     if (paymentMethod === "QRIS") {
-      if (!qrisPhotoKey) {
-        throw new ServiceError("Foto bukti QRIS wajib diunggah.", 400, {
-          qrisPhotoKey: "Foto bukti QRIS wajib diunggah.",
-        });
+      const requirePhoto = masterMethod ? masterMethod.requireProofPhoto : true;
+      const requireRef = masterMethod ? masterMethod.requireReference : false;
+
+      if (requireRef && !qrisReference) {
+        throw new ServiceError(
+          `Nomor referensi wajib diisi untuk ${paymentMethodName}.`,
+          400,
+          { qrisReference: `Nomor referensi wajib diisi untuk ${paymentMethodName}.` },
+        );
       }
-      if (!isProofKeyInFolder(qrisPhotoKey, "qris")) {
-        throw new ServiceError("Foto bukti QRIS tidak valid.", 400, {
-          qrisPhotoKey: "Unggah ulang foto bukti QRIS.",
+      if (requirePhoto && !qrisPhotoKey) {
+        throw new ServiceError(
+          `Foto bukti pembayaran wajib diunggah untuk ${paymentMethodName}.`,
+          400,
+          { qrisPhotoKey: `Foto bukti pembayaran wajib diunggah untuk ${paymentMethodName}.` },
+        );
+      }
+      if (qrisPhotoKey && !isProofKeyInFolder(qrisPhotoKey, "qris")) {
+        throw new ServiceError("Foto bukti pembayaran tidak valid.", 400, {
+          qrisPhotoKey: "Unggah ulang foto bukti pembayaran.",
         });
       }
     }
@@ -199,6 +275,10 @@ export async function createSale(
               branchId: shift.branchId,
               invoiceNumber: newInvoiceNumber(),
               paymentMethod,
+              paymentMethodId,
+              paymentMethodName,
+              paymentFeeBps,
+              paymentFeeAmount,
               total,
               cashReceived,
               changeAmount: cashReceived - total,
@@ -213,6 +293,10 @@ export async function createSale(
               invoiceNumber: transactions.invoiceNumber,
               total: transactions.total,
               paymentMethod: transactions.paymentMethod,
+              paymentMethodId: transactions.paymentMethodId,
+              paymentMethodName: transactions.paymentMethodName,
+              paymentFeeBps: transactions.paymentFeeBps,
+              paymentFeeAmount: transactions.paymentFeeAmount,
               cashReceived: transactions.cashReceived,
               changeAmount: transactions.changeAmount,
               qrisReference: transactions.qrisReference,

@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { requirePermission } from "@/lib/auth";
 import {
   getActiveExpenseCategoryOptions,
+  getActivePaymentMethods,
   getActiveShift,
   getPendingRestocksForShift,
   getProductOptions,
@@ -15,9 +16,10 @@ export const metadata: Metadata = {
 
 export default async function PosPage() {
   const user = await requirePermission("shift:operate");
-  const [activeShift, expenseCategories] = await Promise.all([
+  const [activeShift, expenseCategories, paymentMethods] = await Promise.all([
     getActiveShift(user.id),
     getActiveExpenseCategoryOptions(),
+    getActivePaymentMethods(),
   ]);
   if (!activeShift) redirect("/shift/open");
 
@@ -31,6 +33,7 @@ export default async function PosPage() {
       initialShift={activeShift}
       staffName={user.name}
       expenseCategories={expenseCategories}
+      paymentMethods={paymentMethods}
       pendingRestocks={pendingRestocks}
       products={products}
     />

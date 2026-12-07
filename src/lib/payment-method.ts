@@ -14,6 +14,40 @@ export const PAYMENT_METHOD_LABELS = {
   QRIS: "QRIS",
 } as const;
 
+export const PAYMENT_METHOD_KIND_LABELS = {
+  CASH: "Tunai",
+  NON_CASH: "Non-tunai",
+} as const;
+
+/** Konversi persen desimal (mis. 0.7 atau 20) ke basis points (70 atau 2000). */
+export function percentToBps(percent: number): number {
+  if (!Number.isFinite(percent) || percent <= 0) return 0;
+  return Math.min(10_000, Math.round(percent * 100));
+}
+
+/** Konversi basis points (mis. 70) ke persen (0.7). */
+export function bpsToPercent(bps: number): number {
+  if (!Number.isFinite(bps) || bps <= 0) return 0;
+  return Math.round(bps) / 100;
+}
+
+/** Hitung nominal biaya admin / MDR dari total transaksi dan basis points. */
+export function calculatePaymentFee(total: number, feePercentBps: number): number {
+  if (!Number.isFinite(total) || total <= 0) return 0;
+  if (!Number.isFinite(feePercentBps) || feePercentBps <= 0) return 0;
+  return Math.round((total * Math.min(10_000, feePercentBps)) / 10_000);
+}
+
+/** Format basis points ke tampilan persen Indonesia, mis. 70 -> "0,7%", 2000 -> "20%". */
+export function formatFeePercent(bps: number): string {
+  const pct = bpsToPercent(bps);
+  if (pct <= 0) return "0%";
+  const formatted = Number.isInteger(pct)
+    ? String(pct)
+    : pct.toFixed(2).replace(/0+$/, "").replace(/\.$/, "").replace(".", ",");
+  return `${formatted}%`;
+}
+
 /** Apakah transaksi masih boleh dikoreksi berdasarkan waktu pembuatannya. */
 export function isPaymentCorrectionWindowOpen(
   createdAt: Date | string,
