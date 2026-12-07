@@ -2,13 +2,14 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, CircleAlert, X } from "lucide-react";
+import { Check, CircleAlert, ImageOff, RotateCw, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
 import { apiRequest } from "@/lib/client-api";
 import { formatRupiah } from "@/lib/format";
+import { proofFileUrl } from "@/lib/proof-image";
 
 /**
  * Tombol cocokkan / tandai bermasalah satu transaksi QRIS PENDING (L12, AUDIT
@@ -20,11 +21,13 @@ export function QrisReviewActions({
   invoiceNumber,
   total,
   initialReference,
+  qrisPhotoKey,
 }: {
   transactionId: string;
   invoiceNumber: string;
   total: number;
   initialReference: string | null;
+  qrisPhotoKey: string | null;
 }) {
   const router = useRouter();
   const [modalMode, setModalMode] = useState<"VERIFIED" | "DISPUTED" | null>(null);
@@ -32,6 +35,8 @@ export function QrisReviewActions({
   const [reference, setReference] = useState(initialReference ?? "");
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [photoFailed, setPhotoFailed] = useState(false);
+  const [photoRetry, setPhotoRetry] = useState(0);
 
   async function submit(decision: "VERIFIED" | "DISPUTED", customRef?: string) {
     if (saving) return;
@@ -66,6 +71,7 @@ export function QrisReviewActions({
     setReference(initialReference ?? "");
     setNote("");
     setError(null);
+    setPhotoFailed(false);
     setModalMode(mode);
   }
 
@@ -135,6 +141,57 @@ export function QrisReviewActions({
         }
       >
         <div className="space-y-3">
+          {qrisPhotoKey ? (
+            <div className="rounded-2xl border border-line bg-[#fffaf3] p-2.5">
+              <p className="mb-2 text-xs font-semibold text-muted-foreground">
+                Foto bukti QRIS dari kasir
+              </p>
+              {photoFailed ? (
+                <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-line bg-white px-3 py-5 text-center">
+                  <ImageOff className="size-4 text-berry" />
+                  <p className="text-xs font-medium text-muted-foreground">
+                    Foto bukti gagal dimuat.
+                  </p>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => {
+                      setPhotoFailed(false);
+                      setPhotoRetry((c) => c + 1);
+                    }}
+                  >
+                    <RotateCw className="size-3.5" />
+                    Coba lagi
+                  </Button>
+                </div>
+              ) : (
+                <a
+                  href={proofFileUrl(qrisPhotoKey)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="block overflow-hidden rounded-xl border border-line bg-white"
+                  title="Buka foto ukuran penuh di tab baru"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={
+                      photoRetry > 0
+                        ? `${proofFileUrl(qrisPhotoKey)}?retry=${photoRetry}`
+                        : proofFileUrl(qrisPhotoKey)
+                    }
+                    alt={`Foto bukti QRIS ${invoiceNumber}`}
+                    onError={() => setPhotoFailed(true)}
+                    className="mx-auto max-h-60 w-full object-contain"
+                  />
+                </a>
+              )}
+            </div>
+          ) : (
+            <p className="rounded-xl border border-dashed border-line bg-[#fffaf3] px-3 py-2 text-xs text-muted-foreground">
+              Transaksi ini tidak memiliki foto bukti (data lama sebelum wajib foto QRIS).
+            </p>
+          )}
           <Field
             label="No. referensi / RRN mutasi"
             htmlFor={`qris-ref-${transactionId}`}

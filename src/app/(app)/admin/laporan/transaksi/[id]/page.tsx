@@ -248,6 +248,7 @@ export default async function ReportTransactionDetailPage({
                       invoiceNumber={trx.invoiceNumber}
                       total={trx.total}
                       initialReference={trx.qrisReference}
+                      qrisPhotoKey={trx.qrisPhotoKey}
                     />
                   </div>
                 ) : canManageReversal && trx.status !== "VOID" ? (

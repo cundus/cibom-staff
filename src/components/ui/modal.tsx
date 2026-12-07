@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { cn } from "@/lib/format";
 
@@ -49,9 +50,9 @@ export function Modal({
 
   if (!open) return null;
 
-  return (
+  const dialog = (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center p-0 sm:items-center sm:p-5"
+      className="fixed inset-0 z-50 flex items-end justify-center p-0 whitespace-normal sm:items-center sm:p-5"
       role="presentation"
     >
       <div
@@ -105,4 +106,7 @@ export function Modal({
       </div>
     </div>
   );
+
+  if (typeof document === "undefined") return dialog;
+  return createPortal(dialog, document.body);
 }

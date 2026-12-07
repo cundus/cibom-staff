@@ -80,9 +80,14 @@ function baseColumns(): DataTableColumn<Row>[] {
             <ProofThumbnail
               photoKey={row.qrisPhotoKey}
               label="Foto bukti QRIS"
+              showLabel
               className="mt-1.5"
             />
-          ) : null}
+          ) : (
+            <p className="mt-1 text-xs text-muted-foreground">
+              Tanpa foto bukti (transaksi lama)
+            </p>
+          )}
           <p className="mt-0.5 text-xs text-muted-foreground">
             {row.staffName} · {row.branchName}
             {row.shiftStatus === "CLOSED" ? " · shift ditutup" : " · shift berjalan"}
@@ -182,6 +187,7 @@ export default async function QrisApprovalPage({
           invoiceNumber={row.invoiceNumber}
           total={row.total}
           initialReference={row.qrisReference}
+          qrisPhotoKey={row.qrisPhotoKey}
         />
       ),
     });
