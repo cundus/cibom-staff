@@ -61,7 +61,10 @@ export async function getPendingNavBadges(
     db
       .select({ value: sql<number>`count(*)`.mapWith(Number) })
       .from(restockRequests)
-      .where(eq(restockRequests.status, "PENDING")),
+      .innerJoin(shifts, eq(shifts.id, restockRequests.shiftId))
+      .where(
+        and(eq(restockRequests.status, "PENDING"), eq(shifts.status, "OPEN")),
+      ),
   ]);
 
   const countOf = (rows: { value: number }[]) => rows[0]?.value ?? 0;

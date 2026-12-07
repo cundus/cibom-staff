@@ -5,6 +5,7 @@ import {
   branches,
   expenseCategories,
   products,
+  restockRequests,
   shiftExpenses,
   shiftStock,
   shifts,
@@ -350,6 +351,47 @@ export async function openShift(staffId: string, input: OpenShiftInput) {
 }
 
 /**
+ * Batalkan request restock dan kiriman restock yang masih PENDING saat shift
+ * ditutup/dibatalkan agar tidak tertinggal di antrian admin.
+ */
+async function cancelPendingRestocksForShift(
+  tx: DbExecutor,
+  shiftId: string,
+  actorId: string,
+  note: string,
+) {
+  const now = new Date();
+  await tx
+    .update(restockRequests)
+    .set({
+      status: "CANCELLED",
+      handledById: actorId,
+      handledAt: now,
+      handleNote: note,
+    })
+    .where(
+      and(
+        eq(restockRequests.shiftId, shiftId),
+        eq(restockRequests.status, "PENDING"),
+      ),
+    );
+
+  await tx
+    .update(stockAllocations)
+    .set({
+      status: "CANCELLED",
+      updatedAt: now,
+    })
+    .where(
+      and(
+        eq(stockAllocations.shiftId, shiftId),
+        eq(stockAllocations.type, "RESTOCK"),
+        eq(stockAllocations.status, "PENDING"),
+      ),
+    );
+}
+
+/**
  * Tutup shift: hitung ulang total dari transaksi & pengeluaran di bawah kunci
  * shift, simpan snapshot, dan hitung selisih kas fisik vs kas seharusnya.
  */
@@ -437,6 +479,13 @@ export async function closeShift(
       throw new ServiceError("Shift baru saja ditutup. Muat ulang halaman.", 409);
     }
 
+    await cancelPendingRestocksForShift(
+      tx,
+      shiftId,
+      staffId,
+      "Otomatis dibatalkan karena shift sudah ditutup.",
+    );
+
     return {
       shiftId,
       totalExpenses: totals.totalExpenses,
@@ -515,6 +564,13 @@ export async function cancelShift(
     if (!updated) {
       throw new ServiceError("Shift ini baru saja diproses.", 409);
     }
+
+    await cancelPendingRestocksForShift(
+      tx,
+      shiftId,
+      adminId,
+      "Otomatis dibatalkan karena shift dibatalkan.",
+    );
 
     const stock = await tx
       .select({
@@ -671,6 +727,13 @@ export async function forceCloseShift(
     if (!updated) {
       throw new ServiceError("Shift baru saja ditutup. Muat ulang halaman.", 409);
     }
+
+    await cancelPendingRestocksForShift(
+      tx,
+      shiftId,
+      adminId,
+      "Otomatis dibatalkan karena shift ditutup paksa.",
+    );
 
     await recordAudit(
       {

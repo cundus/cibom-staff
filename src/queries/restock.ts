@@ -32,7 +32,9 @@ export async function listPendingRestockRequests() {
     .innerJoin(shifts, eq(shifts.id, restockRequests.shiftId))
     .innerJoin(users, eq(users.id, shifts.staffId))
     .innerJoin(branches, eq(branches.id, shifts.branchId))
-    .where(eq(restockRequests.status, "PENDING"))
+    .where(
+      and(eq(restockRequests.status, "PENDING"), eq(shifts.status, "OPEN")),
+    )
     .orderBy(asc(restockRequests.createdAt));
 
   return rows.map((row) => ({
