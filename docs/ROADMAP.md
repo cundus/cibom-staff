@@ -7,6 +7,7 @@ Dokumen ini berisi rencana pelengkapan fitur dan struktur navigasi yang dituju. 
 Dokumen pelacakan terkait:
 
 - [`TASKS-FASE1-HARDENING.md`](TASKS-FASE1-HARDENING.md): checklist implementasi Fase 1 Hardening Operasional (`H01`–`H11`, selesai 100%).
+- [`TASKS-AUTOMATION-CRON.md`](TASKS-AUTOMATION-CRON.md): rencana otomasi serverless tanpa VPS (*auto-close shift* & *auto-delete* foto bukti kedaluwarsa, `A01`–`A05`).
 - [`future/PRD-FASE1-HARDENING.md`](future/PRD-FASE1-HARDENING.md) & [`future/brainstorm.md`](future/brainstorm.md): spesifikasi bisnis pasca-diskusi client (Fase 1 Hardening, Fase 2 Produksi, Fase 3 Akuntansi).
 - [`TECH-FIXES.md`](TECH-FIXES.md): perbaikan teknis hasil review kode (keamanan, integritas data, bersih-bersih).
 - [`LAPORAN-TRACKER.md`](LAPORAN-TRACKER.md): status per tugas untuk kelengkapan laporan.
@@ -97,4 +98,5 @@ Acuan: [`future/brainstorm.md`](future/brainstorm.md) & [`future/client-question
 - [x] Perbaikan teknis hasil review kode: P1, P2, dan P3 (`T24`–`T26` di `H11`). Lihat [`TECH-FIXES.md`](TECH-FIXES.md).
 - [x] Test runner deterministik (`pnpm test` untuk unit test tanpa DB; `pnpm test:integration` untuk suite integrasi lengkap di `tests/`).
 - [x] CI otomatis (`.github/workflows/ci.yml`: `typecheck`, `lint`, `test`, `build`).
+- [ ] Otomasi serverless: *auto-close shift* terbengkalai & *auto-delete* foto bukti kedaluwarsa (`A01`–`A05`, lihat [`TASKS-AUTOMATION-CRON.md`](TASKS-AUTOMATION-CRON.md)).
 - [ ] Error monitoring dan backup database terjadwal.
