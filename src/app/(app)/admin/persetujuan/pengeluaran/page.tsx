@@ -1,6 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ClipboardCheck, TriangleAlert } from "lucide-react";
+import {
+  BulkSelectAllCheckbox,
+  BulkSelectionProvider,
+  BulkSelectRowCheckbox,
+} from "@/components/bulk-selection";
 import { DataTable, type DataTableColumn } from "@/components/data-table";
 import { ProofThumbnail } from "@/components/proof-thumbnail";
 import { ReversalBadge } from "@/components/reversal-badge";
@@ -21,6 +26,7 @@ import {
   listExpenseApprovals,
 } from "@/queries/expenses";
 import { CancelExpenseActions } from "./cancel-actions";
+import { ExpenseBulkActions } from "./bulk-actions";
 import { ReopenExpenseReviewActions } from "./reopen-actions";
 import { ExpenseReviewActions } from "./review-actions";
 
@@ -173,6 +179,18 @@ export default async function ExpenseApprovalPage({
 
   const columns = baseColumns();
   if (tab.value === "PENDING") {
+    columns.unshift({
+      id: "select",
+      header: <BulkSelectAllCheckbox />,
+      className: "w-10 pr-0",
+      headerClassName: "w-10 pr-0",
+      cell: (row) => (
+        <BulkSelectRowCheckbox
+          id={row.id}
+          label={`Pilih pengeluaran ${row.description}`}
+        />
+      ),
+    });
     columns.push({
       id: "actions",
       header: "Keputusan",
@@ -216,6 +234,56 @@ export default async function ExpenseApprovalPage({
     });
   }
 
+  const table = (
+    <DataTable
+      title={tab.value === "PENDING" ? "Menunggu persetujuan" : `Pengeluaran ${tab.label.toLowerCase()}`}
+      description={`${total} pengeluaran · ${formatRupiah(totalAmount)}`}
+      actions={
+        <div className="flex rounded-full border border-line bg-white p-0.5">
+          {STATUS_TABS.map((t) => {
+            const active = t.value === tab.value;
+            return (
+              <Link
+                key={t.value}
+                href={tableHref(PATHNAME, params, {
+                  status: t.param,
+                  [state.keys.page]: null,
+                  [state.keys.sort]: null,
+                  [state.keys.dir]: null,
+                })}
+                scroll={false}
+                aria-current={active ? "true" : undefined}
+                className={cn(
+                  "inline-flex min-h-10 items-center justify-center rounded-full px-3 text-xs font-semibold transition",
+                  active ? "bg-espresso text-white" : "text-muted-foreground hover:text-ink",
+                )}
+              >
+                {t.label}
+              </Link>
+            );
+          })}
+        </div>
+      }
+      columns={columns}
+      rows={rows}
+      total={total}
+      state={state}
+      pathname={PATHNAME}
+      searchParams={params}
+      getRowKey={(row) => row.id}
+      search={{ placeholder: "Cari keterangan, kategori, staff, atau cabang" }}
+      showPageSize
+      empty={{
+        icon: <ClipboardCheck className="size-5" />,
+        title: tab.value === "PENDING" ? "Tidak ada yang menunggu" : "Belum ada data",
+        description:
+          tab.value === "PENDING"
+            ? "Semua pengeluaran sudah diproses."
+            : "Belum ada pengeluaran dengan status ini.",
+      }}
+    />
+  );
+
   return (
     <div className="space-y-5 animate-fade-up sm:space-y-6">
       <PageHeader
@@ -223,53 +291,16 @@ export default async function ExpenseApprovalPage({
         title="Pengeluaran"
         description="Pengeluaran yang dicatat staff menunggu persetujuan. Hanya pengeluaran yang disetujui yang mengurangi kewajiban setor; yang ditolak menjadi kekurangan setor."
       />
-      <DataTable
-        title={tab.value === "PENDING" ? "Menunggu persetujuan" : `Pengeluaran ${tab.label.toLowerCase()}`}
-        description={`${total} pengeluaran · ${formatRupiah(totalAmount)}`}
-        actions={
-          <div className="flex rounded-full border border-line bg-white p-0.5">
-            {STATUS_TABS.map((t) => {
-              const active = t.value === tab.value;
-              return (
-                <Link
-                  key={t.value}
-                  href={tableHref(PATHNAME, params, {
-                    status: t.param,
-                    [state.keys.page]: null,
-                    [state.keys.sort]: null,
-                    [state.keys.dir]: null,
-                  })}
-                  scroll={false}
-                  aria-current={active ? "true" : undefined}
-                  className={cn(
-                    "inline-flex min-h-10 items-center justify-center rounded-full px-3 text-xs font-semibold transition",
-                    active ? "bg-espresso text-white" : "text-muted-foreground hover:text-ink",
-                  )}
-                >
-                  {t.label}
-                </Link>
-              );
-            })}
-          </div>
-        }
-        columns={columns}
-        rows={rows}
-        total={total}
-        state={state}
-        pathname={PATHNAME}
-        searchParams={params}
-        getRowKey={(row) => row.id}
-        search={{ placeholder: "Cari keterangan, kategori, staff, atau cabang" }}
-        showPageSize
-        empty={{
-          icon: <ClipboardCheck className="size-5" />,
-          title: tab.value === "PENDING" ? "Tidak ada yang menunggu" : "Belum ada data",
-          description:
-            tab.value === "PENDING"
-              ? "Semua pengeluaran sudah diproses."
-              : "Belum ada pengeluaran dengan status ini.",
-        }}
-      />
+      {tab.value === "PENDING" ? (
+        <BulkSelectionProvider selectableIds={rows.map((row) => row.id)}>
+          <ExpenseBulkActions
+            items={rows.map((row) => ({ id: row.id, amount: row.amount }))}
+          />
+          {table}
+        </BulkSelectionProvider>
+      ) : (
+        table
+      )}
     </div>
   );
 }

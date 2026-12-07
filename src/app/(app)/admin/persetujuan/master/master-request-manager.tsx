@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Check,
@@ -11,12 +11,22 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
+import {
+  BulkSelectAllCheckbox,
+  BulkSelectionProvider,
+  BulkSelectRowCheckbox,
+  useBulkSelection,
+} from "@/components/bulk-selection";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { MoneyInput } from "@/components/ui/money-input";
 import { Modal } from "@/components/ui/modal";
+import {
+  formatBulkToastMessage,
+  type BulkApprovalResult,
+} from "@/lib/bulk-approval";
 import { apiRequest } from "@/lib/client-api";
 import { formatDateTime, formatRupiah, PRODUCT_CATEGORIES } from "@/lib/format";
 import type { MasterRequestRow } from "@/queries/master-requests";
@@ -66,7 +76,31 @@ function statusBadge(status: MasterRequestRow["status"]) {
 }
 
 export function MasterRequestManager({ requests, mode }: Props) {
+  const selectableIds = useMemo(
+    () => requests.map((request) => request.id),
+    [requests],
+  );
+
+  return (
+    <BulkSelectionProvider selectableIds={selectableIds}>
+      <MasterRequestManagerBody requests={requests} mode={mode} />
+    </BulkSelectionProvider>
+  );
+}
+
+function MasterRequestManagerBody({ requests, mode }: Props) {
   const router = useRouter();
+  const {
+    selectedIds,
+    selectedCount,
+    clear,
+  } = useBulkSelection();
+  const [bulkDecision, setBulkDecision] = useState<
+    "APPROVED" | "REJECTED" | null
+  >(null);
+  const [bulkNote, setBulkNote] = useState("");
+  const [bulkError, setBulkError] = useState<string | null>(null);
+  const [bulkSaving, setBulkSaving] = useState(false);
   const [approveRow, setApproveRow] = useState<MasterRequestRow | null>(null);
   const [rejectRow, setRejectRow] = useState<MasterRequestRow | null>(null);
   const [name, setName] = useState("");
@@ -179,6 +213,61 @@ export function MasterRequestManager({ requests, mode }: Props) {
     router.refresh();
   }
 
+  function openBulk(decision: "APPROVED" | "REJECTED") {
+    setBulkNote("");
+    setBulkError(null);
+    setBulkDecision(decision);
+  }
+
+  async function submitBulk() {
+    if (!bulkDecision || bulkSaving) return;
+    const trimmed = bulkNote.trim();
+    if (bulkDecision === "REJECTED" && trimmed.length < 3) {
+      setBulkError("Tulis alasan penolakan minimal 3 karakter.");
+      return;
+    }
+
+    setBulkSaving(true);
+    setBulkError(null);
+    const result = await apiRequest<BulkApprovalResult>(
+      "/api/admin/master-requests/bulk",
+      {
+        method: "POST",
+        json: {
+          ids: selectedIds,
+          decision: bulkDecision,
+          note: trimmed || undefined,
+        },
+      },
+    );
+    setBulkSaving(false);
+
+    if (!result.ok) {
+      setBulkError(result.fields?.note ?? result.error);
+      return;
+    }
+
+    const message = formatBulkToastMessage(
+      "pengajuan",
+      bulkDecision === "APPROVED" ? "disetujui" : "ditolak",
+      result.data,
+    );
+    if (result.data.failed.length === 0) {
+      toast.success(message);
+    } else if (result.data.succeeded.length === 0) {
+      toast.error(message);
+    } else {
+      toast.warning(message);
+    }
+
+    if (result.data.succeeded.length > 0) {
+      setBulkDecision(null);
+      setBulkNote("");
+      clear();
+      router.refresh();
+    }
+  }
+
   if (requests.length === 0) {
     return (
       <div className="card p-4 sm:p-5">
@@ -201,12 +290,68 @@ export function MasterRequestManager({ requests, mode }: Props) {
 
   return (
     <>
+      {mode === "pending" ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+          <label className="inline-flex min-h-9 cursor-pointer items-center gap-2 text-sm font-semibold text-ink">
+            <BulkSelectAllCheckbox
+              label={`Pilih semua pengajuan (${requests.length})`}
+            />
+            Pilih semua ({requests.length})
+          </label>
+          {selectedCount > 0 ? (
+            <span className="text-xs font-semibold text-muted-foreground">
+              {selectedCount} dipilih
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+
+      {mode === "pending" && selectedCount > 0 ? (
+        <div className="flex flex-col gap-3 rounded-2xl border border-brand/30 bg-[#fff8ef] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-sm font-semibold text-ink">
+            {selectedCount} pengajuan dipilih
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={clear}
+              disabled={bulkSaving}
+            >
+              Batal pilih
+            </Button>
+            <Button
+              variant="danger"
+              size="sm"
+              onClick={() => openBulk("REJECTED")}
+              disabled={bulkSaving}
+            >
+              <X className="size-3.5" />
+              Tolak semua
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => openBulk("APPROVED")}
+              disabled={bulkSaving}
+            >
+              <Check className="size-3.5" />
+              Setujui semua
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
       {/* Desktop table */}
       <section className="card hidden overflow-hidden md:block">
         <div className="overflow-x-auto">
           <table className="w-full min-w-[680px] border-collapse text-left">
             <thead className="bg-[#fffaf3]">
               <tr className="border-b border-line/70 text-xs font-bold tracking-wide text-muted-foreground uppercase">
+                {mode === "pending" ? (
+                  <th className="w-10 py-3 pr-0 pl-4 sm:pl-5">
+                    <span className="sr-only">Pilih</span>
+                  </th>
+                ) : null}
                 <th className="px-4 py-3 sm:px-5">Pengajuan</th>
                 <th className="px-3 py-3">Pemohon</th>
                 <th className="px-3 py-3">Diajukan</th>
@@ -229,6 +374,14 @@ export function MasterRequestManager({ requests, mode }: Props) {
                     key={row.id}
                     className="border-b border-line/60 align-top last:border-0 hover:bg-[#fffaf3]"
                   >
+                    {mode === "pending" ? (
+                      <td className="w-10 py-4 pr-0 pl-4 sm:pl-5">
+                        <BulkSelectRowCheckbox
+                          id={row.id}
+                          label={`Pilih pengajuan ${payload.name}`}
+                        />
+                      </td>
+                    ) : null}
                     <td className="px-4 py-4 sm:px-5">
                       <div className="flex items-start gap-2.5">
                         <span className="mt-0.5 grid size-9 shrink-0 place-items-center rounded-xl bg-[#f8f1e8] text-[#8d7662]">
@@ -332,6 +485,12 @@ export function MasterRequestManager({ requests, mode }: Props) {
             <article key={row.id} className="card p-4">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex min-w-0 items-start gap-2.5">
+                  {mode === "pending" ? (
+                    <BulkSelectRowCheckbox
+                      id={row.id}
+                      label={`Pilih pengajuan ${payload.name}`}
+                    />
+                  ) : null}
                   <span className="mt-0.5 grid size-9 shrink-0 place-items-center rounded-xl bg-[#f8f1e8] text-[#8d7662]">
                     {row.type === "PRODUCT" ? (
                       <Cookie className="size-4" />
@@ -603,6 +762,75 @@ export function MasterRequestManager({ requests, mode }: Props) {
             <span>{error}</span>
           </p>
         ) : null}
+      </Modal>
+
+      {/* Bulk decision modal */}
+      <Modal
+        open={bulkDecision !== null}
+        onClose={() => {
+          if (!bulkSaving) setBulkDecision(null);
+        }}
+        title={
+          bulkDecision === "REJECTED"
+            ? "Tolak pengajuan terpilih"
+            : "Setujui pengajuan terpilih"
+        }
+        description={
+          bulkDecision === "REJECTED"
+            ? `${selectedCount} pengajuan akan ditolak dan tidak membuat data master baru. Alasan wajib diisi agar staff tahu apa yang perlu diperbaiki.`
+            : `${selectedCount} pengajuan akan disetujui. Produk/cabang langsung dibuat sesuai data pengajuan; harga jual & HPP masih bisa dikoreksi setelahnya.`
+        }
+        size="sm"
+        footer={
+          <div className="flex gap-2">
+            <Button
+              variant="secondary"
+              className="flex-1"
+              onClick={() => setBulkDecision(null)}
+              disabled={bulkSaving}
+            >
+              Batal
+            </Button>
+            <Button
+              variant={bulkDecision === "REJECTED" ? "danger" : "primary"}
+              className="flex-1"
+              onClick={() => void submitBulk()}
+              loading={bulkSaving}
+              disabled={bulkSaving}
+            >
+              {bulkDecision === "REJECTED"
+                ? "Tolak semua"
+                : `Setujui ${selectedCount} pengajuan`}
+            </Button>
+          </div>
+        }
+      >
+        <Field
+          label={
+            bulkDecision === "REJECTED" ? "Alasan penolakan" : "Catatan admin"
+          }
+          htmlFor="master-bulk-note"
+          required={bulkDecision === "REJECTED"}
+          optional={bulkDecision === "APPROVED"}
+          error={bulkError ?? undefined}
+        >
+          <Textarea
+            id="master-bulk-note"
+            value={bulkNote}
+            onChange={(event) => {
+              setBulkNote(event.target.value);
+              setBulkError(null);
+            }}
+            maxLength={200}
+            placeholder={
+              bulkDecision === "REJECTED"
+                ? "mis. Produk serupa sudah ada dengan harga lebih murah"
+                : "mis. Disetujui sesuai pengajuan staff"
+            }
+            className="min-h-[88px]"
+            autoFocus
+          />
+        </Field>
       </Modal>
     </>
   );

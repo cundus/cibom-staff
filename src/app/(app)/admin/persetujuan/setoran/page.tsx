@@ -1,6 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Coins, TriangleAlert } from "lucide-react";
+import {
+  BulkSelectAllCheckbox,
+  BulkSelectionProvider,
+  BulkSelectRowCheckbox,
+} from "@/components/bulk-selection";
 import { DataTable, type DataTableColumn } from "@/components/data-table";
 import { ReversalBadge } from "@/components/reversal-badge";
 import { Badge } from "@/components/ui/badge";
@@ -18,6 +23,7 @@ import {
   listSettlementApprovals,
   SETTLEMENT_APPROVAL_SORT_KEYS,
 } from "@/queries/shifts";
+import { SettlementBulkActions } from "./bulk-actions";
 import { ReopenSettlementActions } from "./reopen-actions";
 import { SettlementReviewActions } from "./review-actions";
 
@@ -262,7 +268,34 @@ export default async function SettlementApprovalPage({
   );
 
   const columns = baseColumns(tab.value);
+  const selectableRows =
+    tab.value === "PENDING"
+      ? rows.filter(
+          (row) => row.pendingExpenses === 0 && row.pendingQrisSales === 0,
+        )
+      : rows;
   if (tab.value === "PENDING") {
+    columns.unshift({
+      id: "select",
+      header: <BulkSelectAllCheckbox />,
+      className: "w-10 pr-0",
+      headerClassName: "w-10 pr-0",
+      cell: (row) => {
+        const blocked = row.pendingExpenses > 0 || row.pendingQrisSales > 0;
+        return (
+          <BulkSelectRowCheckbox
+            id={row.id}
+            label={`Pilih setoran ${row.staffName} · ${row.branchName}`}
+            disabled={blocked}
+            disabledTitle={
+              blocked
+                ? "Proses pengeluaran dan rekonsiliasi QRIS yang masih menunggu terlebih dahulu."
+                : undefined
+            }
+          />
+        );
+      },
+    });
     columns.push({
       id: "actions",
       header: "Verifikasi",
@@ -304,6 +337,65 @@ export default async function SettlementApprovalPage({
     });
   }
 
+  const table = (
+    <DataTable
+      title={
+        tab.value === "PENDING"
+          ? "Menunggu serah-terima setoran"
+          : "Setoran terverifikasi"
+      }
+      description={`${total} shift · kas terhitung ${formatRupiah(totalClosingCash)}`}
+      actions={
+        <div className="flex rounded-full border border-line bg-white p-0.5">
+          {STATUS_TABS.map((t) => {
+            const active = t.value === tab.value;
+            return (
+              <Link
+                key={t.value}
+                href={tableHref(PATHNAME, params, {
+                  status: t.param,
+                  [state.keys.page]: null,
+                  [state.keys.sort]: null,
+                  [state.keys.dir]: null,
+                })}
+                scroll={false}
+                aria-current={active ? "true" : undefined}
+                className={cn(
+                  "inline-flex min-h-10 items-center justify-center rounded-full px-3 text-xs font-semibold transition",
+                  active
+                    ? "bg-espresso text-white"
+                    : "text-muted-foreground hover:text-ink",
+                )}
+              >
+                {t.label}
+              </Link>
+            );
+          })}
+        </div>
+      }
+      columns={columns}
+      rows={rows}
+      total={total}
+      state={state}
+      pathname={PATHNAME}
+      searchParams={params}
+      getRowKey={(row) => row.id}
+      search={{ placeholder: "Cari nama staff atau cabang" }}
+      showPageSize
+      empty={{
+        icon: <Coins className="size-5" />,
+        title:
+          tab.value === "PENDING"
+            ? "Semua setoran sudah diterima"
+            : "Belum ada setoran terverifikasi",
+        description:
+          tab.value === "PENDING"
+            ? "Tidak ada shift selesai yang menunggu verifikasi setoran."
+            : "Data muncul setelah setoran shift diverifikasi.",
+      }}
+    />
+  );
+
   return (
     <div className="space-y-5 animate-fade-up sm:space-y-6">
       <PageHeader
@@ -311,62 +403,24 @@ export default async function SettlementApprovalPage({
         title="Setoran shift"
         description="Verifikasi uang kas fisik yang diserahkan staff dan periksa hasil hitung stok akhir shift. Setoran hanya dapat diverifikasi setelah semua pengeluaran dan QRIS shift selesai diperiksa."
       />
-      <DataTable
-        title={
-          tab.value === "PENDING"
-            ? "Menunggu serah-terima setoran"
-            : "Setoran terverifikasi"
-        }
-        description={`${total} shift · kas terhitung ${formatRupiah(totalClosingCash)}`}
-        actions={
-          <div className="flex rounded-full border border-line bg-white p-0.5">
-            {STATUS_TABS.map((t) => {
-              const active = t.value === tab.value;
-              return (
-                <Link
-                  key={t.value}
-                  href={tableHref(PATHNAME, params, {
-                    status: t.param,
-                    [state.keys.page]: null,
-                    [state.keys.sort]: null,
-                    [state.keys.dir]: null,
-                  })}
-                  scroll={false}
-                  aria-current={active ? "true" : undefined}
-                  className={cn(
-                    "inline-flex min-h-10 items-center justify-center rounded-full px-3 text-xs font-semibold transition",
-                    active
-                      ? "bg-espresso text-white"
-                      : "text-muted-foreground hover:text-ink",
-                  )}
-                >
-                  {t.label}
-                </Link>
-              );
-            })}
-          </div>
-        }
-        columns={columns}
-        rows={rows}
-        total={total}
-        state={state}
-        pathname={PATHNAME}
-        searchParams={params}
-        getRowKey={(row) => row.id}
-        search={{ placeholder: "Cari nama staff atau cabang" }}
-        showPageSize
-        empty={{
-          icon: <Coins className="size-5" />,
-          title:
-            tab.value === "PENDING"
-              ? "Semua setoran sudah diterima"
-              : "Belum ada setoran terverifikasi",
-          description:
-            tab.value === "PENDING"
-              ? "Tidak ada shift selesai yang menunggu verifikasi setoran."
-              : "Data muncul setelah setoran shift diverifikasi.",
-        }}
-      />
+      {tab.value === "PENDING" ? (
+        <BulkSelectionProvider
+          selectableIds={selectableRows.map((row) => row.id)}
+        >
+          <SettlementBulkActions
+            items={selectableRows.map((row) => ({
+              id: row.id,
+              staffName: row.staffName,
+              branchName: row.branchName,
+              closingCash: row.closingCash ?? 0,
+              finalObligation: row.finalObligation,
+            }))}
+          />
+          {table}
+        </BulkSelectionProvider>
+      ) : (
+        table
+      )}
     </div>
   );
 }

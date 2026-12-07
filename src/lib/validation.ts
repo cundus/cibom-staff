@@ -855,6 +855,75 @@ export const qrisReviewSchema = z
     path: ["note"],
   });
 
+/** Keputusan massal atas transaksi QRIS PENDING. */
+export const bulkQrisReviewSchema = z
+  .object({
+    ids: z
+      .array(z.uuid("ID transaksi tidak valid"))
+      .min(1, "Pilih minimal 1 transaksi")
+      .max(100, "Maksimal 100 item sekaligus"),
+    decision: z.enum(["VERIFIED", "DISPUTED"]),
+    note: z.string().trim().max(200, "Catatan maksimal 200 karakter").optional(),
+  })
+  .refine((value) => value.decision === "VERIFIED" || Boolean(value.note), {
+    message: "Tulis alasan selisih / dana tidak masuk",
+    path: ["note"],
+  });
+
+/** Keputusan massal atas pengeluaran PENDING. */
+export const bulkExpenseReviewSchema = z
+  .object({
+    ids: z
+      .array(z.uuid("ID pengeluaran tidak valid"))
+      .min(1, "Pilih minimal 1 pengeluaran")
+      .max(100, "Maksimal 100 item sekaligus"),
+    decision: z.enum(["APPROVED", "REJECTED"]),
+    note: z.string().trim().max(200, "Catatan maksimal 200 karakter").optional(),
+  })
+  .refine((value) => value.decision === "APPROVED" || Boolean(value.note), {
+    message: "Tulis alasan penolakan",
+    path: ["note"],
+  });
+
+/** Verifikasi massal setoran kas aktual untuk beberapa shift sekaligus. */
+export const bulkSettlementReviewSchema = z.object({
+  items: z
+    .array(
+      z.object({
+        shiftId: z.uuid("ID shift tidak valid"),
+        actualSettlement: z
+          .number()
+          .int("Nominal setoran harus bilangan bulat")
+          .min(0, "Nominal setoran tidak boleh negatif")
+          .max(500_000_000),
+      }),
+    )
+    .min(1, "Pilih minimal 1 shift")
+    .max(100, "Maksimal 100 item sekaligus"),
+  receivedDate: settlementReceivedDate,
+  note: z.string().trim().max(300, "Catatan maksimal 300 karakter").optional(),
+});
+
+/** Keputusan massal atas pengajuan master. */
+export const bulkMasterRequestReviewSchema = z
+  .object({
+    ids: z
+      .array(z.uuid("ID pengajuan tidak valid"))
+      .min(1, "Pilih minimal 1 pengajuan")
+      .max(100, "Maksimal 100 item sekaligus"),
+    decision: z.enum(["APPROVED", "REJECTED"]),
+    note: z.string().trim().max(200, "Catatan maksimal 200 karakter").optional(),
+  })
+  .refine(
+    (value) =>
+      value.decision === "APPROVED" ||
+      (value.note !== undefined && value.note.length >= 3),
+    {
+      message: "Tulis alasan penolakan minimal 3 karakter",
+      path: ["note"],
+    },
+  );
+
 export type FieldErrors = Record<string, string>;
 
 const UUID_PATTERN =
