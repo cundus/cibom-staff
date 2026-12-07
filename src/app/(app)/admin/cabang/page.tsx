@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { requirePermission } from "@/lib/auth";
 import { getBranchList } from "@/queries";
+import { listBusinessUnits } from "@/queries/business-units";
 import { BranchManager } from "./branch-manager";
 
 export const metadata: Metadata = {
@@ -9,6 +10,14 @@ export const metadata: Metadata = {
 
 export default async function BranchPage() {
   await requirePermission("master:manage");
-  const branches = await getBranchList();
-  return <BranchManager initialBranches={branches} />;
+  const [branches, businessUnits] = await Promise.all([
+    getBranchList(),
+    listBusinessUnits(),
+  ]);
+  return (
+    <BranchManager
+      initialBranches={branches}
+      businessUnits={businessUnits}
+    />
+  );
 }

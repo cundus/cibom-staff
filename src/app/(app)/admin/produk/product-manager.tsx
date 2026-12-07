@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  Building2,
   CircleAlert,
   CirclePlus,
   Cookie,
@@ -25,12 +26,15 @@ import {
   PRODUCT_CATEGORIES,
 } from "@/lib/format";
 import type { ProductRow } from "@/queries";
+import type { BusinessUnitListItem } from "@/queries/business-units";
 
 type ProductForm = {
   name: string;
   category: string;
   sellPrice: number;
   hpp: number;
+  /** String kosong berarti produk bersama (tanpa unit usaha). */
+  businessUnitId: string;
   isActive: boolean;
 };
 
@@ -41,6 +45,7 @@ type ProductResponse = {
     category: string;
     sellPrice: number;
     hpp: number;
+    businessUnitId?: string | null;
     isActive?: boolean;
   };
 };
@@ -50,6 +55,7 @@ const emptyForm: ProductForm = {
   category: "Gorengan",
   sellPrice: 0,
   hpp: 0,
+  businessUnitId: "",
   isActive: true,
 };
 
@@ -65,13 +71,16 @@ function formatMargin(sellPrice: number, hpp: number) {
 
 export function ProductManager({
   initialProducts,
+  businessUnits,
 }: {
   initialProducts: ProductRow[];
+  businessUnits: BusinessUnitListItem[];
 }) {
   const router = useRouter();
   const [products, setProducts] = useState(initialProducts);
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("Semua");
+  const [businessUnitFilter, setBusinessUnitFilter] = useState("ALL");
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<ProductRow | null>(null);
   const [form, setForm] = useState<ProductForm>(emptyForm);
@@ -89,11 +98,16 @@ export function ProductManager({
     return products.filter((product) => {
       const matchesCategory =
         categoryFilter === "Semua" || product.category === categoryFilter;
+      const matchesUnit =
+        businessUnitFilter === "ALL" ||
+        (businessUnitFilter === "SHARED"
+          ? product.businessUnitId === null
+          : product.businessUnitId === businessUnitFilter);
       const matchesQuery =
         !query || product.name.toLowerCase().includes(query);
-      return matchesCategory && matchesQuery;
+      return matchesCategory && matchesUnit && matchesQuery;
     });
-  }, [products, search, categoryFilter]);
+  }, [products, search, categoryFilter, businessUnitFilter]);
 
   function openCreate() {
     setEditing(null);
@@ -110,6 +124,7 @@ export function ProductManager({
       category: product.category,
       sellPrice: product.sellPrice,
       hpp: product.hpp,
+      businessUnitId: product.businessUnitId ?? "",
       isActive: product.isActive,
     });
     setFields({});
@@ -123,19 +138,22 @@ export function ProductManager({
     setError(null);
     setFields({});
 
+    const payload = {
+      name: form.name,
+      category: form.category,
+      sellPrice: form.sellPrice,
+      hpp: form.hpp,
+      businessUnitId: form.businessUnitId || null,
+    };
+
     const result = editing
       ? await apiRequest<ProductResponse>(`/api/admin/products/${editing.id}`, {
           method: "PATCH",
-          json: { ...form },
+          json: { ...payload, isActive: form.isActive },
         })
       : await apiRequest<ProductResponse>("/api/products", {
           method: "POST",
-          json: {
-            name: form.name,
-            category: form.category,
-            sellPrice: form.sellPrice,
-            hpp: form.hpp,
-          },
+          json: payload,
         });
 
     setSaving(false);
@@ -147,6 +165,9 @@ export function ProductManager({
     }
 
     const saved = result.data.product;
+    const savedUnit = businessUnits.find(
+      (unit) => unit.id === saved.businessUnitId,
+    );
     if (editing) {
       setProducts((current) =>
         current.map((product) =>
@@ -155,6 +176,9 @@ export function ProductManager({
                 ...product,
                 ...saved,
                 isActive: saved.isActive ?? product.isActive,
+                businessUnitId: saved.businessUnitId ?? null,
+                businessUnitName: savedUnit?.name ?? null,
+                businessUnitCode: savedUnit?.code ?? null,
               }
             : product,
         ),
@@ -167,6 +191,9 @@ export function ProductManager({
           {
             ...saved,
             isActive: saved.isActive ?? true,
+            businessUnitId: saved.businessUnitId ?? null,
+            businessUnitName: savedUnit?.name ?? null,
+            businessUnitCode: savedUnit?.code ?? null,
             createdAt: new Date().toISOString(),
             createdByName: null,
           },
@@ -255,22 +282,38 @@ export function ProductManager({
               aria-label="Cari produk"
             />
           </div>
-          <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
-            {["Semua", ...PRODUCT_CATEGORIES].map((category) => (
-              <button
-                key={category}
-                type="button"
-                onClick={() => setCategoryFilter(category)}
-                className={cn(
-                  "inline-flex min-h-10 shrink-0 items-center rounded-full border px-3 text-xs font-semibold transition",
-                  categoryFilter === category
-                    ? "border-espresso bg-espresso text-white"
-                    : "border-line bg-white text-muted-foreground hover:border-[#d8c5b4] hover:text-ink",
-                )}
-              >
-                {category}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Select
+              value={businessUnitFilter}
+              onChange={(event) => setBusinessUnitFilter(event.target.value)}
+              className="min-h-10 w-[150px] rounded-lg text-xs"
+              aria-label="Filter unit usaha"
+            >
+              <option value="ALL">Semua unit</option>
+              <option value="SHARED">Semua usaha (bersama)</option>
+              {businessUnits.map((unit) => (
+                <option key={unit.id} value={unit.id}>
+                  {unit.name}
+                </option>
+              ))}
+            </Select>
+            <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
+              {["Semua", ...PRODUCT_CATEGORIES].map((category) => (
+                <button
+                  key={category}
+                  type="button"
+                  onClick={() => setCategoryFilter(category)}
+                  className={cn(
+                    "inline-flex min-h-10 shrink-0 items-center rounded-full border px-3 text-xs font-semibold transition",
+                    categoryFilter === category
+                      ? "border-espresso bg-espresso text-white"
+                      : "border-line bg-white text-muted-foreground hover:border-[#d8c5b4] hover:text-ink",
+                  )}
+                >
+                  {category}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
@@ -305,9 +348,18 @@ export function ProductManager({
                           {product.isActive ? "Aktif" : "Nonaktif"}
                         </Badge>
                       </div>
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        {product.category}
-                      </p>
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                        <p className="text-xs text-muted-foreground">
+                          {product.category}
+                        </p>
+                        <Badge
+                          tone={product.businessUnitId ? "brand" : "neutral"}
+                          className="px-1.5 py-0.5 text-xs"
+                        >
+                          <Building2 className="size-3" />
+                          {product.businessUnitName ?? "Semua usaha"}
+                        </Badge>
+                      </div>
                     </div>
                   </div>
                   <div className="mt-3 grid grid-cols-2 gap-2">
@@ -490,6 +542,32 @@ export function ProductManager({
               />
             </Field>
           </div>
+
+          <Field
+            label="Unit usaha"
+            htmlFor="product-unit"
+            hint="Pilih Semua usaha untuk produk bersama yang tampil di semua unit."
+            error={fields.businessUnitId}
+          >
+            <Select
+              id="product-unit"
+              value={form.businessUnitId}
+              onChange={(event) =>
+                setForm((current) => ({
+                  ...current,
+                  businessUnitId: event.target.value,
+                }))
+              }
+            >
+              <option value="">Semua usaha (produk bersama)</option>
+              {businessUnits.map((unit) => (
+                <option key={unit.id} value={unit.id}>
+                  {unit.name}
+                  {unit.isActive ? "" : " (nonaktif)"}
+                </option>
+              ))}
+            </Select>
+          </Field>
 
           <Field
             label="HPP (Harga Modal)"

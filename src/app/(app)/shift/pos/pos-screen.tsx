@@ -58,6 +58,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Field, Input, Textarea } from "@/components/ui/field";
 import { MoneyInput } from "@/components/ui/money-input";
 import { Modal } from "@/components/ui/modal";
+import { filterProductsForBusinessUnit } from "@/lib/business-units";
 import { apiRequest } from "@/lib/client-api";
 import type {
   ActivePaymentMethodOption,
@@ -80,6 +81,8 @@ type RestockProduct = {
   name: string;
   category: string;
   sellPrice: number;
+  businessUnitId: string | null;
+  businessUnitName?: string | null;
 };
 
 type ConfirmRestockResponse = {
@@ -208,7 +211,15 @@ export function PosScreen({
         (restock) => !handledRestockIds.includes(restock.id),
       ),
     [initialPendingRestocks, handledRestockIds],
-  );  const [restockRequestOpen, setRestockRequestOpen] = useState(false);
+  );  const allowedRestockProducts = useMemo(
+    () =>
+      filterProductsForBusinessUnit(
+        restockProducts,
+        initialShift.branch.businessUnitId,
+      ),
+    [restockProducts, initialShift.branch.businessUnitId],
+  );
+  const [restockRequestOpen, setRestockRequestOpen] = useState(false);
   const [requestQty, setRequestQty] = useState<Record<string, number>>({});
   const [requestNote, setRequestNote] = useState("");
   const [requestError, setRequestError] = useState<string | null>(null);
@@ -648,7 +659,7 @@ export function PosScreen({
 
   async function submitRestockRequest() {
     if (requestSending) return;
-    const items = restockProducts
+    const items = allowedRestockProducts
       .filter((product) => (requestQty[product.id] ?? 0) > 0)
       .map((product) => ({
         productId: product.id,
@@ -1810,7 +1821,7 @@ export function PosScreen({
             admin mengirim restock dan kamu mengonfirmasi terima.
           </div>
           <div className="max-h-[44dvh] space-y-2 overflow-y-auto pr-1">
-            {restockProducts.map((product) => {
+            {allowedRestockProducts.map((product) => {
               const qty = requestQty[product.id] ?? 0;
               return (
                 <div

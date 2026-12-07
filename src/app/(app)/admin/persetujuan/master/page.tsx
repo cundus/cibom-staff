@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { PageHeader } from "@/components/ui/page-header";
 import { requirePermissions } from "@/lib/auth";
 import { cn } from "@/lib/format";
+import { listBusinessUnits } from "@/queries/business-units";
 import { listMasterRequests } from "@/queries/master-requests";
 import { MasterRequestManager } from "./master-request-manager";
 
@@ -54,9 +55,10 @@ export default async function MasterRequestPage({
   const typeParam = first(params.type);
   const typeFilter = TYPE_FILTERS.find((filter) => filter.param === typeParam);
 
-  const all = await listMasterRequests({
-    type: typeFilter?.value,
-  });
+  const [all, businessUnits] = await Promise.all([
+    listMasterRequests({ type: typeFilter?.value }),
+    listBusinessUnits(),
+  ]);
   const pending = all
     .filter((request) => request.status === "PENDING")
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
@@ -135,7 +137,11 @@ export default async function MasterRequestPage({
         </div>
       </div>
 
-      <MasterRequestManager requests={rows} mode={tab} />
+      <MasterRequestManager
+        requests={rows}
+        mode={tab}
+        businessUnits={businessUnits}
+      />
     </div>
   );
 }

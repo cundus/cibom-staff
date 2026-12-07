@@ -5,6 +5,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import {
   branches,
+  businessUnits,
   expenseCategories,
   products,
   shiftExpenses,
@@ -54,7 +55,11 @@ type CatalogItem = {
   sellPrice: number;
 };
 
-const catalog = [
+/** Produk khas Cimol (gorengan & snack). */
+const cimolCatalog = [
+  { name: "Cimol Original", category: "Gorengan", sellPrice: 10_000 },
+  { name: "Cimol Keju", category: "Gorengan", sellPrice: 13_000 },
+  { name: "Cimol Pedas", category: "Gorengan", sellPrice: 12_000 },
   { name: "Cireng Bumbu Rujak", category: "Gorengan", sellPrice: 10_000 },
   { name: "Pisang Goreng Keju", category: "Gorengan", sellPrice: 12_000 },
   { name: "Tahu Crispy", category: "Gorengan", sellPrice: 10_000 },
@@ -63,15 +68,27 @@ const catalog = [
   { name: "Basreng Pedas", category: "Snack", sellPrice: 8_000 },
   { name: "Makaroni Pedas", category: "Snack", sellPrice: 8_000 },
   { name: "Seblak Mini", category: "Snack", sellPrice: 12_000 },
-  { name: "Es Teh Jumbo", category: "Minuman", sellPrice: 5_000 },
-  { name: "Lemon Tea", category: "Minuman", sellPrice: 8_000 },
-  { name: "Es Jeruk", category: "Minuman", sellPrice: 8_000 },
-  { name: "Air Mineral", category: "Minuman", sellPrice: 4_000 },
   { name: "Mie Gemez", category: "Snack", sellPrice: 7_000 },
   { name: "Otak-Otak Bakar", category: "Gorengan", sellPrice: 13_000 },
 ];
 
-let seededCatalog: CatalogItem[] = [];
+/** Produk khas gerobak Jasuke. */
+const jasukeCatalog = [
+  { name: "Jasuke Original", category: "Lainnya", sellPrice: 10_000 },
+  { name: "Jasuke Keju Lumer", category: "Lainnya", sellPrice: 15_000 },
+  { name: "Jasuke Cokelat Keju", category: "Lainnya", sellPrice: 16_000 },
+];
+
+/** Produk bersama lintas unit usaha (`businessUnitId: null`). */
+const sharedCatalog = [
+  { name: "Es Teh Jumbo", category: "Minuman", sellPrice: 5_000 },
+  { name: "Lemon Tea", category: "Minuman", sellPrice: 8_000 },
+  { name: "Es Jeruk", category: "Minuman", sellPrice: 8_000 },
+  { name: "Air Mineral", category: "Minuman", sellPrice: 4_000 },
+];
+
+/** Katalog efektif per unit usaha: produk unit tersebut + produk bersama. */
+let seededCatalogByUnit = new Map<string, CatalogItem[]>();
 let invoiceCounter = 1;
 
 function invoiceNumber(date: Date) {
@@ -89,6 +106,8 @@ function invoiceNumber(date: Date) {
 type SeedShiftOptions = {
   staffId: string;
   branchId: string;
+  /** Unit usaha cabang; menentukan katalog produk yang boleh dipakai. */
+  businessUnitId: string;
   openedAt: Date;
   closedAt?: Date;
   openingCash: number;
@@ -102,9 +121,14 @@ type SeedShiftOptions = {
 
 async function seedShift(options: SeedShiftOptions) {
   const random = createRandom(options.seed);
+  const unitCatalog =
+    seededCatalogByUnit.get(options.businessUnitId) ?? [];
+  if (unitCatalog.length === 0) {
+    throw new Error("Katalog produk untuk unit usaha shift belum tersedia.");
+  }
   const selected = Array.from({ length: options.stockCount }, (_, index) => {
     const product =
-      seededCatalog[(options.productOffset + index) % seededCatalog.length];
+      unitCatalog[(options.productOffset + index) % unitCatalog.length];
     return {
       ...product,
       openingStock: 18 + Math.floor(random() * 22),
@@ -326,6 +350,7 @@ async function main() {
       shifts,
       products,
       branches,
+      business_units,
       users
     RESTART IDENTITY CASCADE
   `);
@@ -391,22 +416,64 @@ async function main() {
   const rina = insertedUsers.find((user) => user.username === "rina")!;
   const dimas = insertedUsers.find((user) => user.username === "dimas")!;
 
+  const insertedUnits = await db
+    .insert(businessUnits)
+    .values([
+      {
+        code: "CIMOL",
+        name: "Cimol",
+        sortOrder: 0,
+        createdById: admin.id,
+      },
+      {
+        code: "JASUKE",
+        name: "Jasuke",
+        sortOrder: 1,
+        createdById: admin.id,
+      },
+    ])
+    .returning();
+
+  const cimolUnit = insertedUnits.find((unit) => unit.code === "CIMOL")!;
+  const jasukeUnit = insertedUnits.find((unit) => unit.code === "JASUKE")!;
+
   const insertedBranches = await db
     .insert(branches)
     .values([
       {
-        name: "Gerobak Alun-Alun",
-        address: "Jl. Merdeka No. 12, dekat taman kota",
+        name: "Mekarwangi",
+        address: "Outlet Cimol Mekarwangi",
+        businessUnitId: cimolUnit.id,
         createdById: admin.id,
       },
       {
-        name: "Gerobak Stasiun",
-        address: "Area parkir timur Stasiun Kota",
+        name: "PSM 04",
+        address: "Outlet Cimol PSM 04",
+        businessUnitId: cimolUnit.id,
         createdById: admin.id,
       },
       {
-        name: "Gerobak Kampus",
-        address: "Depan gerbang kampus, Jl. Pendidikan",
+        name: "Borma 05",
+        address: "Outlet Cimol Borma 05",
+        businessUnitId: cimolUnit.id,
+        createdById: admin.id,
+      },
+      {
+        name: "Verbas Jasuke",
+        address: "Outlet Jasuke Verbas",
+        businessUnitId: jasukeUnit.id,
+        createdById: admin.id,
+      },
+      {
+        name: "RCM Jasuke",
+        address: "Outlet Jasuke RCM",
+        businessUnitId: jasukeUnit.id,
+        createdById: admin.id,
+      },
+      {
+        name: "Borma Jasuke",
+        address: "Outlet Jasuke Borma",
+        businessUnitId: jasukeUnit.id,
         createdById: admin.id,
       },
     ])
@@ -414,27 +481,70 @@ async function main() {
 
   const insertedProducts = await db
     .insert(products)
-    .values(
-      catalog.map((product) => ({
+    .values([
+      ...cimolCatalog.map((product) => ({
         ...product,
+        businessUnitId: cimolUnit.id,
         createdById: admin.id,
       })),
-    )
+      ...jasukeCatalog.map((product) => ({
+        ...product,
+        businessUnitId: jasukeUnit.id,
+        createdById: admin.id,
+      })),
+      ...sharedCatalog.map((product) => ({
+        ...product,
+        businessUnitId: null,
+        createdById: admin.id,
+      })),
+    ])
     .returning();
 
-  // Map the inserted products back in catalog order.
-  seededCatalog = insertedProducts.map((product) => ({
+  const toCatalogItem = (product: (typeof insertedProducts)[number]) => ({
     id: product.id,
     name: product.name,
     category: product.category,
     sellPrice: product.sellPrice,
-  }));
+  });
+  seededCatalogByUnit = new Map([
+    [
+      cimolUnit.id,
+      insertedProducts
+        .filter(
+          (product) =>
+            product.businessUnitId === cimolUnit.id ||
+            product.businessUnitId === null,
+        )
+        .map(toCatalogItem),
+    ],
+    [
+      jasukeUnit.id,
+      insertedProducts
+        .filter(
+          (product) =>
+            product.businessUnitId === jasukeUnit.id ||
+            product.businessUnitId === null,
+        )
+        .map(toCatalogItem),
+    ],
+  ]);
 
-  const branchIds = insertedBranches.map((branch) => branch.id);
+  const branchByName = new Map(
+    insertedBranches.map((branch) => [branch.name, branch]),
+  );
+  const branchNamed = (name: string) => {
+    const branch = branchByName.get(name);
+    if (!branch) throw new Error(`Cabang seed ${name} tidak ditemukan.`);
+    return branch;
+  };
+  const shiftTarget = (name: string) => {
+    const branch = branchNamed(name);
+    return { branchId: branch.id, businessUnitId: branch.businessUnitId };
+  };
 
   await seedShift({
     staffId: rina.id,
-    branchId: branchIds[0],
+    ...shiftTarget("Mekarwangi"),
     openedAt: atJakarta(-1, 9, 15),
     closedAt: atJakarta(-1, 17, 5),
     openingCash: 200_000,
@@ -447,7 +557,7 @@ async function main() {
 
   await seedShift({
     staffId: dimas.id,
-    branchId: branchIds[1],
+    ...shiftTarget("PSM 04"),
     openedAt: atJakarta(-2, 10, 0),
     closedAt: atJakarta(-2, 18, 0),
     openingCash: 150_000,
@@ -459,7 +569,7 @@ async function main() {
 
   await seedShift({
     staffId: rina.id,
-    branchId: branchIds[2],
+    ...shiftTarget("Borma 05"),
     openedAt: atJakarta(-3, 9, 45),
     closedAt: atJakarta(-3, 16, 30),
     openingCash: 250_000,
@@ -471,7 +581,7 @@ async function main() {
 
   await seedShift({
     staffId: dimas.id,
-    branchId: branchIds[0],
+    ...shiftTarget("Verbas Jasuke"),
     openedAt: atJakarta(-4, 10, 15),
     closedAt: atJakarta(-4, 17, 45),
     openingCash: 200_000,
@@ -483,7 +593,7 @@ async function main() {
 
   await seedShift({
     staffId: rina.id,
-    branchId: branchIds[1],
+    ...shiftTarget("RCM Jasuke"),
     openedAt: atJakarta(-5, 9, 0),
     closedAt: atJakarta(-5, 16, 15),
     openingCash: 150_000,
@@ -495,7 +605,7 @@ async function main() {
 
   await seedShift({
     staffId: dimas.id,
-    branchId: branchIds[2],
+    ...shiftTarget("Borma Jasuke"),
     openedAt: atJakarta(-6, 10, 30),
     closedAt: atJakarta(-6, 18, 10),
     openingCash: 250_000,
@@ -529,7 +639,7 @@ async function main() {
 
   const activeShift = await seedShift({
     staffId: dimas.id,
-    branchId: branchIds[1],
+    ...shiftTarget("PSM 04"),
     openedAt: new Date(Date.now() - 2 * 60 * 60 * 1000),
     openingCash: 150_000,
     productOffset: 3,

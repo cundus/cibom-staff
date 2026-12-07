@@ -2,6 +2,8 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { db } from "@/db";
 import {
+  branches,
+  businessUnits,
   products,
   restockRequests,
   shiftStock,
@@ -23,6 +25,10 @@ import {
   recordAudit,
   requireReversalReason,
 } from "./audit";
+import {
+  assertProductsAllowedForBusinessUnit,
+  assertStoredProductsAllowedForBusinessUnit,
+} from "./business-unit-products";
 import { ServiceError } from "./errors";
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -35,13 +41,38 @@ const DEFAULT_REQUEST_REASON = "Staff meminta restock tengah shift";
 const DEFAULT_SEND_REASON = "Admin mengirim restock tengah shift";
 const DEFAULT_CONFIRM_REASON = "Staff menerima kiriman restock";
 
+type ShiftBranchUnit = {
+  businessUnitId: string | null;
+  businessUnitName: string | null;
+};
+
+/** Unit usaha cabang pemilik shift, untuk isolasi produk restock (M03). */
+async function loadShiftBranchUnit(
+  tx: Transaction,
+  branchId: string,
+): Promise<ShiftBranchUnit> {
+  const [branch] = await tx
+    .select({
+      businessUnitId: branches.businessUnitId,
+      businessUnitName: businessUnits.name,
+    })
+    .from(branches)
+    .innerJoin(businessUnits, eq(businessUnits.id, branches.businessUnitId))
+    .where(eq(branches.id, branchId))
+    .limit(1);
+
+  return branch ?? { businessUnitId: null, businessUnitName: null };
+}
+
 /**
  * Ambil snapshot produk aktif + kategori/harga/HPP. Produk duplikat ditolak
  * agar qty tidak ambigu. Dipakai request staff maupun kiriman admin.
+ * Bila unit usaha shift diketahui, produk wajib kompatibel (M03).
  */
 async function loadRestockProducts(
   tx: Transaction,
   items: { productId: string }[],
+  target?: ShiftBranchUnit,
 ) {
   const uniqueIds = [...new Set(items.map((item) => item.productId))];
   if (uniqueIds.length !== items.length) {
@@ -57,14 +88,30 @@ async function loadRestockProducts(
       category: products.category,
       sellPrice: products.sellPrice,
       hpp: products.hpp,
+      businessUnitId: products.businessUnitId,
+      businessUnitName: businessUnits.name,
     })
     .from(products)
+    .leftJoin(businessUnits, eq(businessUnits.id, products.businessUnitId))
     .where(and(inArray(products.id, uniqueIds), eq(products.isActive, true)));
 
   if (rows.length !== uniqueIds.length) {
     throw new ServiceError(
       "Beberapa produk tidak tersedia lagi. Muat ulang halaman lalu coba lagi.",
       400,
+    );
+  }
+
+  if (target) {
+    assertProductsAllowedForBusinessUnit(
+      rows.map((product) => ({
+        productId: product.id,
+        productName: product.name,
+        businessUnitId: product.businessUnitId,
+        businessUnitName: product.businessUnitName,
+      })),
+      target.businessUnitId,
+      target.businessUnitName,
     );
   }
 
@@ -100,7 +147,12 @@ export async function createRestockRequest(
       );
     }
 
-    const productsSnapshot = await loadRestockProducts(tx, input.items);
+    const branchUnit = await loadShiftBranchUnit(tx, shift.branchId);
+    const productsSnapshot = await loadRestockProducts(
+      tx,
+      input.items,
+      branchUnit,
+    );
     const items = productsSnapshot.map((product, index) => ({
       productId: product.productId,
       productName: product.productName,
@@ -213,7 +265,12 @@ export async function sendRestockAllocation(
       }
     }
 
-    const productsSnapshot = await loadRestockProducts(tx, input.items);
+    const branchUnit = await loadShiftBranchUnit(tx, shift.branchId);
+    const productsSnapshot = await loadRestockProducts(
+      tx,
+      input.items,
+      branchUnit,
+    );
     const items = productsSnapshot.map((product, index) => ({
       ...product,
       allocatedQty: input.items[index].allocatedQty,
@@ -439,6 +496,7 @@ export async function confirmRestockAllocation(
         id: shifts.id,
         status: shifts.status,
         staffId: shifts.staffId,
+        branchId: shifts.branchId,
       })
       .from(shifts)
       .where(eq(shifts.id, allocation.shiftId))
@@ -466,6 +524,14 @@ export async function confirmRestockAllocation(
     if (items.length === 0) {
       throw new ServiceError("Kiriman restock ini tidak memiliki item.", 409);
     }
+
+    const branchUnit = await loadShiftBranchUnit(tx, shift.branchId);
+    await assertStoredProductsAllowedForBusinessUnit(
+      tx,
+      items,
+      branchUnit.businessUnitId,
+      branchUnit.businessUnitName,
+    );
 
     const itemByProduct = new Map(items.map((item) => [item.productId, item]));
     const reportedByProduct = new Map<

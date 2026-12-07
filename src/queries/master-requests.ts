@@ -1,7 +1,8 @@
-import { and, asc, desc, eq, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/db";
 import {
+  businessUnits,
   masterRequests,
   users,
   type MasterRequestPayload,
@@ -21,6 +22,8 @@ export type MasterRequestRow = {
   type: MasterRequestType;
   status: MasterRequestStatus;
   payload: MasterRequestPayload;
+  businessUnitId: string | null;
+  businessUnitName: string | null;
   requestedById: string;
   requestedByName: string | null;
   reviewedById: string | null;
@@ -34,11 +37,22 @@ export type MasterRequestRow = {
 const requestedBy = alias(users, "master_request_requested_by");
 const reviewedBy = alias(users, "master_request_reviewed_by");
 
+/** `businessUnitId` disimpan di dalam payload JSON, bukan kolom tersendiri. */
+const payloadBusinessUnitId =
+  sql<string | null>`nullif(${masterRequests.payload} ->> 'businessUnitId', '')`;
+
+const businessUnitJoin = eq(
+  businessUnits.id,
+  sql`nullif(${masterRequests.payload} ->> 'businessUnitId', '')::uuid`,
+);
+
 const baseSelection = {
   id: masterRequests.id,
   type: masterRequests.type,
   status: masterRequests.status,
   payload: masterRequests.payload,
+  businessUnitId: payloadBusinessUnitId,
+  businessUnitName: businessUnits.name,
   requestedById: masterRequests.requestedById,
   requestedByName: requestedBy.name,
   reviewedById: masterRequests.reviewedById,
@@ -54,6 +68,8 @@ type RawMasterRequestRow = {
   type: MasterRequestType;
   status: MasterRequestStatus;
   payload: MasterRequestPayload;
+  businessUnitId: string | null;
+  businessUnitName: string | null;
   requestedById: string;
   requestedByName: string | null;
   reviewedById: string | null;
@@ -90,6 +106,7 @@ export async function listMasterRequests(
   const rows = await db
     .select(baseSelection)
     .from(masterRequests)
+    .leftJoin(businessUnits, businessUnitJoin)
     .leftJoin(requestedBy, eq(requestedBy.id, masterRequests.requestedById))
     .leftJoin(reviewedBy, eq(reviewedBy.id, masterRequests.reviewedById))
     .where(clauses.length > 0 ? and(...clauses) : undefined)
@@ -109,6 +126,7 @@ export async function listMyMasterRequests(
   const rows = await db
     .select(baseSelection)
     .from(masterRequests)
+    .leftJoin(businessUnits, businessUnitJoin)
     .leftJoin(requestedBy, eq(requestedBy.id, masterRequests.requestedById))
     .leftJoin(reviewedBy, eq(reviewedBy.id, masterRequests.reviewedById))
     .where(eq(masterRequests.requestedById, userId))

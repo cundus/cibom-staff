@@ -103,9 +103,51 @@ export const rolePermissionsUpdateSchema = z.object({
   permissions: z.array(z.enum(PERMISSIONS)),
 });
 
+export const businessUnitCodeSchema = z
+  .string()
+  .trim()
+  .min(2, "Kode minimal 2 karakter")
+  .max(32, "Kode maksimal 32 karakter")
+  .transform((value) => value.toUpperCase().replace(/[\s]+/g, "_"))
+  .refine(
+    (value) => /^[A-Z0-9_-]+$/.test(value),
+    "Kode hanya boleh huruf, angka, garis bawah (_), dan tanda hubung (-)",
+  );
+
+export const businessUnitSchema = z.object({
+  code: businessUnitCodeSchema,
+  name: z
+    .string()
+    .trim()
+    .min(2, "Nama unit usaha minimal 2 karakter")
+    .max(80, "Nama unit usaha maksimal 80 karakter"),
+  sortOrder: z
+    .number()
+    .int("Urutan tampil harus bilangan bulat")
+    .min(0, "Urutan tampil minimal 0")
+    .max(9_999, "Urutan tampil maksimal 9999")
+    .default(0),
+});
+
+export const businessUnitUpdateSchema = businessUnitSchema.extend({
+  isActive: z.boolean(),
+});
+
+/** UUID unit usaha opsional; string kosong dianggap tidak dipilih. */
+const optionalBusinessUnitId = z.preprocess(
+  (value) =>
+    typeof value === "string" && value.trim() === "" ? undefined : value,
+  z.uuid("Pilih unit usaha yang valid").optional(),
+);
+
 export const branchSchema = z.object({
   name: z.string().trim().min(2, "Nama cabang minimal 2 karakter").max(60),
   address: z.string().trim().max(160, "Alamat maksimal 160 karakter").optional(),
+  /**
+   * Opsional di skema untuk kompatibilitas klien lama; form admin selalu
+   * mengirimnya. Service membuat cabang tanpa unit usaha sebagai CIMOL.
+   */
+  businessUnitId: optionalBusinessUnitId,
 });
 
 export const branchUpdateSchema = branchSchema.extend({
@@ -127,6 +169,12 @@ export const productSchema = z.object({
     .min(0, "HPP tidak boleh negatif")
     .max(10_000_000, "HPP terlalu besar")
     .default(0),
+  /** `null` / kosong berarti produk bersama lintas unit usaha. */
+  businessUnitId: z.preprocess(
+    (value) =>
+      typeof value === "string" && value.trim() === "" ? null : value,
+    z.uuid("Pilih unit usaha yang valid").nullable().optional(),
+  ),
 });
 
 export const productUpdateSchema = productSchema.extend({
@@ -154,6 +202,12 @@ export const masterRequestCreateSchema = z.discriminatedUnion("type", [
       .int("Harga harus bilangan bulat")
       .min(0, "Harga tidak boleh negatif")
       .max(10_000_000, "Harga terlalu besar"),
+    /** `null` berarti produk bersama lintas unit usaha. */
+    businessUnitId: z.preprocess(
+      (value) =>
+        typeof value === "string" && value.trim() === "" ? null : value,
+      z.uuid("Pilih unit usaha yang valid").nullable().optional(),
+    ),
     note: optionalMasterNote,
   }),
   z.object({
@@ -164,6 +218,8 @@ export const masterRequestCreateSchema = z.discriminatedUnion("type", [
         typeof value === "string" && value.trim() === "" ? undefined : value,
       z.string().trim().max(160, "Alamat maksimal 160 karakter").optional(),
     ),
+    /** Bila kosong, service memakai unit usaha CIMOL. */
+    businessUnitId: optionalBusinessUnitId,
     note: optionalMasterNote,
   }),
 ]);
@@ -195,6 +251,12 @@ export const masterRequestReviewSchema = z
       .min(0, "HPP tidak boleh negatif")
       .max(10_000_000, "HPP terlalu besar")
       .optional(),
+    /** Untuk BRANCH kosong berarti CIMOL; untuk PRODUCT `null` = produk bersama. */
+    businessUnitId: z.preprocess(
+      (value) =>
+        typeof value === "string" && value.trim() === "" ? null : value,
+      z.uuid("Pilih unit usaha yang valid").nullable().optional(),
+    ),
     address: z.preprocess(
       (value) =>
         typeof value === "string" && value.trim() === "" ? undefined : value,

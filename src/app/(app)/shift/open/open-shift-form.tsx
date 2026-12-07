@@ -26,6 +26,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { MoneyInput } from "@/components/ui/money-input";
+import { filterProductsForBusinessUnit } from "@/lib/business-units";
 import { apiRequest } from "@/lib/client-api";
 import {
   categoryMeta,
@@ -34,12 +35,17 @@ import {
   formatRupiah,
 } from "@/lib/format";
 import type { AvailableAllocation } from "@/queries/allocations";
-import { MasterRequestDialog } from "./master-request-dialog";
+import {
+  MasterRequestDialog,
+  type MasterRequestBusinessUnitOption,
+} from "./master-request-dialog";
 
 type BranchOption = {
   id: string;
   name: string;
   address: string | null;
+  businessUnitId: string;
+  businessUnitName: string;
 };
 
 type ProductOption = {
@@ -47,12 +53,16 @@ type ProductOption = {
   name: string;
   category: string;
   sellPrice: number;
+  businessUnitId: string | null;
+  businessUnitName?: string | null;
 };
 
 type OpenShiftFormProps = {
   branches: BranchOption[];
   products: ProductOption[];
   allocations: AvailableAllocation[];
+  /** Unit usaha aktif untuk pilihan pada form pengajuan master. */
+  businessUnits: MasterRequestBusinessUnitOption[];
   /** Admin/Owner boleh menambah master langsung; staff memakai pengajuan. */
   canManageMaster: boolean;
 };
@@ -183,6 +193,7 @@ export function OpenShiftForm({
   branches,
   products,
   allocations,
+  businessUnits,
   canManageMaster,
 }: OpenShiftFormProps) {
   const router = useRouter();
@@ -206,10 +217,42 @@ export function OpenShiftForm({
   const selected = allocations.find((allocation) => allocation.id === selectedId);
   const selectedBranch = branches.find((branch) => branch.id === branchId);
 
+  /**
+   * Mode fallback manual hanya menampilkan produk yang cocok dengan unit usaha
+   * cabang terpilih, plus produk bersama (`businessUnitId === null`).
+   */
+  const manualProducts = useMemo(
+    () =>
+      filterProductsForBusinessUnit(
+        products,
+        selectedBranch?.businessUnitId ?? null,
+      ),
+    [products, selectedBranch?.businessUnitId],
+  );
+
+  function changeBranch(nextBranchId: string) {
+    setBranchId(nextBranchId);
+    const nextBranch = branches.find((branch) => branch.id === nextBranchId);
+    if (!nextBranch) return;
+
+    const allowedIds = new Set(
+      filterProductsForBusinessUnit(products, nextBranch.businessUnitId).map(
+        (product) => product.id,
+      ),
+    );
+    setManualQty((current) =>
+      Object.fromEntries(
+        Object.entries(current).filter(([productId]) =>
+          allowedIds.has(productId),
+        ),
+      ),
+    );
+  }
+
   function selectAllocation(id: string) {
     const next = allocations.find((allocation) => allocation.id === id);
     setSelectedId(id);
-    setBranchId(
+    changeBranch(
       next?.branchId ?? (branches.length === 1 ? branches[0].id : ""),
     );
     setPhysicalEnabled(false);
@@ -236,13 +279,13 @@ export function OpenShiftForm({
 
   const manualItems = useMemo(
     () =>
-      products
+      manualProducts
         .filter((product) => (manualQty[product.id] ?? 0) > 0)
         .map((product) => ({
           productId: product.id,
           openingStock: manualQty[product.id] ?? 0,
         })),
-    [manualQty, products],
+    [manualQty, manualProducts],
   );
 
   const manualTotalPcs = manualItems.reduce(
@@ -252,13 +295,13 @@ export function OpenShiftForm({
 
   const manualFiltered = useMemo(() => {
     const query = manualSearch.trim().toLowerCase();
-    if (!query) return products;
-    return products.filter(
+    if (!query) return manualProducts;
+    return manualProducts.filter(
       (product) =>
         product.name.toLowerCase().includes(query) ||
         product.category.toLowerCase().includes(query),
     );
-  }, [manualSearch, products]);
+  }, [manualSearch, manualProducts]);
 
   async function submitAllocation() {
     if (!selected || submitting) return;
@@ -505,16 +548,24 @@ export function OpenShiftForm({
                     <Select
                       id="allocation-branch"
                       value={branchId}
-                      onChange={(event) => setBranchId(event.target.value)}
+                      onChange={(event) => changeBranch(event.target.value)}
                     >
                       <option value="">Pilih cabang…</option>
                       {branches.map((branch) => (
                         <option key={branch.id} value={branch.id}>
-                          {branch.name}
+                          {branch.name} — {branch.businessUnitName}
                         </option>
                       ))}
                     </Select>
                   </Field>
+                  {selectedBranch ? (
+                    <p className="mt-1.5 text-xs text-muted-foreground">
+                      Unit usaha cabang:{" "}
+                      <span className="font-semibold text-ink">
+                        {selectedBranch.businessUnitName}
+                      </span>
+                    </p>
+                  ) : null}
                 </div>
               )}
             </section>
@@ -699,16 +750,25 @@ export function OpenShiftForm({
                   <Select
                     id="manual-branch"
                     value={branchId}
-                    onChange={(event) => setBranchId(event.target.value)}
+                    onChange={(event) => changeBranch(event.target.value)}
                   >
                     <option value="">Pilih cabang…</option>
                     {branches.map((branch) => (
                       <option key={branch.id} value={branch.id}>
-                        {branch.name}
+                        {branch.name} — {branch.businessUnitName}
                       </option>
                     ))}
                   </Select>
                 </Field>
+                {selectedBranch ? (
+                  <p className="mt-1.5 text-xs text-muted-foreground">
+                    Produk yang tampil hanya untuk unit usaha{" "}
+                    <span className="font-semibold text-ink">
+                      {selectedBranch.businessUnitName}
+                    </span>{" "}
+                    + produk bersama.
+                  </p>
+                ) : null}
               </div>
               {branches.length === 0 ? (
                 <p className="mt-2 text-xs text-berry">
@@ -725,6 +785,7 @@ export function OpenShiftForm({
                   <MasterRequestDialog
                     kind="BRANCH"
                     label="Ajukan cabang ke Admin"
+                    businessUnits={businessUnits}
                   />
                 </div>
               ) : null}
@@ -755,6 +816,7 @@ export function OpenShiftForm({
                     <MasterRequestDialog
                       kind="PRODUCT"
                       label="Ajukan produk ke Admin"
+                      businessUnits={businessUnits}
                     />
                   </div>
                 ) : null}

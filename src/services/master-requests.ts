@@ -1,8 +1,9 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { z } from "zod";
-import { db } from "@/db";
+import { db, type DbExecutor } from "@/db";
 import {
   branches,
+  businessUnits,
   masterRequests,
   products,
   type MasterRequestBranchPayload,
@@ -19,21 +20,87 @@ import { onUniqueViolation, ServiceError } from "./errors";
 type MasterRequestCreateInput = z.infer<typeof masterRequestCreateSchema>;
 type MasterRequestReviewInput = z.infer<typeof masterRequestReviewSchema>;
 
+/** Pastikan unit usaha produk ada; `null` berarti produk bersama. */
+async function resolveProductBusinessUnit(
+  executor: DbExecutor,
+  businessUnitId: string | null | undefined,
+) {
+  if (!businessUnitId) return null;
+  const [unit] = await executor
+    .select({ id: businessUnits.id })
+    .from(businessUnits)
+    .where(eq(businessUnits.id, businessUnitId))
+    .limit(1);
+  if (!unit) {
+    throw new ServiceError("Unit usaha tidak ditemukan.", 400, {
+      businessUnitId: "Pilih unit usaha yang valid",
+    });
+  }
+  return unit.id;
+}
+
+/** Cabang wajib punya unit usaha aktif; tanpa pilihan dipakai CIMOL. */
+async function resolveBranchBusinessUnit(
+  executor: DbExecutor,
+  businessUnitId: string | null | undefined,
+) {
+  const [unit] = await executor
+    .select({
+      id: businessUnits.id,
+      isActive: businessUnits.isActive,
+    })
+    .from(businessUnits)
+    .where(
+      businessUnitId
+        ? eq(businessUnits.id, businessUnitId)
+        : eq(sql`lower(${businessUnits.code})`, "cimol"),
+    )
+    .limit(1);
+
+  if (!unit) {
+    throw new ServiceError(
+      businessUnitId
+        ? "Unit usaha tidak ditemukan."
+        : "Unit usaha CIMOL belum tersedia. Buat unit usaha terlebih dahulu.",
+      400,
+      { businessUnitId: "Pilih unit usaha yang valid" },
+    );
+  }
+  if (!unit.isActive) {
+    throw new ServiceError("Unit usaha tidak aktif.", 400, {
+      businessUnitId: "Pilih unit usaha yang aktif",
+    });
+  }
+  return unit.id;
+}
+
 /** Susun payload yang disimpan di `master_requests.payload`. */
-function payloadFromInput(
+async function payloadFromInput(
   input: MasterRequestCreateInput,
-): MasterRequestPayload {
+  executor: DbExecutor,
+): Promise<MasterRequestPayload> {
   if (input.type === "PRODUCT") {
+    const businessUnitId = await resolveProductBusinessUnit(
+      executor,
+      input.businessUnitId,
+    );
     return {
       name: input.name,
       category: input.category,
       sellPrice: input.sellPrice,
+      businessUnitId,
       ...(input.note ? { note: input.note } : {}),
     };
   }
+
+  const businessUnitId = await resolveBranchBusinessUnit(
+    executor,
+    input.businessUnitId,
+  );
   return {
     name: input.name,
     ...(input.address ? { address: input.address } : {}),
+    businessUnitId,
     ...(input.note ? { note: input.note } : {}),
   };
 }
@@ -50,9 +117,9 @@ export async function createMasterRequest(
   input: MasterRequestCreateInput,
   requestedById: string,
 ) {
-  const payload = payloadFromInput(input);
-
   return db.transaction(async (tx) => {
+    const payload = await payloadFromInput(input, tx);
+
     const [request] = await tx
       .insert(masterRequests)
       .values({
@@ -160,6 +227,12 @@ export async function reviewMasterRequest(
       const category = input.category ?? payload.category;
       const sellPrice = input.sellPrice ?? payload.sellPrice;
       const hpp = input.hpp ?? 0;
+      const businessUnitId = await resolveProductBusinessUnit(
+        tx,
+        input.businessUnitId !== undefined
+          ? input.businessUnitId
+          : payload.businessUnitId,
+      );
 
       if (name.length < 2) {
         throw new ServiceError("Nama produk minimal 2 karakter.", 400, {
@@ -179,6 +252,7 @@ export async function reviewMasterRequest(
               category,
               sellPrice,
               hpp,
+              businessUnitId,
               createdById: reviewedById,
             })
             .returning({
@@ -187,6 +261,7 @@ export async function reviewMasterRequest(
               category: products.category,
               sellPrice: products.sellPrice,
               hpp: products.hpp,
+              businessUnitId: products.businessUnitId,
             }),
         () =>
           new ServiceError(
@@ -209,6 +284,7 @@ export async function reviewMasterRequest(
             category: product.category,
             sellPrice: product.sellPrice,
             hpp: product.hpp,
+            businessUnitId: product.businessUnitId,
             isActive: true,
           },
         },
@@ -219,6 +295,7 @@ export async function reviewMasterRequest(
         .update(masterRequests)
         .set({
           status: "APPROVED",
+          payload: { ...payload, businessUnitId },
           reviewedById,
           reviewedAt,
           reviewNote: input.note ?? null,
@@ -246,6 +323,7 @@ export async function reviewMasterRequest(
             category: product.category,
             sellPrice: product.sellPrice,
             hpp: product.hpp,
+            businessUnitId: product.businessUnitId,
             reviewNote: input.note ?? null,
           },
         },
@@ -258,6 +336,10 @@ export async function reviewMasterRequest(
     const payload = request.payload as MasterRequestBranchPayload;
     const name = (input.name ?? payload.name).trim();
     const address = input.address ?? payload.address ?? null;
+    const businessUnitId = await resolveBranchBusinessUnit(
+      tx,
+      input.businessUnitId ?? payload.businessUnitId,
+    );
 
     if (name.length < 2) {
       throw new ServiceError("Nama cabang minimal 2 karakter.", 400, {
@@ -272,12 +354,14 @@ export async function reviewMasterRequest(
           .values({
             name,
             address,
+            businessUnitId,
             createdById: reviewedById,
           })
           .returning({
             id: branches.id,
             name: branches.name,
             address: branches.address,
+            businessUnitId: branches.businessUnitId,
           }),
       () =>
         new ServiceError(
@@ -298,6 +382,7 @@ export async function reviewMasterRequest(
         after: {
           name: branch.name,
           address: branch.address,
+          businessUnitId: branch.businessUnitId,
           isActive: true,
         },
       },
@@ -308,6 +393,7 @@ export async function reviewMasterRequest(
       .update(masterRequests)
       .set({
         status: "APPROVED",
+        payload: { ...payload, businessUnitId },
         reviewedById,
         reviewedAt,
         reviewNote: input.note ?? null,
@@ -333,6 +419,7 @@ export async function reviewMasterRequest(
           branchId: branch.id,
           name: branch.name,
           address: branch.address,
+          businessUnitId: branch.businessUnitId,
           reviewNote: input.note ?? null,
         },
       },

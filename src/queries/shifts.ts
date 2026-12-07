@@ -2,6 +2,7 @@ import { and, asc, desc, eq, ilike, inArray, or, sql, type SQL } from "drizzle-o
 import { db, type DbExecutor } from "@/db";
 import {
   branches,
+  businessUnits,
   expenseCategories,
   shiftExpenses,
   shiftStock,
@@ -262,7 +263,13 @@ export type OpenShiftData = {
   status: "OPEN";
   openingCash: number;
   openedAt: string;
-  branch: { id: string; name: string; address: string | null };
+  branch: {
+    id: string;
+    name: string;
+    address: string | null;
+    businessUnitId: string;
+    businessUnitName: string;
+  };
   staff: { id: string; name: string };
   totals: ShiftTotals;
   expectedCash: number;
@@ -290,10 +297,12 @@ export async function getActiveShift(
     .select({
       shift: shifts,
       branch: branches,
+      businessUnit: businessUnits,
       staff: users,
     })
     .from(shifts)
     .innerJoin(branches, eq(branches.id, shifts.branchId))
+    .innerJoin(businessUnits, eq(businessUnits.id, branches.businessUnitId))
     .innerJoin(users, eq(users.id, shifts.staffId))
     .where(and(eq(shifts.staffId, staffId), eq(shifts.status, "OPEN")))
     .limit(1);
@@ -323,6 +332,8 @@ export async function getActiveShift(
       id: row.branch.id,
       name: row.branch.name,
       address: row.branch.address,
+      businessUnitId: row.branch.businessUnitId,
+      businessUnitName: row.businessUnit.name,
     },
     staff: { id: row.staff.id, name: row.staff.name },
     totals,

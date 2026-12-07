@@ -25,7 +25,7 @@ export default async function PosPage() {
 
   const [pendingRestocks, products] = await Promise.all([
     getPendingRestocksForShift(activeShift.id, user.id),
-    getProductOptions(),
+    getProductOptions({ businessUnitId: activeShift.branch.businessUnitId }),
   ]);
 
   return (

@@ -10,6 +10,7 @@ export * from "./shifts";
 export * from "./sales";
 export * from "./reports";
 export * from "./dashboard";
+export * from "./business-units";
 export * from "./branches";
 export * from "./products";
 export * from "./production";

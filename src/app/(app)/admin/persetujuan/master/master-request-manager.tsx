@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  Building2,
   Check,
   CircleAlert,
   ClipboardList,
@@ -29,24 +30,28 @@ import {
 } from "@/lib/bulk-approval";
 import { apiRequest } from "@/lib/client-api";
 import { formatDateTime, formatRupiah, PRODUCT_CATEGORIES } from "@/lib/format";
+import type { BusinessUnitListItem } from "@/queries/business-units";
 import type { MasterRequestRow } from "@/queries/master-requests";
 
 type ProductPayload = {
   name: string;
   category: string;
   sellPrice: number;
+  businessUnitId?: string | null;
   note?: string;
 };
 
 type BranchPayload = {
   name: string;
   address?: string;
+  businessUnitId?: string | null;
   note?: string;
 };
 
 type Props = {
   requests: MasterRequestRow[];
   mode: "pending" | "history";
+  businessUnits: BusinessUnitListItem[];
 };
 
 function typeLabel(type: MasterRequestRow["type"]) {
@@ -75,7 +80,11 @@ function statusBadge(status: MasterRequestRow["status"]) {
   );
 }
 
-export function MasterRequestManager({ requests, mode }: Props) {
+export function MasterRequestManager({
+  requests,
+  mode,
+  businessUnits,
+}: Props) {
   const selectableIds = useMemo(
     () => requests.map((request) => request.id),
     [requests],
@@ -83,12 +92,20 @@ export function MasterRequestManager({ requests, mode }: Props) {
 
   return (
     <BulkSelectionProvider selectableIds={selectableIds}>
-      <MasterRequestManagerBody requests={requests} mode={mode} />
+      <MasterRequestManagerBody
+        requests={requests}
+        mode={mode}
+        businessUnits={businessUnits}
+      />
     </BulkSelectionProvider>
   );
 }
 
-function MasterRequestManagerBody({ requests, mode }: Props) {
+function MasterRequestManagerBody({
+  requests,
+  mode,
+  businessUnits,
+}: Props) {
   const router = useRouter();
   const {
     selectedIds,
@@ -108,11 +125,24 @@ function MasterRequestManagerBody({ requests, mode }: Props) {
   const [sellPrice, setSellPrice] = useState(0);
   const [hpp, setHpp] = useState(0);
   const [address, setAddress] = useState("");
+  const [businessUnitId, setBusinessUnitId] = useState("");
   const [note, setNote] = useState("");
   const [rejectNote, setRejectNote] = useState("");
   const [fields, setFields] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState<"APPROVED" | "REJECTED" | null>(null);
+
+  function defaultUnitId(row: MasterRequestRow) {
+    const payload = row.payload as ProductPayload | BranchPayload;
+    if (payload.businessUnitId) return payload.businessUnitId;
+    if (row.type === "PRODUCT") return "";
+    return (
+      businessUnits.find((unit) => unit.code === "CIMOL" && unit.isActive)
+        ?.id ??
+      businessUnits.find((unit) => unit.isActive)?.id ??
+      ""
+    );
+  }
 
   function openApprove(row: MasterRequestRow) {
     if (row.type === "PRODUCT") {
@@ -130,6 +160,7 @@ function MasterRequestManagerBody({ requests, mode }: Props) {
       setHpp(0);
       setAddress(payload.address ?? "");
     }
+    setBusinessUnitId(defaultUnitId(row));
     setNote("");
     setFields({});
     setError(null);
@@ -145,6 +176,10 @@ function MasterRequestManagerBody({ requests, mode }: Props) {
 
   async function submitApprove() {
     if (!approveRow || saving) return;
+    if (approveRow.type === "BRANCH" && !businessUnitId) {
+      setFields({ businessUnitId: "Pilih unit usaha terlebih dahulu." });
+      return;
+    }
     setSaving("APPROVED");
     setError(null);
     setFields({});
@@ -157,12 +192,14 @@ function MasterRequestManagerBody({ requests, mode }: Props) {
             category,
             sellPrice,
             hpp,
+            businessUnitId: businessUnitId || null,
             note: note.trim() || undefined,
           }
         : {
             decision: "APPROVED",
             name,
             address: address.trim() || undefined,
+            businessUnitId,
             note: note.trim() || undefined,
           };
 
@@ -369,6 +406,11 @@ function MasterRequestManagerBody({ requests, mode }: Props) {
                   row.type === "PRODUCT"
                     ? (row.payload as ProductPayload)
                     : (row.payload as BranchPayload);
+                const unitName =
+                  row.businessUnitName ??
+                  (row.type === "PRODUCT"
+                    ? "Semua usaha"
+                    : "Unit belum dipilih");
                 return (
                   <tr
                     key={row.id}
@@ -396,6 +438,10 @@ function MasterRequestManagerBody({ requests, mode }: Props) {
                             <span className="break-words">{payload.name}</span>
                             <Badge tone="neutral" className="px-1.5 py-0.5 text-xs">
                               {typeLabel(row.type)}
+                            </Badge>
+                            <Badge tone="brand" className="px-1.5 py-0.5 text-xs">
+                              <Building2 className="size-3" />
+                              {unitName}
                             </Badge>
                           </p>
                           <p className="mt-0.5 text-xs text-muted-foreground">
@@ -481,6 +527,9 @@ function MasterRequestManagerBody({ requests, mode }: Props) {
             row.type === "PRODUCT"
               ? (row.payload as ProductPayload)
               : (row.payload as BranchPayload);
+          const unitName =
+            row.businessUnitName ??
+            (row.type === "PRODUCT" ? "Semua usaha" : "Unit belum dipilih");
           return (
             <article key={row.id} className="card p-4">
               <div className="flex items-start justify-between gap-3">
@@ -502,8 +551,8 @@ function MasterRequestManagerBody({ requests, mode }: Props) {
                     <p className="break-words text-sm font-bold text-ink">
                       {payload.name}
                     </p>
-                    <p className="mt-0.5 text-xs text-muted-foreground">
-                      {typeLabel(row.type)} · diajukan{" "}
+                    <p className="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+                      {typeLabel(row.type)} · {unitName} · diajukan{" "}
                       {row.requestedByName ?? "Staff"}
                     </p>
                   </div>
@@ -625,6 +674,37 @@ function MasterRequestManagerBody({ requests, mode }: Props) {
               maxLength={approveRow?.type === "PRODUCT" ? 80 : 60}
               autoFocus
             />
+          </Field>
+
+          <Field
+            label="Unit usaha"
+            htmlFor="master-approve-unit"
+            required={approveRow?.type === "BRANCH"}
+            hint={
+              approveRow?.type === "PRODUCT"
+                ? "Pilih Semua usaha untuk produk bersama lintas unit."
+                : "Cabang wajib terikat ke satu unit usaha."
+            }
+            error={fields.businessUnitId}
+          >
+            <Select
+              id="master-approve-unit"
+              value={businessUnitId}
+              onChange={(event) => setBusinessUnitId(event.target.value)}
+              required={approveRow?.type === "BRANCH"}
+            >
+              {approveRow?.type === "PRODUCT" ? (
+                <option value="">Semua usaha (produk bersama)</option>
+              ) : (
+                <option value="">Pilih unit usaha…</option>
+              )}
+              {businessUnits.map((unit) => (
+                <option key={unit.id} value={unit.id}>
+                  {unit.name}
+                  {unit.isActive ? "" : " (nonaktif)"}
+                </option>
+              ))}
+            </Select>
           </Field>
 
           {approveRow?.type === "PRODUCT" ? (

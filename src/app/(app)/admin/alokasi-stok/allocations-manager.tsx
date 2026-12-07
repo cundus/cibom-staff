@@ -26,6 +26,7 @@ import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
 import { PageHeader } from "@/components/ui/page-header";
 import { ProductQtyEditor } from "@/components/product-qty-editor";
+import { filterProductsForBusinessUnit } from "@/lib/business-units";
 import { apiRequest } from "@/lib/client-api";
 import { cn, formatDate, formatNumber, formatTime } from "@/lib/format";
 import type {
@@ -39,13 +40,21 @@ import type {
   PendingRestockRequestRow,
 } from "@/queries/restock";
 
-type BranchOption = { id: string; name: string; address?: string | null };
+type BranchOption = {
+  id: string;
+  name: string;
+  address?: string | null;
+  businessUnitId: string;
+  businessUnitName: string;
+};
 type StaffOption = { id: string; name: string };
 type ProductOption = {
   id: string;
   name: string;
   category: string;
   sellPrice: number;
+  businessUnitId: string | null;
+  businessUnitName?: string | null;
 };
 
 type Filters = {
@@ -251,6 +260,37 @@ export function AllocationsManager({
     0,
   );
 
+  const createBranch =
+    branches.find((branch) => branch.id === createBranchId) ?? null;
+  const createProducts = useMemo(
+    () =>
+      filterProductsForBusinessUnit(
+        products,
+        createBranch?.businessUnitId ?? null,
+      ),
+    [products, createBranch?.businessUnitId],
+  );
+
+  /** Ganti cabang & bersihkan produk yang tidak cocok dengan unit usaha baru. */
+  function changeCreateBranch(nextBranchId: string) {
+    setCreateBranchId(nextBranchId);
+    const nextBranch = branches.find((branch) => branch.id === nextBranchId);
+    if (!nextBranch) return;
+
+    const allowedIds = new Set(
+      filterProductsForBusinessUnit(products, nextBranch.businessUnitId).map(
+        (product) => product.id,
+      ),
+    );
+    setCreateQty((current) =>
+      Object.fromEntries(
+        Object.entries(current).filter(([productId]) =>
+          allowedIds.has(productId),
+        ),
+      ),
+    );
+  }
+
   async function copyYesterday() {
     if (!createBranchId && !createStaffId) {
       toast.error("Pilih cabang atau staff dulu agar qty yang disalin relevan.");
@@ -274,7 +314,7 @@ export function AllocationsManager({
       return;
     }
 
-    const activeIds = new Set(products.map((product) => product.id));
+    const activeIds = new Set(createProducts.map((product) => product.id));
     const nextQty: Record<string, number> = {};
     for (const item of result.data.allocation.items) {
       if (activeIds.has(item.productId)) {
@@ -369,9 +409,15 @@ export function AllocationsManager({
     setOverrideQty(qty);
   }
 
+  const overrideBranch =
+    branches.find((branch) => branch.id === overrideBranchId) ?? null;
   const overrideProducts = useMemo(() => {
-    if (!overrideDetail) return products;
-    const known = new Set(products.map((product) => product.id));
+    const base = filterProductsForBusinessUnit(
+      products,
+      overrideBranch?.businessUnitId ?? null,
+    );
+    if (!overrideDetail) return base;
+    const known = new Set(base.map((product) => product.id));
     const extras = overrideDetail.items
       .filter((item) => !known.has(item.productId))
       .map((item) => ({
@@ -379,9 +425,45 @@ export function AllocationsManager({
         name: item.productName,
         category: item.category ?? "Lainnya",
         sellPrice: item.unitPrice,
+        businessUnitId: item.businessUnitId,
+        businessUnitName: item.businessUnitName,
       }));
-    return [...products, ...extras];
-  }, [overrideDetail, products]);
+    return [
+      ...base,
+      ...filterProductsForBusinessUnit(
+        extras,
+        overrideBranch?.businessUnitId ?? null,
+      ),
+    ];
+  }, [overrideBranch?.businessUnitId, overrideDetail, products]);
+
+  /** Ganti cabang override & bersihkan qty produk yang tidak kompatibel. */
+  function changeOverrideBranch(nextBranchId: string) {
+    setOverrideBranchId(nextBranchId);
+    const nextBranch = branches.find((branch) => branch.id === nextBranchId);
+    if (!nextBranch) return;
+
+    const allowedIds = new Set(
+      filterProductsForBusinessUnit(products, nextBranch.businessUnitId).map(
+        (product) => product.id,
+      ),
+    );
+    for (const item of overrideDetail?.items ?? []) {
+      if (
+        item.businessUnitId === null ||
+        item.businessUnitId === nextBranch.businessUnitId
+      ) {
+        allowedIds.add(item.productId);
+      }
+    }
+    setOverrideQty((current) =>
+      Object.fromEntries(
+        Object.entries(current).filter(([productId]) =>
+          allowedIds.has(productId),
+        ),
+      ),
+    );
+  }
 
   async function submitOverride(event: React.FormEvent) {
     event.preventDefault();
@@ -489,7 +571,11 @@ export function AllocationsManager({
   }
 
   function openSendFromRequest(row: PendingRestockRequestRow) {
-    const activeIds = new Set(products.map((product) => product.id));
+    const activeIds = new Set(
+      filterProductsForBusinessUnit(products, row.businessUnitId).map(
+        (product) => product.id,
+      ),
+    );
     const qty: Record<string, number> = {};
     for (const item of row.items) {
       if (activeIds.has(item.productId)) {
@@ -502,6 +588,37 @@ export function AllocationsManager({
     setSendQty(qty);
     setSendError(null);
     setSendOpen(true);
+  }
+
+  const sendShift =
+    openShifts.find((shift) => shift.id === sendShiftId) ?? null;
+  const sendProducts = useMemo(
+    () =>
+      filterProductsForBusinessUnit(
+        products,
+        sendShift?.businessUnitId ?? null,
+      ),
+    [products, sendShift?.businessUnitId],
+  );
+
+  /** Ganti shift tujuan & bersihkan produk yang tidak cocok unit usahanya. */
+  function changeSendShift(nextShiftId: string) {
+    setSendShiftId(nextShiftId);
+    const nextShift = openShifts.find((shift) => shift.id === nextShiftId);
+    if (!nextShift) return;
+
+    const allowedIds = new Set(
+      filterProductsForBusinessUnit(products, nextShift.businessUnitId).map(
+        (product) => product.id,
+      ),
+    );
+    setSendQty((current) =>
+      Object.fromEntries(
+        Object.entries(current).filter(([productId]) =>
+          allowedIds.has(productId),
+        ),
+      ),
+    );
   }
 
   const sendItems = useMemo(
@@ -1072,12 +1189,12 @@ export function AllocationsManager({
               <Select
                 id="create-branch"
                 value={createBranchId}
-                onChange={(event) => setCreateBranchId(event.target.value)}
+                onChange={(event) => changeCreateBranch(event.target.value)}
               >
                 <option value="">Belum ditentukan (Pintu 2)</option>
                 {branches.map((branch) => (
                   <option key={branch.id} value={branch.id}>
-                    {branch.name}
+                    {branch.name} — {branch.businessUnitName}
                   </option>
                 ))}
               </Select>
@@ -1161,8 +1278,22 @@ export function AllocationsManager({
                 {formatNumber(createTotalPcs)} pcs total
               </p>
             </div>
+            {createBranch ? (
+              <p className="mb-2 rounded-lg bg-brand-soft/60 px-3 py-2 text-xs text-brand-dark">
+                Menampilkan produk unit usaha{" "}
+                <span className="font-semibold">
+                  {createBranch.businessUnitName}
+                </span>{" "}
+                + produk bersama.
+              </p>
+            ) : (
+              <p className="mb-2 rounded-lg bg-[#fffaf3] px-3 py-2 text-xs text-muted-foreground">
+                Cabang belum dipilih (Pintu 2). Semua produk aktif ditampilkan;
+                validasi unit usaha dilakukan saat shift dibuka.
+              </p>
+            )}
             <ProductQtyEditor
-              products={products}
+              products={createProducts}
               qty={createQty}
               onQtyChange={(productId, value) =>
                 setCreateQty((current) => ({ ...current, [productId]: value }))
@@ -1232,12 +1363,12 @@ export function AllocationsManager({
                 <Select
                   id="override-branch"
                   value={overrideBranchId}
-                  onChange={(event) => setOverrideBranchId(event.target.value)}
+                  onChange={(event) => changeOverrideBranch(event.target.value)}
                 >
                   <option value="">Belum ditentukan (Pintu 2)</option>
                   {branches.map((branch) => (
                     <option key={branch.id} value={branch.id}>
-                      {branch.name}
+                      {branch.name} — {branch.businessUnitName}
                     </option>
                   ))}
                 </Select>
@@ -1268,6 +1399,15 @@ export function AllocationsManager({
             </Field>
             <div>
               <p className="mb-2 text-sm font-bold text-ink">Qty per produk</p>
+              {overrideBranch ? (
+                <p className="mb-2 rounded-lg bg-brand-soft/60 px-3 py-2 text-xs text-brand-dark">
+                  Produk difilter untuk unit usaha{" "}
+                  <span className="font-semibold">
+                    {overrideBranch.businessUnitName}
+                  </span>{" "}
+                  + produk bersama.
+                </p>
+              ) : null}
               <ProductQtyEditor
                 products={overrideProducts}
                 qty={overrideQty}
@@ -1404,13 +1544,13 @@ export function AllocationsManager({
               <Select
                 id="send-shift"
                 value={sendShiftId}
-                onChange={(event) => setSendShiftId(event.target.value)}
+                onChange={(event) => changeSendShift(event.target.value)}
               >
                 <option value="">Pilih shift yang sedang berjalan</option>
                 {openShifts.map((shift) => (
                   <option key={shift.id} value={shift.id}>
-                    {shift.branchName} · {shift.staffName} · buka{" "}
-                    {formatTime(shift.openedAt)}
+                    {shift.branchName} ({shift.businessUnitName}) ·{" "}
+                    {shift.staffName} · buka {formatTime(shift.openedAt)}
                   </option>
                 ))}
               </Select>
@@ -1434,8 +1574,17 @@ export function AllocationsManager({
                 {formatNumber(sendTotalPcs)} pcs total
               </p>
             </div>
+            {sendShift ? (
+              <p className="mb-2 rounded-lg bg-brand-soft/60 px-3 py-2 text-xs text-brand-dark">
+                Produk difilter untuk unit usaha{" "}
+                <span className="font-semibold">
+                  {sendShift.businessUnitName}
+                </span>{" "}
+                + produk bersama.
+              </p>
+            ) : null}
             <ProductQtyEditor
-              products={products}
+              products={sendProducts}
               qty={sendQty}
               onQtyChange={(productId, value) =>
                 setSendQty((current) => ({ ...current, [productId]: value }))

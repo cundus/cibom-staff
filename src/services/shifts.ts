@@ -3,6 +3,7 @@ import type { z } from "zod";
 import { db, type DbExecutor } from "@/db";
 import {
   branches,
+  businessUnits,
   expenseCategories,
   products,
   restockRequests,
@@ -30,6 +31,7 @@ import type {
 import { getActiveExpenseCategory } from "@/queries/expenses";
 import { getShiftTotals, lockOpenShift } from "@/queries/shifts";
 import { AUDIT_ACTIONS, AUDIT_ENTITY_TYPES, recordAudit, requireReversalReason } from "./audit";
+import { assertProductsAllowedForBusinessUnit } from "./business-unit-products";
 import { isUniqueViolation, ServiceError } from "./errors";
 
 type OpenShiftInput = z.infer<typeof openShiftSchema>;
@@ -97,8 +99,13 @@ async function openShiftFromAllocation(
   }
 
   const [branch] = await tx
-    .select({ id: branches.id })
+    .select({
+      id: branches.id,
+      businessUnitId: branches.businessUnitId,
+      businessUnitName: businessUnits.name,
+    })
     .from(branches)
+    .innerJoin(businessUnits, eq(businessUnits.id, branches.businessUnitId))
     .where(and(eq(branches.id, branchId), eq(branches.isActive, true)))
     .limit(1);
   if (!branch) {
@@ -114,14 +121,28 @@ async function openShiftFromAllocation(
       unitHpp: stockAllocationItems.unitHpp,
       allocatedQty: stockAllocationItems.allocatedQty,
       category: products.category,
+      businessUnitId: products.businessUnitId,
+      businessUnitName: businessUnits.name,
     })
     .from(stockAllocationItems)
     .leftJoin(products, eq(products.id, stockAllocationItems.productId))
+    .leftJoin(businessUnits, eq(businessUnits.id, products.businessUnitId))
     .where(eq(stockAllocationItems.allocationId, allocationId))
     .orderBy(asc(stockAllocationItems.productName));
   if (items.length === 0) {
     throw new ServiceError("Paket alokasi ini tidak memiliki item stok.", 409);
   }
+
+  assertProductsAllowedForBusinessUnit(
+    items.map((item) => ({
+      productId: item.productId,
+      productName: item.productName,
+      businessUnitId: item.businessUnitId,
+      businessUnitName: item.businessUnitName,
+    })),
+    branch.businessUnitId,
+    branch.businessUnitName,
+  );
 
   const itemByProduct = new Map(items.map((item) => [item.productId, item]));
   const reportedByProduct = new Map<
@@ -258,8 +279,13 @@ export async function openShift(staffId: string, input: OpenShiftInput) {
       }
 
       const [branch] = await tx
-        .select({ id: branches.id })
+        .select({
+          id: branches.id,
+          businessUnitId: branches.businessUnitId,
+          businessUnitName: businessUnits.name,
+        })
         .from(branches)
+        .innerJoin(businessUnits, eq(businessUnits.id, branches.businessUnitId))
         .where(and(eq(branches.id, branchId), eq(branches.isActive, true)))
         .limit(1);
       if (!branch) {
@@ -278,14 +304,29 @@ export async function openShift(staffId: string, input: OpenShiftInput) {
           category: products.category,
           sellPrice: products.sellPrice,
           hpp: products.hpp,
+          businessUnitId: products.businessUnitId,
+          businessUnitName: businessUnits.name,
         })
         .from(products)
+        .leftJoin(businessUnits, eq(businessUnits.id, products.businessUnitId))
         .where(and(inArray(products.id, uniqueIds), eq(products.isActive, true)));
       if (productRows.length !== uniqueIds.length) {
         throw new ServiceError(
           "Beberapa produk tidak tersedia lagi. Muat ulang halaman lalu coba lagi.",
         );
       }
+
+      assertProductsAllowedForBusinessUnit(
+        productRows.map((product) => ({
+          productId: product.id,
+          productName: product.name,
+          businessUnitId: product.businessUnitId,
+          businessUnitName: product.businessUnitName,
+        })),
+        branch.businessUnitId,
+        branch.businessUnitName,
+      );
+
       const productById = new Map(productRows.map((p) => [p.id, p]));
 
       const [shift] = await tx

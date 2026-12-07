@@ -3,6 +3,7 @@ import type { z } from "zod";
 import { db } from "@/db";
 import {
   branches,
+  businessUnits,
   products,
   shiftStock,
   shifts,
@@ -23,6 +24,10 @@ import {
   recordAudit,
   requireReversalReason,
 } from "./audit";
+import {
+  assertProductsAllowedForBusinessUnit,
+  assertStoredProductsAllowedForBusinessUnit,
+} from "./business-unit-products";
 import { ServiceError } from "./errors";
 
 type CreateAllocationInput = z.infer<typeof stockAllocationCreateSchema>;
@@ -34,22 +39,40 @@ type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 const DEFAULT_CREATE_REASON = "Membuat alokasi stok harian";
 
-/** Pastikan cabang/staff tujuan masih ada & aktif. */
+type AllocationTargetUnit = {
+  businessUnitId: string | null;
+  businessUnitName: string | null;
+};
+
+/**
+ * Pastikan cabang/staff tujuan masih ada & aktif, sekaligus kembalikan unit
+ * usaha cabang untuk validasi isolasi produk (M03).
+ */
 async function assertAllocationTargets(
   tx: Transaction,
   branchId: string | null,
   staffId: string | null,
-) {
+): Promise<AllocationTargetUnit> {
   if (!branchId && !staffId) {
     throw new ServiceError("Isi minimal cabang atau staff untuk alokasi ini.", 400, {
       branchId: "Pilih cabang atau staff",
     });
   }
 
+  let target: AllocationTargetUnit = {
+    businessUnitId: null,
+    businessUnitName: null,
+  };
+
   if (branchId) {
     const [branch] = await tx
-      .select({ id: branches.id })
+      .select({
+        id: branches.id,
+        businessUnitId: branches.businessUnitId,
+        businessUnitName: businessUnits.name,
+      })
       .from(branches)
+      .innerJoin(businessUnits, eq(businessUnits.id, branches.businessUnitId))
       .where(and(eq(branches.id, branchId), eq(branches.isActive, true)))
       .limit(1);
     if (!branch) {
@@ -57,6 +80,10 @@ async function assertAllocationTargets(
         branchId: "Pilih cabang lain",
       });
     }
+    target = {
+      businessUnitId: branch.businessUnitId,
+      businessUnitName: branch.businessUnitName,
+    };
   }
 
   if (staffId) {
@@ -71,12 +98,18 @@ async function assertAllocationTargets(
       });
     }
   }
+
+  return target;
 }
 
-/** Validasi produk unik & ambil snapshot nama/harga/HPP dari master. */
+/**
+ * Validasi produk unik, ambil snapshot nama/harga/HPP, dan pastikan seluruh
+ * produk kompatibel dengan unit usaha cabang tujuan (M03).
+ */
 async function loadProductSnapshots(
   tx: Transaction,
   items: { productId: string; allocatedQty: number }[],
+  target?: AllocationTargetUnit,
 ) {
   const uniqueIds = [...new Set(items.map((item) => item.productId))];
   if (uniqueIds.length !== items.length) {
@@ -91,14 +124,30 @@ async function loadProductSnapshots(
       name: products.name,
       sellPrice: products.sellPrice,
       hpp: products.hpp,
+      businessUnitId: products.businessUnitId,
+      businessUnitName: businessUnits.name,
     })
     .from(products)
+    .leftJoin(businessUnits, eq(businessUnits.id, products.businessUnitId))
     .where(and(inArray(products.id, uniqueIds), eq(products.isActive, true)));
 
   if (rows.length !== uniqueIds.length) {
     throw new ServiceError(
       "Beberapa produk tidak tersedia lagi. Muat ulang halaman lalu coba lagi.",
       400,
+    );
+  }
+
+  if (target) {
+    assertProductsAllowedForBusinessUnit(
+      rows.map((product) => ({
+        productId: product.id,
+        productName: product.name,
+        businessUnitId: product.businessUnitId,
+        businessUnitName: product.businessUnitName,
+      })),
+      target.businessUnitId,
+      target.businessUnitName,
     );
   }
 
@@ -148,8 +197,8 @@ export async function createStockAllocation(
   const staffId = input.staffId ?? null;
 
   return db.transaction(async (tx) => {
-    await assertAllocationTargets(tx, branchId, staffId);
-    const items = await loadProductSnapshots(tx, input.items);
+    const target = await assertAllocationTargets(tx, branchId, staffId);
+    const items = await loadProductSnapshots(tx, input.items, target);
 
     const [allocation] = await tx
       .insert(stockAllocations)
@@ -241,7 +290,7 @@ export async function overrideStockAllocation(
       input.branchId !== undefined ? input.branchId : current.branchId;
     const staffId =
       input.staffId !== undefined ? input.staffId : current.staffId;
-    await assertAllocationTargets(tx, branchId, staffId);
+    const target = await assertAllocationTargets(tx, branchId, staffId);
 
     const beforeItems = await tx
       .select({
@@ -256,7 +305,7 @@ export async function overrideStockAllocation(
 
     let nextItems = beforeItems;
     if (input.items) {
-      const snapshots = await loadProductSnapshots(tx, input.items);
+      const snapshots = await loadProductSnapshots(tx, input.items, target);
       await tx
         .delete(stockAllocationItems)
         .where(eq(stockAllocationItems.allocationId, id));
@@ -271,6 +320,13 @@ export async function overrideStockAllocation(
         reportedQty: null,
         approvedQty: null,
       }));
+    } else {
+      await assertStoredProductsAllowedForBusinessUnit(
+        tx,
+        beforeItems,
+        target.businessUnitId,
+        target.businessUnitName,
+      );
     }
 
     const nextNote = input.note !== undefined ? input.note : current.note;

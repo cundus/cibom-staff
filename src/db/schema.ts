@@ -157,12 +157,51 @@ export const rolePermissions = pgTable("role_permissions", {
   }),
 });
 
+/**
+ * Master unit usaha (Cimol, Jasuke, dst.). Satu cabang terikat tepat ke satu
+ * unit usaha, sedangkan produk boleh `null` untuk produk bersama lintas usaha.
+ */
+export const businessUnits = pgTable(
+  "business_units",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** Kode unik uppercase, mis. `CIMOL`, `JASUKE`. */
+    code: text("code").notNull(),
+    name: text("name").notNull(),
+    isActive: boolean("is_active").notNull().default(true),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdById: uuid("created_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("business_units_code_unique").on(sql`lower(${table.code})`),
+    uniqueIndex("business_units_name_unique").on(sql`lower(${table.name})`),
+    index("business_units_active_sort_idx").on(
+      table.isActive,
+      table.sortOrder,
+      table.name,
+    ),
+    check("business_units_sort_non_negative", sql`${table.sortOrder} >= 0`),
+  ],
+);
+
 export const branches = pgTable(
   "branches",
   {
     id: uuid("id").primaryKey().defaultRandom(),
     name: text("name").notNull(),
     address: text("address"),
+    /** Setiap cabang/gerobak terikat tepat ke satu unit usaha. */
+    businessUnitId: uuid("business_unit_id")
+      .notNull()
+      .references(() => businessUnits.id, { onDelete: "restrict" }),
     isActive: boolean("is_active").notNull().default(true),
     createdById: uuid("created_by_id").references(() => users.id, {
       onDelete: "set null",
@@ -176,6 +215,7 @@ export const branches = pgTable(
   },
   (table) => [
     uniqueIndex("branches_name_unique").on(sql`lower(${table.name})`),
+    index("branches_business_unit_idx").on(table.businessUnitId),
   ],
 );
 
@@ -188,6 +228,14 @@ export const products = pgTable(
     sellPrice: integer("sell_price").notNull(),
     /** Harga Pokok Penjualan (harga modal) per unit. */
     hpp: integer("hpp").notNull().default(0),
+    /**
+     * Unit usaha pemilik produk. `null` berarti produk bersama yang tampil di
+     * semua unit usaha.
+     */
+    businessUnitId: uuid("business_unit_id").references(
+      () => businessUnits.id,
+      { onDelete: "restrict" },
+    ),
     isActive: boolean("is_active").notNull().default(true),
     createdById: uuid("created_by_id").references(() => users.id, {
       onDelete: "set null",
@@ -202,6 +250,7 @@ export const products = pgTable(
   (table) => [
     uniqueIndex("products_name_unique").on(sql`lower(${table.name})`),
     index("products_category_idx").on(table.category),
+    index("products_business_unit_idx").on(table.businessUnitId),
     check("products_sell_price_non_negative", sql`${table.sellPrice} >= 0`),
     check("products_hpp_non_negative", sql`${table.hpp} >= 0`),
   ],
@@ -667,12 +716,15 @@ export type MasterRequestProductPayload = {
   name: string;
   category: string;
   sellPrice: number;
+  /** `null` berarti produk bersama lintas unit usaha. */
+  businessUnitId?: string | null;
   note?: string;
 };
 
 export type MasterRequestBranchPayload = {
   name: string;
   address?: string;
+  businessUnitId?: string | null;
   note?: string;
 };
 
@@ -951,6 +1003,11 @@ export const financeEntries = pgTable(
     branchId: uuid("branch_id").references(() => branches.id, {
       onDelete: "restrict",
     }),
+    /** Unit usaha untuk catatan tingkat unit (opsional; bisa diturunkan dari cabang). */
+    businessUnitId: uuid("business_unit_id").references(
+      () => businessUnits.id,
+      { onDelete: "restrict" },
+    ),
     paymentMethod: financePaymentMethodEnum("payment_method")
       .notNull()
       .default("CASH"),
@@ -981,6 +1038,7 @@ export const financeEntries = pgTable(
       table.entryDate,
     ),
     index("finance_entries_branch_idx").on(table.branchId),
+    index("finance_entries_business_unit_idx").on(table.businessUnitId),
     check("finance_entries_positive_amount", sql`${table.amount} > 0`),
     check(
       "finance_entries_void_consistent",
@@ -1042,6 +1100,7 @@ export const auditLogs = pgTable(
 
 export type User = typeof users.$inferSelect;
 export type RolePermission = typeof rolePermissions.$inferSelect;
+export type BusinessUnit = typeof businessUnits.$inferSelect;
 export type Branch = typeof branches.$inferSelect;
 export type Product = typeof products.$inferSelect;
 export type Shift = typeof shifts.$inferSelect;

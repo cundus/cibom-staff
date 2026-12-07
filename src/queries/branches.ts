@@ -1,12 +1,20 @@
 import { and, eq, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { branches, shifts, users } from "@/db/schema";
+import { branches, businessUnits, shifts, users } from "@/db/schema";
 
 /** Cabang aktif untuk dropdown (buka shift, dsb.). */
 export async function getBranchOptions() {
   return db
-    .select({ id: branches.id, name: branches.name, address: branches.address })
+    .select({
+      id: branches.id,
+      name: branches.name,
+      address: branches.address,
+      businessUnitId: branches.businessUnitId,
+      businessUnitName: businessUnits.name,
+      businessUnitCode: businessUnits.code,
+    })
     .from(branches)
+    .innerJoin(businessUnits, eq(businessUnits.id, branches.businessUnitId))
     .where(eq(branches.isActive, true))
     .orderBy(branches.name);
 }
@@ -14,8 +22,14 @@ export async function getBranchOptions() {
 /** Semua cabang (aktif & nonaktif) untuk label/filter laporan. */
 export async function getAllBranchOptions() {
   return db
-    .select({ id: branches.id, name: branches.name })
+    .select({
+      id: branches.id,
+      name: branches.name,
+      businessUnitId: branches.businessUnitId,
+      businessUnitName: businessUnits.name,
+    })
     .from(branches)
+    .innerJoin(businessUnits, eq(businessUnits.id, branches.businessUnitId))
     .orderBy(branches.name);
 }
 
@@ -26,11 +40,15 @@ export async function getBranchList() {
         id: branches.id,
         name: branches.name,
         address: branches.address,
+        businessUnitId: branches.businessUnitId,
+        businessUnitName: businessUnits.name,
+        businessUnitCode: businessUnits.code,
         isActive: branches.isActive,
         createdAt: branches.createdAt,
         createdByName: users.name,
       })
       .from(branches)
+      .innerJoin(businessUnits, eq(businessUnits.id, branches.businessUnitId))
       .leftJoin(users, eq(users.id, branches.createdById))
       .orderBy(branches.name),
     db
@@ -71,6 +89,23 @@ export async function branchExists(id: string) {
     .where(eq(branches.id, id))
     .limit(1);
   return Boolean(row);
+}
+
+/** Unit usaha sebuah cabang, dipakai untuk memfilter produk lewat API. */
+export async function getBranchBusinessUnit(id: string) {
+  const [row] = await db
+    .select({
+      branchId: branches.id,
+      branchName: branches.name,
+      businessUnitId: branches.businessUnitId,
+      businessUnitName: businessUnits.name,
+      businessUnitCode: businessUnits.code,
+    })
+    .from(branches)
+    .innerJoin(businessUnits, eq(businessUnits.id, branches.businessUnitId))
+    .where(eq(branches.id, id))
+    .limit(1);
+  return row ?? null;
 }
 
 /** Cek nama cabang (case-insensitive) sudah dipakai cabang lain. */

@@ -1,19 +1,46 @@
-import { and, eq, ne, sql } from "drizzle-orm";
+import { and, eq, isNull, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { products, users } from "@/db/schema";
+import { businessUnits, products, users } from "@/db/schema";
 
-/** Produk aktif untuk dropdown (buka shift, dsb.). */
-export async function getProductOptions() {
+export type ProductListOptions = {
+  /**
+   * Bila diisi, hanya produk aktif milik unit usaha tersebut plus produk
+   * bersama (`business_unit_id IS NULL`). Kosong berarti semua produk aktif.
+   */
+  businessUnitId?: string;
+};
+
+/** Produk aktif untuk dropdown (buka shift, dsb.), opsional per unit usaha. */
+export async function listActiveProducts(options: ProductListOptions = {}) {
+  const conditions = [eq(products.isActive, true)];
+  if (options.businessUnitId) {
+    conditions.push(
+      or(
+        eq(products.businessUnitId, options.businessUnitId),
+        isNull(products.businessUnitId),
+      )!,
+    );
+  }
+
   return db
     .select({
       id: products.id,
       name: products.name,
       category: products.category,
       sellPrice: products.sellPrice,
+      businessUnitId: products.businessUnitId,
+      businessUnitName: businessUnits.name,
+      businessUnitCode: businessUnits.code,
     })
     .from(products)
-    .where(eq(products.isActive, true))
+    .leftJoin(businessUnits, eq(businessUnits.id, products.businessUnitId))
+    .where(and(...conditions))
     .orderBy(products.category, products.name);
+}
+
+/** Alias lama agar pemanggil dropdown tidak perlu berubah. */
+export async function getProductOptions(options: ProductListOptions = {}) {
+  return listActiveProducts(options);
 }
 
 export async function getProductList() {
@@ -24,11 +51,15 @@ export async function getProductList() {
       category: products.category,
       sellPrice: products.sellPrice,
       hpp: products.hpp,
+      businessUnitId: products.businessUnitId,
+      businessUnitName: businessUnits.name,
+      businessUnitCode: businessUnits.code,
       isActive: products.isActive,
       createdAt: products.createdAt,
       createdByName: users.name,
     })
     .from(products)
+    .leftJoin(businessUnits, eq(businessUnits.id, products.businessUnitId))
     .leftJoin(users, eq(users.id, products.createdById))
     .orderBy(products.category, products.name);
 

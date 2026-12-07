@@ -1,6 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 import {
   Activity,
+  Building2,
   CalendarDays,
   CalendarRange,
   ChartNoAxesColumnIncreasing,
@@ -313,6 +314,12 @@ export const navGroups: NavGroup[] = [
         icon: Cookie,
         permission: "master:manage",
         mobile: true,
+      },
+      {
+        href: "/admin/unit-usaha",
+        label: "Unit usaha",
+        icon: Building2,
+        permission: "master:manage",
       },
       {
         href: "/admin/cabang",

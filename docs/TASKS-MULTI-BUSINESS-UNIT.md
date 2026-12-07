@@ -1,6 +1,6 @@
 # Rencana Multi Unit Usaha (Multi-Business Unit)
 
-Status: **Direncanakan (referensi masa depan)** — dibuat 7 Desember 2026.
+Status: **Tahap 1 (M01–M04) selesai** — dibuat 7 Desember 2026.
 
 ## Konteks Bisnis
 
@@ -56,11 +56,19 @@ Seed default idempoten: `CIMOL` ("Cimol") dan `JASUKE` ("Jasuke").
 
 ## Checklist Implementasi Bertahap
 
+### Keputusan Bisnis yang Sudah Dikonfirmasi
+
+1. **Produk bersama:** `products.business_unit_id` boleh `NULL` dan berarti produk bersama lintas unit usaha (mis. `Es Teh Jumbo`, `Air Mineral`). Satu cabang/shift hanya boleh memakai produk unitnya sendiri + produk bersama. Aturan ini ditegakkan di server (bukan hanya UI) agar tidak bisa dibypass lewat API.
+2. **Akses admin/koordinator:** Tahap 1 belum membatasi scope unit usaha per akun. Semua Admin/Owner/Koordinator dengan izin terkait dapat melihat dan mengelola seluruh unit usaha. Pembatasan per akun dapat ditambahkan di tahap berikutnya bila dibutuhkan.
+3. **Rekening / metode pembayaran:** QRIS & rekening setoran masih dipakai bersama untuk semua unit usaha. Pemisahan rekening per unit usaha belum termasuk Tahap 1.
+4. **Dapur / rumah produksi:** Bahan baku dan stok dapur belum dipisah per unit usaha pada Tahap 1; keputusan ini ditunda ke Fase 2 bersama modul produksi.
+5. **Cabang awal:** 18 outlet Cimol + 3 outlet Jasuke (`Verbas Jasuke`, `RCM Jasuke`, `Borma Jasuke`) mengikuti [`ref/cabang.txt`](ref/cabang.txt). Sinkronisasi idempoten tersedia lewat `pnpm db:sync-branches` (dan `db:sync-branches:prod`); cabang lama di luar daftar tidak dihapus beserta riwayat shift/transaksinya.
+
 ### Tahap 1 — Pondasi Master & Isolasi Operasional (`M01`–`M04`)
-- [ ] **M01 — Skema & Migrasi DB:** Buat tabel `business_units`, tambah `business_unit_id` di `branches`, `products`, dan `finance_entries`, seed `CIMOL` & `JASUKE`, serta backfill data historis.
-- [ ] **M02 — Master Data Unit Usaha (`/admin/unit-usaha`):** CRUD master unit usaha + audit log (`BUSINESS_UNIT_CREATE`, `BUSINESS_UNIT_UPDATE`), integrasi field Unit Usaha di form Master Cabang (`/admin/cabang`), Master Produk (`/admin/produk`), dan Pengajuan Master (`/admin/persetujuan/master`).
-- [ ] **M03 — Isolasi Produk di Alokasi & Shift/POS:** Filter daftar produk saat buat alokasi stok, buka shift (fallback darurat), dan restock otomatis mengikuti `branch.businessUnitId` (plus produk bersama jika `business_unit_id` nullable).
-- [ ] **M04 — Sinkronisasi Data Cabang Awal:** Rename & seed 21 outlet aktif dari [`ref/cabang.txt`](ref/cabang.txt) dengan pemetaan 18 cabang ke `Cimol` dan 3 cabang (`Verbas jasuke`, `RCM jasuke`, `Borma jasuke`) ke `Jasuke`.
+- [x] **M01 — Skema & Migrasi DB:** Buat tabel `business_units`, tambah `business_unit_id` di `branches`, `products`, dan `finance_entries`, seed `CIMOL` & `JASUKE`, serta backfill data historis.
+- [x] **M02 — Master Data Unit Usaha (`/admin/unit-usaha`):** CRUD master unit usaha + audit log (`BUSINESS_UNIT_CREATE`, `BUSINESS_UNIT_UPDATE`), integrasi field Unit Usaha di form Master Cabang (`/admin/cabang`), Master Produk (`/admin/produk`), dan Pengajuan Master (`/admin/persetujuan/master`).
+- [x] **M03 — Isolasi Produk di Alokasi & Shift/POS:** Filter daftar produk saat buat alokasi stok, buka shift (fallback darurat), dan restock otomatis mengikuti `branch.businessUnitId` (plus produk bersama jika `business_unit_id` nullable).
+- [x] **M04 — Sinkronisasi Data Cabang Awal:** Rename & seed 21 outlet aktif dari [`ref/cabang.txt`](ref/cabang.txt) dengan pemetaan 18 cabang ke `Cimol` dan 3 cabang (`Verbas jasuke`, `RCM jasuke`, `Borma jasuke`) ke `Jasuke`.
 
 ### Tahap 2 — Filter Laporan, Dashboard & Keuangan (`M05`–`M07`)
 - [ ] **M05 — Filter Unit Usaha di Dashboard & Laporan:** Tambah dropdown filter `Unit Usaha` (`Semua` / `Cimol` / `Jasuke`) di `/admin`, `/admin/shift-berjalan`, dan seluruh 12 sub-halaman `/admin/laporan/*` (terbawa lewat URL params & ekspor CSV).

@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import type { z } from "zod";
-import { db } from "@/db";
-import { products } from "@/db/schema";
+import { db, type DbExecutor } from "@/db";
+import { businessUnits, products } from "@/db/schema";
 import type { productSchema, productUpdateSchema } from "@/lib/validation";
 import { isProductNameTaken } from "@/queries/products";
 import { AUDIT_ACTIONS, AUDIT_ENTITY_TYPES, recordAudit } from "./audit";
@@ -13,9 +13,33 @@ type ProductUpdateInput = z.infer<typeof productUpdateSchema>;
 const NAME_TAKEN = "Nama produk sudah dipakai.";
 const nameTaken = () => new ServiceError(NAME_TAKEN, 409, { name: NAME_TAKEN });
 
+/** Pastikan unit usaha yang dipilih ada; `null` berarti produk bersama. */
+async function validateBusinessUnit(
+  executor: DbExecutor,
+  businessUnitId: string | null | undefined,
+) {
+  if (!businessUnitId) return null;
+  const [unit] = await executor
+    .select({ id: businessUnits.id })
+    .from(businessUnits)
+    .where(eq(businessUnits.id, businessUnitId))
+    .limit(1);
+  if (!unit) {
+    throw new ServiceError("Unit usaha tidak ditemukan.", 400, {
+      businessUnitId: "Pilih unit usaha yang valid",
+    });
+  }
+  return unit.id;
+}
+
 /** Tambah produk baru (boleh oleh staff saat buka shift maupun admin). */
 export async function createProduct(input: ProductInput, createdById: string) {
   return db.transaction(async (tx) => {
+    const businessUnitId = await validateBusinessUnit(
+      tx,
+      input.businessUnitId,
+    );
+
     const [product] = await onUniqueViolation(
       () =>
         tx
@@ -25,6 +49,7 @@ export async function createProduct(input: ProductInput, createdById: string) {
             category: input.category,
             sellPrice: input.sellPrice,
             hpp: input.hpp ?? 0,
+            businessUnitId,
             createdById,
           })
           .returning({
@@ -33,6 +58,7 @@ export async function createProduct(input: ProductInput, createdById: string) {
             category: products.category,
             sellPrice: products.sellPrice,
             hpp: products.hpp,
+            businessUnitId: products.businessUnitId,
           }),
       () => new ServiceError("Nama produk sudah ada. Pilih dari daftar saja.", 409),
     );
@@ -50,6 +76,7 @@ export async function createProduct(input: ProductInput, createdById: string) {
           category: product.category,
           sellPrice: product.sellPrice,
           hpp: product.hpp,
+          businessUnitId: product.businessUnitId,
           isActive: true,
         },
       },
@@ -74,6 +101,7 @@ export async function updateProduct(
         category: products.category,
         sellPrice: products.sellPrice,
         hpp: products.hpp,
+        businessUnitId: products.businessUnitId,
         isActive: products.isActive,
       })
       .from(products)
@@ -84,6 +112,13 @@ export async function updateProduct(
       throw new ServiceError("Produk tidak ditemukan.", 404);
     }
 
+    // Field yang tidak dikirim mempertahankan unit usaha lama (kompatibel
+    // dengan klien lama); `null` eksplisit berarti produk bersama.
+    const businessUnitId =
+      input.businessUnitId === undefined
+        ? existing.businessUnitId
+        : await validateBusinessUnit(tx, input.businessUnitId);
+
     const [product] = await onUniqueViolation(
       () =>
         tx
@@ -93,6 +128,7 @@ export async function updateProduct(
             category: input.category,
             sellPrice: input.sellPrice,
             hpp: input.hpp,
+            businessUnitId,
             isActive: input.isActive,
             updatedAt: new Date(),
           })
@@ -103,6 +139,7 @@ export async function updateProduct(
             category: products.category,
             sellPrice: products.sellPrice,
             hpp: products.hpp,
+            businessUnitId: products.businessUnitId,
             isActive: products.isActive,
           }),
       nameTaken,
@@ -121,6 +158,7 @@ export async function updateProduct(
           category: product.category,
           sellPrice: product.sellPrice,
           hpp: product.hpp,
+          businessUnitId: product.businessUnitId,
           isActive: product.isActive,
         },
       },

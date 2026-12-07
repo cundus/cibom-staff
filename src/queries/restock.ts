@@ -2,6 +2,7 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import {
   branches,
+  businessUnits,
   restockRequests,
   shifts,
   stockAllocationItems,
@@ -27,11 +28,14 @@ export async function listPendingRestockRequests() {
       shiftOpenedAt: shifts.openedAt,
       staffName: users.name,
       branchName: branches.name,
+      businessUnitId: branches.businessUnitId,
+      businessUnitName: businessUnits.name,
     })
     .from(restockRequests)
     .innerJoin(shifts, eq(shifts.id, restockRequests.shiftId))
     .innerJoin(users, eq(users.id, shifts.staffId))
     .innerJoin(branches, eq(branches.id, shifts.branchId))
+    .innerJoin(businessUnits, eq(businessUnits.id, branches.businessUnitId))
     .where(
       and(eq(restockRequests.status, "PENDING"), eq(shifts.status, "OPEN")),
     )
@@ -136,10 +140,13 @@ export async function getOpenShiftOptionsForRestock() {
       openedAt: shifts.openedAt,
       staffName: users.name,
       branchName: branches.name,
+      businessUnitId: branches.businessUnitId,
+      businessUnitName: businessUnits.name,
     })
     .from(shifts)
     .innerJoin(users, eq(users.id, shifts.staffId))
     .innerJoin(branches, eq(branches.id, shifts.branchId))
+    .innerJoin(businessUnits, eq(businessUnits.id, branches.businessUnitId))
     .where(eq(shifts.status, "OPEN"))
     .orderBy(asc(branches.name), asc(users.name));
 

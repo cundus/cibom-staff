@@ -55,6 +55,7 @@ function entityHref(entityType: string, entityId: string) {
   if (entityType === "STAFF") return "/admin/staff";
   if (entityType === "PRODUCT") return "/admin/produk";
   if (entityType === "BRANCH") return "/admin/cabang";
+  if (entityType === "BUSINESS_UNIT") return "/admin/unit-usaha";
   if (entityType === "EXPENSE_CATEGORY") return "/admin/kategori-pengeluaran";
   if (entityType === "PAYMENT_METHOD") return "/admin/metode-pembayaran";
   if (entityType === "FINANCE_ENTRY") return "/admin/keuangan/buku-kas";
@@ -95,6 +96,9 @@ const FIELD_LABELS: Record<string, string> = {
   forceCloseReason: "Alasan tutup paksa",
   reason: "Alasan",
   name: "Nama",
+  code: "Kode",
+  businessUnitId: "Unit usaha",
+  businessUnitName: "Nama unit usaha",
   username: "Username",
   email: "Email",
   phone: "No. HP",

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { requirePermission } from "@/lib/auth";
 import { getProductList } from "@/queries";
+import { listBusinessUnits } from "@/queries/business-units";
 import { ProductManager } from "./product-manager";
 
 export const metadata: Metadata = {
@@ -9,6 +10,14 @@ export const metadata: Metadata = {
 
 export default async function ProductPage() {
   await requirePermission("master:manage");
-  const products = await getProductList();
-  return <ProductManager initialProducts={products} />;
+  const [products, businessUnits] = await Promise.all([
+    getProductList(),
+    listBusinessUnits(),
+  ]);
+  return (
+    <ProductManager
+      initialProducts={products}
+      businessUnits={businessUnits}
+    />
+  );
 }

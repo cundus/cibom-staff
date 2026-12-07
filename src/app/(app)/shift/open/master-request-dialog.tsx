@@ -12,6 +12,12 @@ import { PRODUCT_CATEGORIES } from "@/lib/format";
 
 type MasterRequestKind = "PRODUCT" | "BRANCH";
 
+export type MasterRequestBusinessUnitOption = {
+  id: string;
+  code: string;
+  name: string;
+};
+
 /**
  * Dialog staff untuk mengajukan produk/cabang baru ke Admin (H08). Staff tidak
  * punya `master:manage`, jadi record master baru hanya dibuat setelah disetujui.
@@ -19,25 +25,38 @@ type MasterRequestKind = "PRODUCT" | "BRANCH";
 export function MasterRequestDialog({
   kind,
   label,
+  businessUnits,
 }: {
   kind: MasterRequestKind;
   label: string;
+  businessUnits: MasterRequestBusinessUnitOption[];
 }) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [category, setCategory] = useState<string>(PRODUCT_CATEGORIES[0]);
   const [sellPrice, setSellPrice] = useState(0);
   const [address, setAddress] = useState("");
+  const [businessUnitId, setBusinessUnitId] = useState("");
   const [note, setNote] = useState("");
   const [fields, setFields] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  function defaultUnitId() {
+    if (kind === "PRODUCT") return "";
+    return (
+      businessUnits.find((unit) => unit.code === "CIMOL")?.id ??
+      businessUnits[0]?.id ??
+      ""
+    );
+  }
 
   function reset() {
     setName("");
     setCategory(PRODUCT_CATEGORIES[0]);
     setSellPrice(0);
     setAddress("");
+    setBusinessUnitId(defaultUnitId());
     setNote("");
     setFields({});
     setError(null);
@@ -45,10 +64,15 @@ export function MasterRequestDialog({
 
   async function submit() {
     if (saving) return;
-    setSaving(true);
     setError(null);
     setFields({});
 
+    if (kind === "BRANCH" && !businessUnitId) {
+      setFields({ businessUnitId: "Pilih unit usaha terlebih dahulu." });
+      return;
+    }
+
+    setSaving(true);
     const result = await apiRequest("/api/master-requests", {
       method: "POST",
       json:
@@ -58,12 +82,14 @@ export function MasterRequestDialog({
               name,
               category,
               sellPrice,
+              businessUnitId: businessUnitId || null,
               note: note.trim() || undefined,
             }
           : {
               type: "BRANCH",
               name,
               address: address.trim() || undefined,
+              businessUnitId,
               note: note.trim() || undefined,
             },
     });
@@ -152,6 +178,36 @@ export function MasterRequestDialog({
               }
               autoFocus
             />
+          </Field>
+
+          <Field
+            label="Unit usaha"
+            htmlFor={`request-${kind}-unit`}
+            required={kind === "BRANCH"}
+            hint={
+              kind === "PRODUCT"
+                ? "Pilih Semua usaha untuk produk bersama lintas unit."
+                : "Cabang wajib terikat ke satu unit usaha."
+            }
+            error={fields.businessUnitId}
+          >
+            <Select
+              id={`request-${kind}-unit`}
+              value={businessUnitId}
+              onChange={(event) => setBusinessUnitId(event.target.value)}
+              required={kind === "BRANCH"}
+            >
+              {kind === "PRODUCT" ? (
+                <option value="">Semua usaha (produk bersama)</option>
+              ) : (
+                <option value="">Pilih unit usaha…</option>
+              )}
+              {businessUnits.map((unit) => (
+                <option key={unit.id} value={unit.id}>
+                  {unit.name}
+                </option>
+              ))}
+            </Select>
           </Field>
 
           {kind === "PRODUCT" ? (

@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  Building2,
   CircleAlert,
   CirclePlus,
   MapPin,
@@ -15,15 +16,17 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
-import { Field, Input, Textarea } from "@/components/ui/field";
+import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
 import { apiRequest } from "@/lib/client-api";
 import { cn, formatDate, formatRupiah } from "@/lib/format";
 import type { BranchRow } from "@/queries";
+import type { BusinessUnitListItem } from "@/queries/business-units";
 
 type BranchForm = {
   name: string;
   address: string;
+  businessUnitId: string;
   isActive: boolean;
 };
 
@@ -32,20 +35,29 @@ type BranchResponse = {
     id: string;
     name: string;
     address: string | null;
+    businessUnitId: string;
     isActive?: boolean;
   };
 };
 
-const emptyForm: BranchForm = { name: "", address: "", isActive: true };
+const emptyForm: BranchForm = {
+  name: "",
+  address: "",
+  businessUnitId: "",
+  isActive: true,
+};
 
 export function BranchManager({
   initialBranches,
+  businessUnits,
 }: {
   initialBranches: BranchRow[];
+  businessUnits: BusinessUnitListItem[];
 }) {
   const router = useRouter();
   const [branches, setBranches] = useState(initialBranches);
   const [search, setSearch] = useState("");
+  const [businessUnitFilter, setBusinessUnitFilter] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState<"ALL" | "ACTIVE" | "INACTIVE">(
     "ALL",
   );
@@ -64,17 +76,26 @@ export function BranchManager({
       const matchesStatus =
         statusFilter === "ALL" ||
         (statusFilter === "ACTIVE" ? branch.isActive : !branch.isActive);
+      const matchesUnit =
+        businessUnitFilter === "ALL" ||
+        branch.businessUnitId === businessUnitFilter;
       const matchesQuery =
         !query ||
         branch.name.toLowerCase().includes(query) ||
         branch.address?.toLowerCase().includes(query);
-      return matchesStatus && matchesQuery;
+      return matchesStatus && matchesUnit && matchesQuery;
     });
-  }, [branches, search, statusFilter]);
+  }, [branches, search, statusFilter, businessUnitFilter]);
 
   function openCreate() {
     setEditing(null);
-    setForm(emptyForm);
+    setForm({
+      ...emptyForm,
+      businessUnitId:
+        businessUnits.find((unit) => unit.isActive)?.id ??
+        businessUnits[0]?.id ??
+        "",
+    });
     setFields({});
     setError(null);
     setModalOpen(true);
@@ -85,6 +106,7 @@ export function BranchManager({
     setForm({
       name: branch.name,
       address: branch.address ?? "",
+      businessUnitId: branch.businessUnitId,
       isActive: branch.isActive,
     });
     setFields({});
@@ -94,13 +116,19 @@ export function BranchManager({
 
   async function submitForm(event: React.FormEvent) {
     event.preventDefault();
-    setSaving(true);
     setError(null);
     setFields({});
 
+    if (!form.businessUnitId) {
+      setFields({ businessUnitId: "Pilih unit usaha terlebih dahulu." });
+      return;
+    }
+
+    setSaving(true);
     const payload: Record<string, unknown> = {
       name: form.name,
       address: form.address.trim() || undefined,
+      businessUnitId: form.businessUnitId,
     };
     if (editing) payload.isActive = form.isActive;
 
@@ -123,6 +151,9 @@ export function BranchManager({
     }
 
     const saved = result.data.branch;
+    const savedUnit = businessUnits.find(
+      (unit) => unit.id === saved.businessUnitId,
+    );
     if (editing) {
       setBranches((current) =>
         current.map((branch) =>
@@ -132,6 +163,10 @@ export function BranchManager({
                 ...saved,
                 isActive: saved.isActive ?? branch.isActive,
                 address: saved.address,
+                businessUnitName:
+                  savedUnit?.name ?? branch.businessUnitName,
+                businessUnitCode:
+                  savedUnit?.code ?? branch.businessUnitCode,
               }
             : branch,
         ),
@@ -142,6 +177,8 @@ export function BranchManager({
         [...current, {
           ...saved,
           isActive: saved.isActive ?? true,
+          businessUnitName: savedUnit?.name ?? "Unit usaha",
+          businessUnitCode: savedUnit?.code ?? "",
           createdAt: new Date().toISOString(),
           createdByName: null,
           totalShifts: 0,
@@ -166,7 +203,8 @@ export function BranchManager({
             Cabang & gerobak
           </h1>
           <p className="mt-1.5 max-w-lg text-sm text-muted-foreground">
-            Kelola lokasi gerobak yang dipakai staff saat membuka shift.
+            Kelola lokasi gerobak yang dipakai staff saat membuka shift, lengkap
+            dengan unit usahanya.
           </p>
         </div>
         <Button
@@ -227,7 +265,20 @@ export function BranchManager({
               aria-label="Cari cabang"
             />
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Select
+              value={businessUnitFilter}
+              onChange={(event) => setBusinessUnitFilter(event.target.value)}
+              className="min-h-10 w-[150px] rounded-lg text-xs"
+              aria-label="Filter unit usaha"
+            >
+              <option value="ALL">Semua unit</option>
+              {businessUnits.map((unit) => (
+                <option key={unit.id} value={unit.id}>
+                  {unit.name}
+                </option>
+              ))}
+            </Select>
             {(
               [
                 { value: "ALL" as const, label: "Semua" },
@@ -284,6 +335,12 @@ export function BranchManager({
                         className="shrink-0"
                       >
                         {branch.isActive ? "Aktif" : "Nonaktif"}
+                      </Badge>
+                    </div>
+                    <div className="mt-1">
+                      <Badge tone="brand" className="px-1.5 py-0.5 text-xs">
+                        <Building2 className="size-3" />
+                        {branch.businessUnitName ?? "Unit usaha"}
                       </Badge>
                     </div>
                     <p className="mt-1 flex items-start gap-1 text-xs leading-relaxed text-muted-foreground">
@@ -410,6 +467,32 @@ export function BranchManager({
               autoFocus
               maxLength={60}
             />
+          </Field>
+          <Field
+            label="Unit usaha"
+            htmlFor="branch-unit"
+            required
+            error={fields.businessUnitId}
+          >
+            <Select
+              id="branch-unit"
+              value={form.businessUnitId}
+              onChange={(event) =>
+                setForm((current) => ({
+                  ...current,
+                  businessUnitId: event.target.value,
+                }))
+              }
+              required
+            >
+              <option value="">Pilih unit usaha…</option>
+              {businessUnits.map((unit) => (
+                <option key={unit.id} value={unit.id}>
+                  {unit.name}
+                  {unit.isActive ? "" : " (nonaktif)"}
+                </option>
+              ))}
+            </Select>
           </Field>
           <Field
             label="Keterangan lokasi"

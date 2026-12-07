@@ -14,6 +14,7 @@ import {
 import { db } from "@/db";
 import {
   branches,
+  businessUnits,
   products,
   stockAllocationItems,
   stockAllocations,
@@ -239,6 +240,8 @@ export async function getAllocationDetail(id: string) {
       productId: stockAllocationItems.productId,
       productName: stockAllocationItems.productName,
       category: products.category,
+      businessUnitId: products.businessUnitId,
+      businessUnitName: businessUnits.name,
       unitPrice: stockAllocationItems.unitPrice,
       unitHpp: stockAllocationItems.unitHpp,
       allocatedQty: stockAllocationItems.allocatedQty,
@@ -247,6 +250,7 @@ export async function getAllocationDetail(id: string) {
     })
     .from(stockAllocationItems)
     .leftJoin(products, eq(products.id, stockAllocationItems.productId))
+    .leftJoin(businessUnits, eq(businessUnits.id, products.businessUnitId))
     .where(eq(stockAllocationItems.allocationId, id))
     .orderBy(asc(stockAllocationItems.productName));
 
