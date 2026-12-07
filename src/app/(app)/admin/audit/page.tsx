@@ -1,78 +1,51 @@
 import type { Metadata } from "next";
+import type { ReactNode } from "react";
 import Link from "next/link";
-import { History, ShieldCheck } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Filter,
+  History,
+  RotateCcw,
+  Search,
+  ShieldCheck,
+  SlidersHorizontal,
+} from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { buttonClass } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
+import {
+  AUDIT_ACTION_LABELS,
+  AUDIT_ENTITY_LABELS,
+  AUDIT_PAGE_SIZES,
+  DEFAULT_AUDIT_PAGE_SIZE,
+  SYSTEM_ACTOR_FILTER,
+  parseAuditFilters,
+} from "@/lib/audit-filters";
 import { requirePermission } from "@/lib/auth";
-import { formatDateTime, formatRupiah } from "@/lib/format";
+import {
+  pageCount,
+  pageWindow,
+  tableHref,
+  type RawSearchParams,
+} from "@/lib/data-table";
+import { formatDateTime, formatNumber, formatRupiah } from "@/lib/format";
 import {
   PERMISSION_META,
   ROLE_LABELS,
   type Permission,
   type Role,
 } from "@/lib/permissions";
-import { countAuditLogs, listRecentAuditLogs } from "@/queries";
+import { cn } from "@/lib/utils";
+import { countAuditLogs, listAuditActors, listAuditLogs } from "@/queries";
 
 export const metadata: Metadata = {
   title: "Audit log",
 };
 
-const ACTION_LABELS: Record<string, string> = {
-  SALE_VOID: "Batalkan transaksi",
-  SHIFT_REOPEN: "Buka kembali shift",
-  SETTLEMENT_VERIFY: "Verifikasi setoran",
-  SETTLEMENT_REOPEN: "Buka kembali setoran",
-  EXPENSE_REVIEW_REOPEN: "Buka kembali pengeluaran",
-  QRIS_REVIEW_REOPEN: "Buka kembali rekonsiliasi QRIS",
-  EXPENSE_CANCEL: "Batalkan pengeluaran",
-  SHIFT_CANCEL: "Batalkan shift",
-  SHIFT_FORCE_CLOSE: "Tutup paksa shift",
-  STAFF_CREATE: "Tambah akun staff",
-  STAFF_UPDATE: "Ubah akun staff",
-  STAFF_SESSIONS_REVOKE: "Cabut sesi staff",
-  PRODUCT_CREATE: "Tambah produk",
-  PRODUCT_UPDATE: "Ubah produk",
-  BRANCH_CREATE: "Tambah cabang",
-  BRANCH_UPDATE: "Ubah cabang",
-  EXPENSE_CATEGORY_CREATE: "Tambah kategori pengeluaran",
-  EXPENSE_CATEGORY_UPDATE: "Ubah kategori pengeluaran",
-  PAYMENT_METHOD_CREATE: "Tambah metode pembayaran",
-  PAYMENT_METHOD_UPDATE: "Ubah metode pembayaran",
-  FINANCE_ENTRY_CREATE: "Catat transaksi keuangan",
-  FINANCE_ENTRY_VOID: "Batalkan transaksi keuangan",
-  ROLE_PERMISSION_UPDATE: "Ubah hak akses role",
-  ROLE_PERMISSION_RESET: "Reset hak akses role",
-  ALLOCATION_CREATE: "Buat alokasi stok",
-  ALLOCATION_OVERRIDE: "Override alokasi stok",
-  ALLOCATION_RESOLVE: "Selesaikan selisih alokasi",
-  ALLOCATION_CANCEL: "Batalkan alokasi stok",
-  ALLOCATION_FALLBACK: "Buka shift tanpa alokasi",
-  RESTOCK_REQUEST_CREATE: "Minta restock",
-  RESTOCK_REQUEST_REJECT: "Tolak request restock",
-  RESTOCK_SEND: "Kirim restock",
-  RESTOCK_CONFIRM: "Konfirmasi terima restock",
-  TRANSACTION_PAYMENT_METHOD_CHANGE: "Ubah metode pembayaran (staff)",
-  MASTER_REQUEST_CREATE: "Ajukan master baru",
-  MASTER_REQUEST_APPROVE: "Setujui pengajuan master",
-  MASTER_REQUEST_REJECT: "Tolak pengajuan master",
-};
-
-const ENTITY_LABELS: Record<string, string> = {
-  SHIFT: "Shift",
-  TRANSACTION: "Transaksi",
-  EXPENSE: "Pengeluaran",
-  STAFF: "Staff",
-  PRODUCT: "Produk",
-  BRANCH: "Cabang",
-  EXPENSE_CATEGORY: "Kategori pengeluaran",
-  PAYMENT_METHOD: "Metode pembayaran",
-  FINANCE_ENTRY: "Catatan keuangan",
-  ROLE_PERMISSION: "Hak akses role",
-  STOCK_ALLOCATION: "Alokasi stok",
-  RESTOCK_REQUEST: "Request restock",
-  MASTER_REQUEST: "Pengajuan master",
-};
+const PATHNAME = "/admin/audit";
 
 function entityHref(entityType: string, entityId: string) {
   if (entityType === "SHIFT") return `/shifts/${entityId}`;
@@ -221,12 +194,87 @@ function changedFields(
   });
 }
 
-export default async function AuditLogPage() {
+function PageLink({
+  href,
+  label,
+  active = false,
+  disabled = false,
+  children,
+}: {
+  href: string;
+  label: string;
+  active?: boolean;
+  disabled?: boolean;
+  children: ReactNode;
+}) {
+  const className = cn(
+    buttonClass({
+      variant: active ? "secondary" : "ghost",
+      size: "icon-xs",
+    }),
+    "size-9 text-xs",
+    active && "text-ink",
+  );
+  if (disabled) {
+    return (
+      <span aria-disabled="true" className={cn(className, "opacity-40")}>
+        {children}
+      </span>
+    );
+  }
+  return (
+    <Link
+      href={href}
+      scroll={false}
+      aria-label={label}
+      aria-current={active ? "page" : undefined}
+      className={className}
+    >
+      {children}
+    </Link>
+  );
+}
+
+export default async function AuditLogPage({
+  searchParams,
+}: {
+  searchParams: Promise<RawSearchParams>;
+}) {
   await requirePermission("audit:view");
-  const [rows, total] = await Promise.all([
-    listRecentAuditLogs(),
-    countAuditLogs(),
+  const params = await searchParams;
+  const filters = parseAuditFilters(params);
+
+  const [{ rows, total }, actors, grandTotal] = await Promise.all([
+    listAuditLogs({
+      fromKey: filters.fromKey,
+      toKey: filters.toKey,
+      action: filters.action,
+      entityType: filters.entityType,
+      actorId: filters.actorId,
+      q: filters.q || undefined,
+      pageSize: filters.pageSize,
+      offset: filters.offset,
+    }),
+    listAuditActors(),
+    filters.hasActiveFilters ? countAuditLogs() : Promise.resolve(null),
   ]);
+
+  const totalPages = pageCount(total, filters.pageSize);
+  const start = rows.length > 0 ? filters.offset + 1 : 0;
+  const end = rows.length > 0 ? filters.offset + rows.length : 0;
+  const resetHref =
+    filters.pageSize !== DEFAULT_AUDIT_PAGE_SIZE
+      ? `${PATHNAME}?size=${filters.pageSize}`
+      : PATHNAME;
+  const pageHref = (page: number) =>
+    tableHref(PATHNAME, params, { page: page <= 1 ? null : page });
+
+  const actionOptions = Object.entries(AUDIT_ACTION_LABELS).sort((a, b) =>
+    a[1].localeCompare(b[1], "id"),
+  );
+  const entityOptions = Object.entries(AUDIT_ENTITY_LABELS).sort((a, b) =>
+    a[1].localeCompare(b[1], "id"),
+  );
 
   return (
     <div className="space-y-5 animate-fade-up sm:space-y-6">
@@ -237,26 +285,237 @@ export default async function AuditLogPage() {
         actions={
           <Badge tone="neutral" className="px-2.5 py-1 text-xs">
             <ShieldCheck className="size-3.5" />
-            {total} aktivitas
+            {grandTotal !== null
+              ? `${formatNumber(total)} dari ${formatNumber(grandTotal)} aktivitas`
+              : `${formatNumber(total)} aktivitas`}
           </Badge>
         }
       />
 
+      <section className="card p-3.5 sm:p-4">
+        <details open={filters.hasActiveFilters} className="group">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-0.5 sm:hidden [&::-webkit-details-marker]:hidden">
+            <span className="min-w-0">
+              <span className="flex items-center gap-1.5 text-sm font-semibold text-ink">
+                <SlidersHorizontal className="size-4" />
+                Filter audit log
+                {filters.activeFilterCount > 0 ? (
+                  <Badge tone="brand" className="px-1.5 py-0.5 text-[11px]">
+                    {filters.activeFilterCount} aktif
+                  </Badge>
+                ) : null}
+              </span>
+              <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+                Cari kata kunci, aksi, entitas, pelaku, atau rentang tanggal
+              </span>
+            </span>
+            <ChevronDown className="size-4 shrink-0 text-muted-foreground transition group-open:rotate-180" />
+          </summary>
+
+          <form
+            method="get"
+            action={PATHNAME}
+            className="mt-3 hidden space-y-3 group-open:block sm:mt-0 sm:block"
+          >
+            {filters.pageSize !== DEFAULT_AUDIT_PAGE_SIZE ? (
+              <input type="hidden" name="size" value={filters.pageSize} />
+            ) : null}
+
+            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="sm:col-span-2">
+                <label
+                  htmlFor="audit-q"
+                  className="mb-1 block text-xs font-semibold text-muted-foreground"
+                >
+                  Pencarian
+                </label>
+                <div className="relative">
+                  <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+                  <input
+                    id="audit-q"
+                    name="q"
+                    type="search"
+                    defaultValue={filters.q}
+                    maxLength={100}
+                    placeholder="Cari alasan, ID entitas, atau pelaku..."
+                    className="input-base rounded-lg pl-9"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="audit-entity"
+                  className="mb-1 block text-xs font-semibold text-muted-foreground"
+                >
+                  Entitas
+                </label>
+                <select
+                  id="audit-entity"
+                  name="entityType"
+                  defaultValue={filters.entityType ?? ""}
+                  className="input-base rounded-lg"
+                >
+                  <option value="">Semua entitas</option>
+                  {entityOptions.map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="audit-actor"
+                  className="mb-1 block text-xs font-semibold text-muted-foreground"
+                >
+                  Pelaku
+                </label>
+                <select
+                  id="audit-actor"
+                  name="actorId"
+                  defaultValue={filters.actorId ?? ""}
+                  className="input-base rounded-lg"
+                >
+                  <option value="">Semua pelaku</option>
+                  <option value={SYSTEM_ACTOR_FILTER}>Sistem</option>
+                  {actors.map((actor) => (
+                    <option key={actor.id} value={actor.id}>
+                      {actor.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="sm:col-span-2">
+                <label
+                  htmlFor="audit-action"
+                  className="mb-1 block text-xs font-semibold text-muted-foreground"
+                >
+                  Aksi
+                </label>
+                <select
+                  id="audit-action"
+                  name="action"
+                  defaultValue={filters.action ?? ""}
+                  className="input-base rounded-lg"
+                >
+                  <option value="">Semua aksi</option>
+                  {actionOptions.map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="audit-from"
+                  className="mb-1 block text-xs font-semibold text-muted-foreground"
+                >
+                  Dari tanggal
+                </label>
+                <input
+                  id="audit-from"
+                  name="from"
+                  type="date"
+                  defaultValue={filters.fromKey ?? ""}
+                  className="input-base rounded-lg"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="audit-to"
+                  className="mb-1 block text-xs font-semibold text-muted-foreground"
+                >
+                  Sampai tanggal
+                </label>
+                <input
+                  id="audit-to"
+                  name="to"
+                  type="date"
+                  defaultValue={filters.toKey ?? ""}
+                  className="input-base rounded-lg"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-0.5">
+              {filters.hasActiveFilters ? (
+                <Link
+                  href={resetHref}
+                  className={buttonClass({
+                    variant: "ghost",
+                    size: "sm",
+                    className: "gap-1.5",
+                  })}
+                >
+                  <RotateCcw className="size-3.5" />
+                  Reset filter
+                </Link>
+              ) : null}
+              <button
+                type="submit"
+                className={buttonClass({
+                  variant: "primary",
+                  size: "sm",
+                  className: "gap-1.5 px-4",
+                })}
+              >
+                <Filter className="size-3.5" />
+                Terapkan
+              </button>
+            </div>
+          </form>
+        </details>
+      </section>
+
       <section className="card overflow-hidden">
-        <div className="flex items-center gap-2 border-b border-line/80 px-4 py-3.5 sm:px-5">
-          <History className="size-4 text-brand" />
-          <h2 className="font-display text-base font-bold text-ink">
-            {Math.min(rows.length, 100)} aktivitas terbaru
-          </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line/80 px-4 py-3.5 sm:px-5">
+          <div className="flex items-center gap-2">
+            <History className="size-4 text-brand" />
+            <h2 className="font-display text-base font-bold text-ink">
+              {rows.length > 0
+                ? `Menampilkan ${formatNumber(start)}–${formatNumber(end)} dari ${formatNumber(total)} aktivitas`
+                : "0 aktivitas"}
+            </h2>
+          </div>
+          {filters.hasActiveFilters ? (
+            <Badge tone="brand" className="px-2 py-0.5 text-xs">
+              {filters.activeFilterCount} filter aktif
+            </Badge>
+          ) : null}
         </div>
 
         {rows.length === 0 ? (
           <div className="p-4 sm:p-5">
-            <EmptyState
-              icon={<History className="size-5" />}
-              title="Belum ada aktivitas"
-              description="Audit log terisi saat admin mengubah data master/akun atau melakukan reversal seperti membuka kembali shift."
-            />
+            {filters.hasActiveFilters ? (
+              <EmptyState
+                icon={<History className="size-5" />}
+                title="Tidak ada aktivitas yang cocok"
+                description="Coba ubah kata kunci pencarian, rentang tanggal, atau kriteria filter lainnya."
+                action={
+                  <Link
+                    href={resetHref}
+                    className={buttonClass({
+                      variant: "secondary",
+                      size: "sm",
+                    })}
+                  >
+                    Reset filter
+                  </Link>
+                }
+              />
+            ) : (
+              <EmptyState
+                icon={<History className="size-5" />}
+                title="Belum ada aktivitas"
+                description="Audit log terisi saat admin mengubah data master/akun atau melakukan reversal seperti membuka kembali shift."
+              />
+            )}
           </div>
         ) : (
           <ul className="divide-y divide-line/70">
@@ -268,9 +527,10 @@ export default async function AuditLogPage() {
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="min-w-0">
                       <p className="flex flex-wrap items-center gap-1.5 text-sm font-bold text-ink">
-                        {ACTION_LABELS[row.action] ?? row.action}
+                        {AUDIT_ACTION_LABELS[row.action] ?? row.action}
                         <Badge tone="warning" className="px-1.5 py-0.5 text-xs">
-                          {ENTITY_LABELS[row.entityType] ?? row.entityType}
+                          {AUDIT_ENTITY_LABELS[row.entityType] ??
+                            row.entityType}
                         </Badge>
                       </p>
                       <p className="mt-0.5 text-xs text-muted-foreground">
@@ -318,6 +578,78 @@ export default async function AuditLogPage() {
             })}
           </ul>
         )}
+
+        {total > 0 ? (
+          <div className="flex flex-col gap-3 border-t border-line/80 px-4 py-3 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:px-5">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span>
+                {rows.length > 0
+                  ? `Menampilkan ${formatNumber(start)}–${formatNumber(end)} dari ${formatNumber(total)}`
+                  : `Halaman ${filters.page} dari ${totalPages}`}
+              </span>
+              <span className="flex items-center gap-1">
+                <span>Per halaman:</span>
+                {AUDIT_PAGE_SIZES.map((size) => (
+                  <Link
+                    key={size}
+                    href={tableHref(PATHNAME, params, {
+                      size: size === DEFAULT_AUDIT_PAGE_SIZE ? null : size,
+                      page: null,
+                    })}
+                    scroll={false}
+                    aria-current={size === filters.pageSize ? "true" : undefined}
+                    className={cn(
+                      "inline-flex min-h-9 items-center rounded-md px-2.5 py-1 transition hover:text-ink",
+                      size === filters.pageSize &&
+                        "bg-[#f8f1e8] font-semibold text-ink",
+                    )}
+                  >
+                    {size}
+                  </Link>
+                ))}
+              </span>
+            </div>
+
+            {totalPages > 1 ? (
+              <nav aria-label="Halaman" className="flex items-center gap-1">
+                <PageLink
+                  href={pageHref(filters.page - 1)}
+                  disabled={filters.page <= 1}
+                  label="Halaman sebelumnya"
+                >
+                  <ChevronLeft className="size-4" />
+                </PageLink>
+                {pageWindow(Math.min(filters.page, totalPages), totalPages).map(
+                  (page, index) =>
+                    page === "…" ? (
+                      <span
+                        key={`gap-${index}`}
+                        className="grid size-8 place-items-center text-xs text-muted-foreground"
+                      >
+                        …
+                      </span>
+                    ) : (
+                      <PageLink
+                        key={page}
+                        href={pageHref(page)}
+                        active={page === filters.page}
+                        label={`Halaman ${page}`}
+                      >
+                        {page}
+                      </PageLink>
+                    ),
+                )}
+                <PageLink
+                  href={pageHref(filters.page + 1)}
+                  disabled={filters.page >= totalPages}
+                  label="Halaman berikutnya"
+                >
+                  <ChevronRight className="size-4" />
+                </PageLink>
+              </nav>
+            ) : null}
+          </div>
+        ) : null}
       </section>
     </div>
   );
