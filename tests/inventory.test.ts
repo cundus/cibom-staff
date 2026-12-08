@@ -3,7 +3,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  MOVEMENT_TYPE_LABELS,
   RAW_MATERIAL_CATEGORY_LABELS,
+  computeConsumablesBenchmark,
   computeMovingAverageCostCents,
   computeProductMovingAverageHpp,
   computeRecipeCostSummary,
@@ -12,7 +14,9 @@ import {
   generateBatchCode,
   generateReturnBatchCode,
   inventoryValueCents,
+  isConsumableExpenseCategoryName,
   isLowStock,
+  movementTypeLabel,
   parseRupiahToCents,
   planFifoDeduction,
   rawMaterialCategoryLabel,
@@ -814,4 +818,187 @@ test("settlementReviewSchema mendukung returnToKitchen default true", () => {
     }).success,
     false,
   );
+});
+
+// ---------------------------------------------------------------------------
+// P07 — Kartu stok bahan & laporan consumables per pcs per cabang
+// ---------------------------------------------------------------------------
+
+test("label tipe mutasi stok bahan ramah dibaca", () => {
+  assert.equal(MOVEMENT_TYPE_LABELS.PURCHASE, "Belanja masuk");
+  assert.equal(MOVEMENT_TYPE_LABELS.PURCHASE_VOID, "Batal belanja");
+  assert.equal(MOVEMENT_TYPE_LABELS.PRODUCTION_USE, "Pakai produksi");
+  assert.equal(MOVEMENT_TYPE_LABELS.PRODUCTION_VOID, "Batal produksi");
+  assert.equal(MOVEMENT_TYPE_LABELS.ADJUSTMENT, "Stock opname");
+  assert.equal(movementTypeLabel("ADJUSTMENT"), "Stock opname");
+  assert.equal(movementTypeLabel("UNKNOWN"), "UNKNOWN");
+});
+
+test("isConsumableExpenseCategoryName mendeteksi bahan pendukung & kemasan", () => {
+  const consumables = [
+    "Minyak Goreng",
+    "Bumbu Kering",
+    "Plastik Pack",
+    "Kemasan Box",
+    "Gas Elpiji",
+    "Tusuk Sate",
+    "Cup Minuman",
+    "Bahan Pendukung",
+    "PACKAGING",
+    "  minyak  ",
+  ];
+  for (const name of consumables) {
+    assert.equal(isConsumableExpenseCategoryName(name), true, name);
+  }
+
+  const notConsumables = [
+    "Gaji Staff",
+    "Transportasi",
+    "Sewa Tempat",
+    "Listrik",
+    "",
+    "   ",
+  ];
+  for (const name of notConsumables) {
+    assert.equal(isConsumableExpenseCategoryName(name), false, name);
+  }
+});
+
+test("computeConsumablesBenchmark memakai rata-rata tertimbang pcs", () => {
+  // Rata-rata sederhana antar cabang = (1.000 + 5.000) / 2 = 3.000,
+  // tetapi bobot pcs menghasilkan 1.050.000 / 1.010 ≈ 1.040.
+  const result = computeConsumablesBenchmark([
+    {
+      branchId: "branch-a",
+      branchName: "Cabang A",
+      businessUnitName: "Cimol",
+      itemsSold: 1_000,
+      shiftConsumableCost: 1_000_000,
+    },
+    {
+      branchId: "branch-b",
+      branchName: "Cabang B",
+      businessUnitName: "Jasuke",
+      itemsSold: 10,
+      shiftConsumableCost: 50_000,
+    },
+  ]);
+
+  assert.equal(result.totalItemsSold, 1_010);
+  assert.equal(result.totalShiftConsumableCost, 1_050_000);
+  assert.equal(result.overallAvgCostPerItem, 1_040);
+
+  // Terurut dari biaya per pcs tertinggi.
+  assert.deepEqual(
+    result.rows.map((row) => row.branchId),
+    ["branch-b", "branch-a"],
+  );
+
+  const branchA = result.rows[1];
+  assert.equal(branchA.costPerItem, 1_000);
+  assert.equal(branchA.variancePct, -4);
+  assert.equal(branchA.isAboveBenchmark, false);
+
+  const branchB = result.rows[0];
+  assert.equal(branchB.costPerItem, 5_000);
+  assert.equal(branchB.variancePct, 381);
+  assert.equal(branchB.isAboveBenchmark, true);
+  assert.equal(result.aboveBenchmarkCount, 1);
+});
+
+test("computeConsumablesBenchmark menandai cabang > 130% rata-rata", () => {
+  const result = computeConsumablesBenchmark([
+    {
+      branchId: "hemat",
+      branchName: "Cabang Hemat",
+      businessUnitName: "Cimol",
+      itemsSold: 100,
+      shiftConsumableCost: 50_000, // 500 / pcs
+    },
+    {
+      branchId: "wajar",
+      branchName: "Cabang Wajar",
+      businessUnitName: "Cimol",
+      itemsSold: 100,
+      shiftConsumableCost: 70_000, // 700 / pcs
+    },
+    {
+      branchId: "boros",
+      branchName: "Cabang Boros",
+      businessUnitName: "Cimol",
+      itemsSold: 100,
+      shiftConsumableCost: 120_000, // 1.200 / pcs
+    },
+  ]);
+
+  // Rata-rata = 240.000 / 300 = 800; ambang 130% = 1.040.
+  assert.equal(result.overallAvgCostPerItem, 800);
+  assert.deepEqual(
+    result.rows.map((row) => [row.branchId, row.costPerItem, row.isAboveBenchmark]),
+    [
+      ["boros", 1_200, true],
+      ["wajar", 700, false],
+      ["hemat", 500, false],
+    ],
+  );
+  assert.equal(result.aboveBenchmarkCount, 1);
+});
+
+test("computeConsumablesBenchmark aman untuk cabang tanpa penjualan", () => {
+  const result = computeConsumablesBenchmark([
+    {
+      branchId: "sepi",
+      branchName: "Cabang Sepi",
+      businessUnitName: "Jasuke",
+      itemsSold: 0,
+      shiftConsumableCost: 7_500,
+    },
+    {
+      branchId: "aktif",
+      branchName: "Cabang Aktif",
+      businessUnitName: "Jasuke",
+      itemsSold: 50,
+      shiftConsumableCost: 25_000,
+    },
+  ]);
+
+  assert.equal(result.totalItemsSold, 50);
+  // Biaya cabang sepi tetap masuk total (7.500 + 25.000) / 50 = 650.
+  assert.equal(result.overallAvgCostPerItem, 650);
+
+  const sepi = result.rows.find((row) => row.branchId === "sepi")!;
+  assert.equal(sepi.costPerItem, 0);
+  assert.equal(sepi.variancePct, -100);
+  assert.equal(sepi.isAboveBenchmark, false);
+  assert.equal(Number.isNaN(sepi.costPerItem), false);
+
+  const aktif = result.rows.find((row) => row.branchId === "aktif")!;
+  assert.equal(aktif.costPerItem, 500);
+  assert.equal(aktif.variancePct, -23);
+  assert.equal(aktif.isAboveBenchmark, false);
+});
+
+test("computeConsumablesBenchmark menangani data kosong & biaya nol", () => {
+  const empty = computeConsumablesBenchmark([]);
+  assert.deepEqual(empty, {
+    rows: [],
+    totalItemsSold: 0,
+    totalShiftConsumableCost: 0,
+    overallAvgCostPerItem: 0,
+    aboveBenchmarkCount: 0,
+  });
+
+  const free = computeConsumablesBenchmark([
+    {
+      branchId: "gratis",
+      branchName: "Cabang Gratis",
+      businessUnitName: "Cimol",
+      itemsSold: 20,
+      shiftConsumableCost: 0,
+    },
+  ]);
+  assert.equal(free.overallAvgCostPerItem, 0);
+  assert.equal(free.rows[0].costPerItem, 0);
+  assert.equal(free.rows[0].variancePct, 0);
+  assert.equal(free.rows[0].isAboveBenchmark, false);
 });

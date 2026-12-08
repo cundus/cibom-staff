@@ -9,6 +9,7 @@ Dokumen pelacakan terkait:
 - [`TASKS-FASE1-HARDENING.md`](TASKS-FASE1-HARDENING.md): checklist implementasi Fase 1 Hardening Operasional (`H01`–`H11`, selesai 100%).
 - [`TASKS-AUTOMATION-CRON.md`](TASKS-AUTOMATION-CRON.md): rencana otomasi serverless tanpa VPS (*auto-close shift* & *auto-delete* foto bukti kedaluwarsa, `A01`–`A05`).
 - [`TASKS-MULTI-BUSINESS-UNIT.md`](TASKS-MULTI-BUSINESS-UNIT.md): rencana dukungan multi unit usaha (mis. Cimol & Jasuke dalam 1 app, `M01`–`M07`).
+- [`TASKS-FASE2-PRODUKSI.md`](TASKS-FASE2-PRODUKSI.md): checklist implementasi Fase 2 Produksi & Inventori Dapur (`P01`–`P07`, selesai 100%).
 - [`future/PRD-FASE1-HARDENING.md`](future/PRD-FASE1-HARDENING.md) & [`future/brainstorm.md`](future/brainstorm.md): spesifikasi bisnis pasca-diskusi client (Fase 1 Hardening, Fase 2 Produksi, Fase 3 Akuntansi).
 - [`TECH-FIXES.md`](TECH-FIXES.md): perbaikan teknis hasil review kode (keamanan, integritas data, bersih-bersih).
 - [`LAPORAN-TRACKER.md`](LAPORAN-TRACKER.md): status per tugas untuk kelengkapan laporan.
@@ -22,7 +23,8 @@ Semua menu didefinisikan di `src/lib/navigation.ts` (`navGroups`). Setiap item m
 | Role / Akses | Grup | Menu |
 | --- | --- | --- |
 | Staff Penjualan (`shift:operate`) | Ruang jualan | Beranda, Jualan, Riwayat shift |
-| Staff Produksi (`production:view`) | Produksi | Ruang produksi |
+| Staff Produksi (`production:view`, `inventory:view`) | Produksi | Ruang produksi, Bahan baku, Belanja bahan, Resep & HPP, Kartu stok |
+| Admin / Owner (`reports:view` / `finance:view`) | Produksi | Biaya consumables (benchmark per pcs per cabang) |
 | Admin / Owner (`admin:dashboard`, `reports:view`, `finance:view`, `approvals:manage`) | Pantau | Ringkasan, Shift berjalan, Alokasi stok, Laporan penjualan (12 sub-menu: Ikhtisar, Tren omzet, Rekap bulanan, Performa cabang, Riwayat shift, Pembayaran, Kas & setoran, Pengeluaran, Produk terjual, Stok & sisa, Kinerja staff, Transaksi), Keuangan (Laba rugi kasar, Buku kas umum, Arus kas) |
 | Admin / Owner (`approvals:manage`) | Persetujuan | Pengeluaran, Rekonsiliasi QRIS, Setoran shift, Pengajuan master |
 | Admin / Owner (`master:manage`, `users:manage_staff`) | Data master | Produk, Cabang, Staff, Kategori pengeluaran |
@@ -34,7 +36,6 @@ Semua menu didefinisikan di `src/lib/navigation.ts` (`navGroups`). Setiap item m
 | Role / Akses | Grup | Menu |
 | --- | --- | --- |
 | Staff Penjualan | Kinerja* | Jadwal*, Target & komisi* |
-| Staff Produksi / Admin | Produksi & Inventori* | Bahan baku & pembelian*, Resep/BOM*, Batch produksi & FIFO* |
 | Admin / Owner | Keuangan lanjutan* | Rekonsiliasi 3-arah*, Akun bisnis vs pribadi (Prive/Modal)*, Laba-rugi bulanan otomatis*, Matriks Staff × Cabang* |
 | Admin / Owner | Sistem | Hak akses & role, Audit log, Pengaturan* |
 
@@ -67,15 +68,16 @@ Sumber: [`AUDIT-FRAUD.md`](AUDIT-FRAUD.md) & [`TASKS-FASE1-HARDENING.md`](TASKS-
 - [ ] **Kategori produk terkelola** (tabel sendiri, bukan teks bebas).
 - [ ] **Harga per cabang** (opsional) dan riwayat perubahan harga.
 
-## Fase 2 (Roadmap Baru) — Produksi & Inventori Dapur
+## Fase 2 — Produksi & Inventori Dapur (Selesai)
 
-Acuan: [`future/brainstorm.md`](future/brainstorm.md) & [`future/client-questions.md`](future/client-questions.md) §2 (menunggu konfirmasi detail alur dapur dari client).
+Acuan: [`TASKS-FASE2-PRODUKSI.md`](TASKS-FASE2-PRODUKSI.md), [`future/brainstorm.md`](future/brainstorm.md) & [`future/client-questions.md`](future/client-questions.md) §2. Seluruh task `P01`–`P07` selesai 100%.
 
-- [x] **Distribusi stok ke cabang & retur/waste** (fondasi 2 pintu, restock tengah shift, retur & waste tutup shift selesai di `H03`–`H05`; `stock_allocation_items` siap disambung kolom `production_batch_id`).
+- [x] **Distribusi stok ke cabang & retur/waste** (fondasi 2 pintu, restock tengah shift, retur & waste tutup shift selesai di `H03`–`H05`; `stock_allocation_items.production_batch_id` menyimpan jejak FIFO).
 - [x] **HPP per produk & laporan margin kotor dasar** (`/admin/keuangan`).
-- [ ] **Stok bahan baku & pembelian dapur** (masuk/keluar bahan baku, supplier, harga beli).
-- [ ] **Resep / BOM & rasio produksi** (konversi bahan baku ke jumlah produk jadi).
-- [ ] **Batch produksi & Stock Batch / FIFO** yang tersambung langsung ke alokasi distribusi cabang.
+- [x] **Stok bahan baku & pembelian dapur** (`P01`–`P03`): master bahan (`/admin/produksi/bahan-baku`), belanja multi-item dengan konversi satuan & Moving Average Cost (`/admin/produksi/pembelian`), kartu stok (`/admin/produksi/kartu-stok`).
+- [x] **Resep / BOM & rasio produksi** (`P04`): komposisi bahan per batch, estimasi HPP batch & per unit, sinkron ke HPP produk (`/admin/produksi/resep`).
+- [x] **Batch produksi & Stock Batch / FIFO** (`P05`–`P06`): pencatatan produksi harian di `/produksi`, pemotongan stok dapur FIFO saat alokasi cabang, dan retur sisa layak jual ke dapur.
+- [x] **Laporan biaya consumables per pcs per cabang** (`P07`): benchmark data-driven dari belanja pusat + pengeluaran shift terkategori, penanda cabang > 130% rata-rata (`/admin/produksi/consumables`).
 
 ## Fase 3 (Roadmap Baru) — Akuntansi End-to-End & Analitik
 

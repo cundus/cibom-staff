@@ -25,6 +25,33 @@ export const RAW_MATERIAL_CATEGORY_LABELS: Record<
   PACKAGING: "Kemasan / Packaging",
 };
 
+/** Semua tipe mutasi stok bahan baku (P07 — kartu stok). */
+export const RAW_MATERIAL_MOVEMENT_TYPES = [
+  "PURCHASE",
+  "PURCHASE_VOID",
+  "PRODUCTION_USE",
+  "PRODUCTION_VOID",
+  "ADJUSTMENT",
+] as const;
+
+export type RawMaterialMovementType =
+  (typeof RAW_MATERIAL_MOVEMENT_TYPES)[number];
+
+export const MOVEMENT_TYPE_LABELS: Record<RawMaterialMovementType, string> = {
+  PURCHASE: "Belanja masuk",
+  PURCHASE_VOID: "Batal belanja",
+  PRODUCTION_USE: "Pakai produksi",
+  PRODUCTION_VOID: "Batal produksi",
+  ADJUSTMENT: "Stock opname",
+};
+
+/** Label tipe mutasi yang ramah dibaca; nilai tak dikenal dikembalikan apa adanya. */
+export function movementTypeLabel(type: string): string {
+  return (
+    MOVEMENT_TYPE_LABELS[type as RawMaterialMovementType] ?? type
+  );
+}
+
 /** Label kategori yang ramah dibaca; nilai tak dikenal dikembalikan apa adanya. */
 export function rawMaterialCategoryLabel(category: string): string {
   return (
@@ -323,4 +350,139 @@ export function parseRupiahToCents(value: string | number): number {
   if (!raw) return 0;
   const parsed = Number(raw);
   return Number.isFinite(parsed) ? Math.max(0, Math.round(parsed * 100)) : 0;
+}
+
+/**
+ * Kata kunci kategori pengeluaran shift yang dianggap bahan pendukung/kemasan
+ * (P07). Pencocokan case-insensitive memakai `includes`, jadi "Plastik Pack",
+ * "Gas Elpiji", dan "Bumbu Kering" ikut terdeteksi otomatis.
+ */
+export const CONSUMABLE_EXPENSE_CATEGORY_KEYWORDS = [
+  "minyak",
+  "bumbu",
+  "plastik",
+  "kemasan",
+  "packaging",
+  "gas",
+  "tusuk",
+  "box",
+  "cup",
+  "pendukung",
+  "bahan",
+] as const;
+
+/**
+ * Apakah nama kategori pengeluaran shift termasuk bahan pendukung/kemasan.
+ * Dipakai laporan consumables agar owner bisa melihat kategori apa saja yang
+ * dihitung otomatis tanpa mengubah master kategori.
+ */
+export function isConsumableExpenseCategoryName(name: string): boolean {
+  const normalized = name.trim().toLowerCase();
+  if (!normalized) return false;
+  return CONSUMABLE_EXPENSE_CATEGORY_KEYWORDS.some((keyword) =>
+    normalized.includes(keyword),
+  );
+}
+
+/** Satu baris bahan mentah untuk perhitungan benchmark consumables. */
+export type ConsumablesBenchmarkInput = {
+  branchId: string;
+  branchName: string;
+  businessUnitName: string;
+  itemsSold: number;
+  /** Total pengeluaran shift kategori consumable (rupiah). */
+  shiftConsumableCost: number;
+};
+
+export type ConsumablesBenchmarkRow = ConsumablesBenchmarkInput & {
+  /** Biaya consumables per pcs terjual (rupiah, dibulatkan). */
+  costPerItem: number;
+  /** Selisih persentase terhadap rata-rata tertimbang; 0 bila rata-rata 0. */
+  variancePct: number;
+  /** Biaya per pcs melewati 130% rata-rata seluruh cabang. */
+  isAboveBenchmark: boolean;
+};
+
+export type ConsumablesBenchmark = {
+  /** Cabang diurutkan dari biaya per pcs tertinggi. */
+  rows: ConsumablesBenchmarkRow[];
+  totalItemsSold: number;
+  totalShiftConsumableCost: number;
+  /** Rata-rata tertimbang biaya consumables per pcs seluruh cabang. */
+  overallAvgCostPerItem: number;
+  aboveBenchmarkCount: number;
+};
+
+/**
+ * Benchmark biaya consumables per pcs antar cabang (P07).
+ *
+ * Pendekatan *data-driven*: biaya per pcs tiap cabang dihitung dari
+ * pengeluaran shift kategori pendukung dibagi pcs terjual. Rata-rata keseluruhan
+ * memakai bobot pcs terjual (bukan rata-rata sederhana antar cabang) agar
+ * cabang besar tidak kalah pengaruh. Cabang dengan biaya > 130% rata-rata
+ * ditandai `isAboveBenchmark` sebagai sinyal pemborosan/kebocoran.
+ *
+ * Cabang tanpa penjualan (`itemsSold <= 0`) selalu `costPerItem = 0` dan tidak
+ * pernah ditandai, sehingga laporan tidak menghasilkan `NaN`/`Infinity`.
+ */
+export function computeConsumablesBenchmark(
+  rows: readonly ConsumablesBenchmarkInput[],
+): ConsumablesBenchmark {
+  const normalized = rows.map((row) => ({
+    branchId: row.branchId,
+    branchName: row.branchName,
+    businessUnitName: row.businessUnitName,
+    itemsSold: Math.max(0, Math.round(Number(row.itemsSold) || 0)),
+    shiftConsumableCost: Math.max(
+      0,
+      Math.round(Number(row.shiftConsumableCost) || 0),
+    ),
+  }));
+
+  const totalItemsSold = normalized.reduce(
+    (total, row) => total + row.itemsSold,
+    0,
+  );
+  const totalShiftConsumableCost = normalized.reduce(
+    (total, row) => total + row.shiftConsumableCost,
+    0,
+  );
+  const overallAvgCostPerItem =
+    totalItemsSold > 0
+      ? Math.round(totalShiftConsumableCost / totalItemsSold)
+      : 0;
+  const aboveThreshold = Math.round(overallAvgCostPerItem * 1.3);
+
+  const computed = normalized.map((row): ConsumablesBenchmarkRow => {
+    const costPerItem =
+      row.itemsSold > 0
+        ? Math.round(row.shiftConsumableCost / row.itemsSold)
+        : 0;
+    const isAboveBenchmark =
+      overallAvgCostPerItem > 0 &&
+      row.itemsSold > 0 &&
+      costPerItem > aboveThreshold;
+    const variancePct =
+      overallAvgCostPerItem > 0
+        ? Math.round(
+            ((costPerItem - overallAvgCostPerItem) / overallAvgCostPerItem) *
+              100,
+          )
+        : 0;
+    return { ...row, costPerItem, variancePct, isAboveBenchmark };
+  });
+
+  computed.sort(
+    (a, b) =>
+      b.costPerItem - a.costPerItem ||
+      a.branchName.localeCompare(b.branchName, "id"),
+  );
+
+  return {
+    rows: computed,
+    totalItemsSold,
+    totalShiftConsumableCost,
+    overallAvgCostPerItem,
+    aboveBenchmarkCount: computed.filter((row) => row.isAboveBenchmark).length,
+  };
 }

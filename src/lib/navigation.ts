@@ -152,6 +152,18 @@ export const navGroups: NavGroup[] = [
         icon: ClipboardList,
         permission: "inventory:view",
       },
+      {
+        href: "/admin/produksi/kartu-stok",
+        label: "Kartu stok",
+        icon: History,
+        permission: "inventory:view",
+      },
+      {
+        href: "/admin/produksi/consumables",
+        label: "Biaya consumables",
+        icon: Coins,
+        permissions: ["reports:view", "finance:view"],
+      },
     ],
   },
 

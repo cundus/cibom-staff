@@ -1,6 +1,7 @@
 # Task List & Implementation Plan — Fase 2: Produksi & Inventori Dapur (`P01`–`P07`)
 
 Dibuat: 8 Desember 2026. Status: `[ ]` belum, `[~]` dikerjakan, `[x]` selesai.  
+**Status akhir: seluruh Fase 2 (`P01`–`P07`) selesai 100%.**  
 Acuan bisnis: [`future/brainstorm.md`](future/brainstorm.md) & [`future/client-questions.md`](future/client-questions.md) §2.
 
 ---
@@ -36,7 +37,7 @@ Acuan bisnis: [`future/brainstorm.md`](future/brainstorm.md) & [`future/client-q
 | P04 | 2 | Master Resep / BOM per Produk & Estimasi HPP (`/admin/produksi/resep`) | P1 | M | P02 | [x] |
 | P05 | 3 | Pencatatan Produksi Harian & Stock Batch di `/produksi` | P1 | L | P03, P04 | [x] |
 | P06 | 3 | Integrasi Distribusi Cabang (FIFO Batch) & Retur Tutup Shift ke Dapur | P1 | L | P05 | [x] |
-| P07 | 4 | Kartu Stok Bahan Baku & Laporan Biaya Consumables per Pcs per Cabang | P2 | M | P03, P05 | [ ] |
+| P07 | 4 | Kartu Stok Bahan Baku & Laporan Biaya Consumables per Pcs per Cabang | P2 | M | P03, P05 | [x] |
 
 ---
 
@@ -87,5 +88,10 @@ Acuan bisnis: [`future/brainstorm.md`](future/brainstorm.md) & [`future/client-q
   - Opsi otomatis mengembalikan sisa layak jual ke stok dapur (retur) dengan HPP Moving Average.
 
 ### P07 — Kartu Stok Bahan & Laporan Consumables per Pcs
-- Halaman riwayat pergerakan stok bahan (`raw_material_movements`) dengan filter bahan, tipe mutasi, dan rentang tanggal.
-- Laporan **Biaya Consumables per Pcs per Cabang** (minyak goreng, bumbu kering, plastik/packaging dari pembelian/distribusi + pengeluaran shift terkategori) untuk deteksi pemborosan antar cabang.
+- **Helper (`src/lib/inventory.ts`):** `MOVEMENT_TYPE_LABELS` (5 tipe mutasi), `isConsumableExpenseCategoryName()` (deteksi kategori pengeluaran shift berbasis kata kunci: minyak, bumbu, plastik, kemasan, packaging, gas, tusuk, box, cup, pendukung, bahan), dan `computeConsumablesBenchmark()` (biaya per pcs, rata-rata tertimbang, variance %, penanda > 130% rata-rata). [x]
+- **Kartu stok (`src/queries/inventory-reports.ts` → `/admin/produksi/kartu-stok`):** `listRawMaterialMovements()` dengan filter tanggal WIB, bahan, unit usaha, tipe mutasi, pagination (default 50), ringkasan total mutasi/masuk/keluar, serta kolom harga satuan yang hanya tampil untuk pemegang `product_hpp:view`. [x]
+- **Laporan consumables (`/admin/produksi/consumables`):** `getConsumablesReport()` menggabungkan belanja pusat `CONSUMABLE` + `PACKAGING` (ACTIVE) dengan pengeluaran shift `APPROVED` yang kategorinya terdeteksi otomatis, dibagi pcs terjual (`COMPLETED`); KPI gabungan & khusus cabang, transparansi kategori terpakai, benchmark per cabang urut biaya tertinggi, dan rincian belanja pusat. [x]
+- **Navigasi & RBAC:** menu grup *Produksi* — **Kartu stok** (`inventory:view`) dan **Biaya consumables** (`reports:view` / `finance:view`, sehingga `STAFF_PRODUKSI` tidak melihat nominal rupiah). [x]
+- **Test & docs:** unit test helper + benchmark (termasuk cabang 0 penjualan tanpa NaN), `pnpm typecheck` / `pnpm lint` / `pnpm test` lulus, serta roadmap diperbarui. [x]
+
+> ✅ **Fase 2 Produksi & Inventori Dapur selesai 100% (`P01`–`P07`).**
