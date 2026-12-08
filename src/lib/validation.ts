@@ -1055,6 +1055,123 @@ export const rawMaterialAdjustSchema = z.object({
     .max(300, "Alasan maksimal 300 karakter"),
 });
 
+/** Supplier nota belanja opsional; string kosong dianggap tidak diisi. */
+const optionalPurchaseSupplier = z.preprocess(
+  (value) =>
+    typeof value === "string" && value.trim() === "" ? undefined : value,
+  z.string().trim().max(120, "Supplier maksimal 120 karakter").optional(),
+);
+
+/** Catatan nota belanja opsional; string kosong dianggap tidak diisi. */
+const optionalPurchaseNote = z.preprocess(
+  (value) =>
+    typeof value === "string" && value.trim() === "" ? undefined : value,
+  z.string().trim().max(300, "Catatan maksimal 300 karakter").optional(),
+);
+
+const rawMaterialPurchaseItemSchema = z.object({
+  rawMaterialId: z.uuid("Bahan baku tidak valid"),
+  purchaseQty: z
+    .number()
+    .int("Jumlah beli harus bilangan bulat")
+    .min(1, "Jumlah beli minimal 1")
+    .max(1_000_000, "Jumlah beli terlalu besar"),
+  totalCost: z
+    .number()
+    .int("Total harga harus bilangan bulat")
+    .min(1, "Total harga minimal Rp 1")
+    .max(500_000_000, "Total harga terlalu besar"),
+});
+
+/**
+ * Nota belanja bahan baku multi-item. Satu bahan hanya boleh muncul sekali
+ * per nota agar kalkulasi moving average dan penguncian baris stok deterministik.
+ */
+export const rawMaterialPurchaseSchema = z.object({
+  purchaseDate: optionalDateKey,
+  supplierName: optionalPurchaseSupplier,
+  businessUnitId: z.preprocess(
+    (value) =>
+      typeof value === "string" && value.trim() === "" ? null : value,
+    z.uuid("Pilih unit usaha yang valid").nullable().optional(),
+  ),
+  paymentMethod: z.enum(["CASH", "TRANSFER", "QRIS"]).default("CASH"),
+  receiptPhotoKey: optionalProofKey(
+    "purchases",
+    "Foto nota pembelian tidak valid.",
+  ),
+  note: optionalPurchaseNote,
+  /** Opsi otomatis mencatat pengeluaran ke Buku Kas Umum (kategori Bahan Baku). */
+  recordToFinance: z.boolean().default(true),
+  items: z
+    .array(rawMaterialPurchaseItemSchema)
+    .min(1, "Tambahkan minimal satu bahan belanja")
+    .max(50, "Maksimal 50 bahan per nota")
+    .superRefine((items, ctx) => {
+      const seen = new Set<string>();
+      items.forEach((item, index) => {
+        if (seen.has(item.rawMaterialId)) {
+          ctx.addIssue({
+            code: "custom",
+            path: [index, "rawMaterialId"],
+            message:
+              "Bahan baku yang sama tidak boleh dipilih dua kali dalam satu nota.",
+          });
+        }
+        seen.add(item.rawMaterialId);
+      });
+    }),
+});
+
+/** Alasan wajib saat nota belanja bahan dibatalkan (void). */
+export const rawMaterialPurchaseVoidSchema = z.object({
+  reason: reversalReason,
+});
+
+/** Resep/BOM per produk: komposisi bahan untuk 1 batch produksi. */
+export const productRecipeUpsertSchema = z.object({
+  productId: z.uuid("Produk tidak valid"),
+  batchYield: z
+    .number()
+    .int("Jumlah hasil batch harus bilangan bulat")
+    .min(1, "Jumlah hasil batch minimal 1")
+    .max(1_000_000, "Jumlah hasil batch terlalu besar"),
+  notes: z.preprocess(
+    (value) =>
+      typeof value === "string" && value.trim() === "" ? undefined : value,
+    z.string().trim().max(300, "Catatan maksimal 300 karakter").optional(),
+  ),
+  /** Terapkan estimasi HPP resep ke `products.hpp` sekaligus. */
+  syncProductHpp: z.boolean().optional(),
+  items: z
+    .array(
+      z.object({
+        rawMaterialId: z.uuid("Bahan baku tidak valid"),
+        qtyRequired: z
+          .number()
+          .int("Kebutuhan bahan harus bilangan bulat")
+          .min(1, "Kebutuhan bahan minimal 1")
+          .max(1_000_000_000, "Kebutuhan bahan terlalu besar"),
+      }),
+    )
+    .min(1, "Tambahkan minimal satu bahan")
+    .max(50, "Maksimal 50 bahan per resep")
+    .superRefine((items, ctx) => {
+      const seen = new Set<string>();
+      items.forEach((item, index) => {
+        if (seen.has(item.rawMaterialId)) {
+          ctx.addIssue({
+            code: "custom",
+            path: [index, "rawMaterialId"],
+            message:
+              "Bahan baku yang sama tidak boleh dipilih dua kali dalam resep.",
+          });
+        }
+        seen.add(item.rawMaterialId);
+      });
+    }),
+});
+
 export type FieldErrors = Record<string, string>;
 
 const UUID_PATTERN =

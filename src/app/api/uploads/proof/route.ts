@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { apiError, withRouteErrors } from "@/lib/api";
 import { requireApiUser } from "@/lib/auth";
+import { hasPermission } from "@/lib/permissions";
 import {
   MAX_PROOF_IMAGE_BYTES,
   uploadProofImage,
@@ -47,6 +48,15 @@ export const POST = withRouteErrors(async function POST(request: Request) {
   const folderValue = formData.get("folder");
   if (folderValue !== null && typeof folderValue !== "string") {
     return apiError("Folder foto bukti tidak valid.", 400);
+  }
+
+  // Foto nota belanja hanya boleh diunggah pemegang akses kelola inventori.
+  // Folder QRIS/pengeluaran tetap memakai aturan lama (cukup login).
+  if (
+    folderValue === "purchases" &&
+    !hasPermission(auth.user.role, "inventory:manage", auth.user.permissions)
+  ) {
+    return apiError("Anda tidak memiliki izin mengunggah foto nota belanja.", 403);
   }
 
   const buffer = Buffer.from(await file.arrayBuffer());

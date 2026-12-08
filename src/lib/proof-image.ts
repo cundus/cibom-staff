@@ -6,7 +6,12 @@
  * agar komponen upload di browser tidak ikut membundel `node:fs`/`node:crypto`.
  */
 
-export const PROOF_FOLDERS = ["qris", "expenses", "misc"] as const;
+export const PROOF_FOLDERS = [
+  "qris",
+  "expenses",
+  "purchases",
+  "misc",
+] as const;
 
 export type ProofFolder = (typeof PROOF_FOLDERS)[number];
 

@@ -118,6 +118,48 @@ export function computeMovingAverageCostCents(
   return Math.round((currentQty * currentCost + incomingCost) / totalQty);
 }
 
+export type RecipeCostItem = {
+  /** Kebutuhan bahan dalam satuan pakai untuk 1 batch. */
+  qtyRequired: number;
+  /** Biaya rata-rata per satuan pakai dalam sen rupiah. */
+  avgUnitCostCents: number;
+};
+
+export type RecipeCostSummary = {
+  totalBatchCostCents: number;
+  totalBatchCostRupiah: number;
+  unitHppCents: number;
+  unitHppRupiah: number;
+};
+
+/**
+ * Estimasi biaya resep: total biaya 1 batch dan HPP per unit layak jual.
+ * Semua biaya dihitung dalam sen lalu dibulatkan ke rupiah penuh agar nilai
+ * `products.hpp` (integer rupiah) konsisten dengan laporan keuangan.
+ */
+export function computeRecipeCostSummary(
+  items: readonly RecipeCostItem[],
+  batchYield: number,
+): RecipeCostSummary {
+  const totalBatchCostCents = Math.round(
+    items.reduce((total, item) => {
+      const qty = Math.max(0, Math.round(Number(item.qtyRequired) || 0));
+      const cost = Math.max(0, Number(item.avgUnitCostCents) || 0);
+      return total + qty * cost;
+    }, 0),
+  );
+
+  const safeYield = Math.max(1, Math.round(Number(batchYield) || 1));
+  const unitHppCents = Math.round(totalBatchCostCents / safeYield);
+
+  return {
+    totalBatchCostCents,
+    totalBatchCostRupiah: Math.round(totalBatchCostCents / 100),
+    unitHppCents,
+    unitHppRupiah: Math.round(unitHppCents / 100),
+  };
+}
+
 /** Ubah input rupiah desimal (`"12,5"`, `"12.5"`, `12`) menjadi sen. */
 export function parseRupiahToCents(value: string | number): number {
   if (typeof value === "number") {

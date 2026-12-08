@@ -5,6 +5,7 @@ import test from "node:test";
 import {
   RAW_MATERIAL_CATEGORY_LABELS,
   computeMovingAverageCostCents,
+  computeRecipeCostSummary,
   formatStockQty,
   formatUnitCostCents,
   inventoryValueCents,
@@ -13,13 +14,26 @@ import {
   rawMaterialCategoryLabel,
 } from "../src/lib/inventory";
 import {
+  productRecipeUpsertSchema,
   rawMaterialAdjustSchema,
+  rawMaterialPurchaseSchema,
+  rawMaterialPurchaseVoidSchema,
   rawMaterialSchema,
   rawMaterialUpdateSchema,
 } from "../src/lib/validation";
+import {
+  isProofFolder,
+  isProofKeyInFolder,
+  isSafeProofKey,
+} from "../src/lib/proof-image";
 import { hasPermission } from "../src/lib/permissions";
 
 const JASUKE_ID = "22222222-2222-4222-8222-222222222222";
+const PURCHASE_MATERIAL_ID = "33333333-3333-4333-8333-333333333333";
+const SECOND_MATERIAL_ID = "44444444-4444-4444-8444-444444444444";
+const PRODUCT_ID = "55555555-5555-4555-8555-555555555555";
+const PURCHASE_PHOTO_KEY =
+  "purchases/2026-12/123e4567-e89b-42d3-a456-426614174000.jpg";
 
 test("label kategori bahan baku ramah dibaca", () => {
   assert.equal(RAW_MATERIAL_CATEGORY_LABELS.MAIN, "Bahan Utama");
@@ -218,4 +232,231 @@ test("permission inventori baru mengikuti matriks RBAC", () => {
 
   assert.equal(hasPermission("STAFF_PENJUALAN", "inventory:view"), false);
   assert.equal(hasPermission("STAFF_PENJUALAN", "production:operate"), false);
+});
+
+const purchaseItem = {
+  rawMaterialId: PURCHASE_MATERIAL_ID,
+  purchaseQty: 2,
+  totalCost: 50_000,
+};
+
+test("rawMaterialPurchaseSchema: default aman & validasi nota belanja", () => {
+  const minimal = rawMaterialPurchaseSchema.safeParse({
+    items: [purchaseItem],
+  });
+  assert.equal(minimal.success, true);
+  if (minimal.success) {
+    assert.equal(minimal.data.paymentMethod, "CASH");
+    assert.equal(minimal.data.recordToFinance, true);
+    assert.equal(minimal.data.purchaseDate, undefined);
+    assert.equal(minimal.data.supplierName, undefined);
+  }
+
+  const complete = rawMaterialPurchaseSchema.safeParse({
+    purchaseDate: "2026-12-08",
+    supplierName: "  Pasar Induk  ",
+    businessUnitId: "",
+    paymentMethod: "QRIS",
+    receiptPhotoKey: PURCHASE_PHOTO_KEY,
+    note: "  Nota nomor 12  ",
+    recordToFinance: false,
+    items: [
+      purchaseItem,
+      {
+        rawMaterialId: SECOND_MATERIAL_ID,
+        purchaseQty: 1,
+        totalCost: 25_000,
+      },
+    ],
+  });
+  assert.equal(complete.success, true);
+  if (complete.success) {
+    assert.equal(complete.data.purchaseDate, "2026-12-08");
+    assert.equal(complete.data.supplierName, "Pasar Induk");
+    assert.equal(complete.data.businessUnitId, null);
+    assert.equal(complete.data.paymentMethod, "QRIS");
+    assert.equal(complete.data.receiptPhotoKey, PURCHASE_PHOTO_KEY);
+    assert.equal(complete.data.note, "Nota nomor 12");
+    assert.equal(complete.data.recordToFinance, false);
+  }
+});
+
+test("rawMaterialPurchaseSchema menolak item kosong, tanggal palsu, & duplikat", () => {
+  const base = { items: [purchaseItem] };
+
+  assert.equal(rawMaterialPurchaseSchema.safeParse({ items: [] }).success, false);
+  assert.equal(
+    rawMaterialPurchaseSchema.safeParse({
+      ...base,
+      items: [{ ...purchaseItem, purchaseQty: 0 }],
+    }).success,
+    false,
+  );
+  assert.equal(
+    rawMaterialPurchaseSchema.safeParse({
+      ...base,
+      items: [{ ...purchaseItem, purchaseQty: 1.5 }],
+    }).success,
+    false,
+  );
+  assert.equal(
+    rawMaterialPurchaseSchema.safeParse({
+      ...base,
+      items: [{ ...purchaseItem, totalCost: 0 }],
+    }).success,
+    false,
+  );
+  assert.equal(
+    rawMaterialPurchaseSchema.safeParse({
+      ...base,
+      purchaseDate: "2026-02-31",
+    }).success,
+    false,
+  );
+  assert.equal(
+    rawMaterialPurchaseSchema.safeParse({
+      ...base,
+      supplierName: "x".repeat(121),
+    }).success,
+    false,
+  );
+  assert.equal(
+    rawMaterialPurchaseSchema.safeParse({
+      ...base,
+      items: [purchaseItem, purchaseItem],
+    }).success,
+    false,
+  );
+});
+
+test("rawMaterialPurchaseSchema mengunci foto nota ke folder purchases", () => {
+  const withExpensePhoto = rawMaterialPurchaseSchema.safeParse({
+    items: [purchaseItem],
+    receiptPhotoKey:
+      "expenses/2026-12/123e4567-e89b-42d3-a456-426614174000.jpg",
+  });
+  assert.equal(withExpensePhoto.success, false);
+
+  const withPurchasePhoto = rawMaterialPurchaseSchema.safeParse({
+    items: [purchaseItem],
+    receiptPhotoKey: PURCHASE_PHOTO_KEY,
+  });
+  assert.equal(withPurchasePhoto.success, true);
+});
+
+test("rawMaterialPurchaseVoidSchema mewajibkan alasan minimal 10 karakter", () => {
+  assert.equal(
+    rawMaterialPurchaseVoidSchema.safeParse({ reason: "Salah input total" })
+      .success,
+    true,
+  );
+  assert.equal(
+    rawMaterialPurchaseVoidSchema.safeParse({ reason: "pendek" }).success,
+    false,
+  );
+});
+
+test("productRecipeUpsertSchema valid & menolak bahan duplikat", () => {
+  const valid = productRecipeUpsertSchema.safeParse({
+    productId: PRODUCT_ID,
+    batchYield: 50,
+    notes: "",
+    syncProductHpp: true,
+    items: [
+      { rawMaterialId: PURCHASE_MATERIAL_ID, qtyRequired: 1000 },
+      { rawMaterialId: SECOND_MATERIAL_ID, qtyRequired: 250 },
+    ],
+  });
+  assert.equal(valid.success, true);
+  if (valid.success) {
+    assert.equal(valid.data.batchYield, 50);
+    assert.equal(valid.data.notes, undefined);
+    assert.equal(valid.data.syncProductHpp, true);
+  }
+
+  const duplicate = productRecipeUpsertSchema.safeParse({
+    productId: PRODUCT_ID,
+    batchYield: 1,
+    items: [
+      { rawMaterialId: PURCHASE_MATERIAL_ID, qtyRequired: 10 },
+      { rawMaterialId: PURCHASE_MATERIAL_ID, qtyRequired: 20 },
+    ],
+  });
+  assert.equal(duplicate.success, false);
+
+  assert.equal(
+    productRecipeUpsertSchema.safeParse({
+      productId: PRODUCT_ID,
+      batchYield: 0,
+      items: [{ rawMaterialId: PURCHASE_MATERIAL_ID, qtyRequired: 10 }],
+    }).success,
+    false,
+  );
+  assert.equal(
+    productRecipeUpsertSchema.safeParse({
+      productId: PRODUCT_ID,
+      batchYield: 1,
+      items: [{ rawMaterialId: PURCHASE_MATERIAL_ID, qtyRequired: 0 }],
+    }).success,
+    false,
+  );
+});
+
+test("computeRecipeCostSummary menghitung total batch & HPP per unit", () => {
+  const summary = computeRecipeCostSummary(
+    [
+      { qtyRequired: 1000, avgUnitCostCents: 1250 },
+      { qtyRequired: 250, avgUnitCostCents: 333 },
+    ],
+    50,
+  );
+
+  assert.equal(summary.totalBatchCostCents, 1_333_250);
+  assert.equal(summary.totalBatchCostRupiah, 13_333);
+  assert.equal(summary.unitHppCents, 26_665);
+  assert.equal(summary.unitHppRupiah, 267);
+
+  // Biaya pecahan sen & pembulatan rupiah.
+  assert.deepEqual(computeRecipeCostSummary([], 10), {
+    totalBatchCostCents: 0,
+    totalBatchCostRupiah: 0,
+    unitHppCents: 0,
+    unitHppRupiah: 0,
+  });
+  const fractional = computeRecipeCostSummary(
+    [{ qtyRequired: 1, avgUnitCostCents: 125 }],
+    2,
+  );
+  assert.equal(fractional.totalBatchCostCents, 125);
+  assert.equal(fractional.unitHppCents, 63);
+  assert.equal(fractional.unitHppRupiah, 1);
+
+  // Biaya per satuan pecahan sen tidak dibulatkan sebelum dikalikan qty.
+  const fractionalCents = computeRecipeCostSummary(
+    [{ qtyRequired: 10, avgUnitCostCents: 12.5 }],
+    1,
+  );
+  assert.equal(fractionalCents.totalBatchCostCents, 125);
+  assert.equal(fractionalCents.unitHppCents, 125);
+
+  // Batch yield tidak valid diperlakukan sebagai 1 agar tidak NaN/Infinity.
+  const safeYield = computeRecipeCostSummary(
+    [{ qtyRequired: 10, avgUnitCostCents: 100 }],
+    0,
+  );
+  assert.equal(safeYield.unitHppCents, 1_000);
+});
+
+test("folder purchases valid untuk foto nota belanja", () => {
+  assert.equal(isProofFolder("purchases"), true);
+  assert.equal(isSafeProofKey(PURCHASE_PHOTO_KEY), true);
+  assert.equal(isProofKeyInFolder(PURCHASE_PHOTO_KEY, "purchases"), true);
+  assert.equal(isProofKeyInFolder(PURCHASE_PHOTO_KEY, "expenses"), false);
+  assert.equal(
+    isSafeProofKey(
+      "expenses/2026-12/123e4567-e89b-42d3-a456-426614174000.jpg",
+    ),
+    true,
+  );
+  assert.equal(isProofFolder("secrets"), false);
 });

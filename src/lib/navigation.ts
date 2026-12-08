@@ -140,6 +140,18 @@ export const navGroups: NavGroup[] = [
         icon: Boxes,
         permission: "inventory:view",
       },
+      {
+        href: "/admin/produksi/pembelian",
+        label: "Belanja bahan",
+        icon: ShoppingBasket,
+        permission: "inventory:view",
+      },
+      {
+        href: "/admin/produksi/resep",
+        label: "Resep & HPP",
+        icon: ClipboardList,
+        permission: "inventory:view",
+      },
     ],
   },
 
