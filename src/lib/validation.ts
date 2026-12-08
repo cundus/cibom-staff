@@ -1172,6 +1172,66 @@ export const productRecipeUpsertSchema = z.object({
     }),
 });
 
+/**
+ * Catat batch produksi harian. `materials` boleh kosong hanya bila produk belum
+ * punya resep (aturan ini dicek service karena butuh data DB); bila diisi,
+ * setiap bahan wajib unik dan minimal 1 satuan pakai.
+ */
+export const productionBatchCreateSchema = z.object({
+  productId: z.uuid("Produk tidak valid"),
+  productionDate: optionalDateKey,
+  /** Jumlah layak jual (tidak termasuk reject). */
+  qtyProduced: z
+    .number()
+    .int("Jumlah jadi harus bilangan bulat")
+    .min(1, "Jumlah jadi minimal 1")
+    .max(1_000_000, "Jumlah jadi terlalu besar"),
+  /** Jumlah gagal/rusak di dapur; biaya bahan tetap dibebankan ke qty layak jual. */
+  qtyRejected: z
+    .number()
+    .int("Jumlah gagal harus bilangan bulat")
+    .min(0, "Jumlah gagal tidak boleh negatif")
+    .max(1_000_000, "Jumlah gagal terlalu besar")
+    .default(0),
+  note: z.preprocess(
+    (value) =>
+      typeof value === "string" && value.trim() === "" ? undefined : value,
+    z.string().trim().max(300, "Catatan maksimal 300 karakter").optional(),
+  ),
+  materials: z
+    .array(
+      z.object({
+        rawMaterialId: z.uuid("Bahan baku tidak valid"),
+        qtyUsed: z
+          .number()
+          .int("Pemakaian bahan harus bilangan bulat")
+          .min(1, "Pemakaian bahan minimal 1")
+          .max(1_000_000_000, "Pemakaian bahan terlalu besar"),
+      }),
+    )
+    .max(50, "Maksimal 50 bahan per batch")
+    .superRefine((items, ctx) => {
+      const seen = new Set<string>();
+      items.forEach((item, index) => {
+        if (seen.has(item.rawMaterialId)) {
+          ctx.addIssue({
+            code: "custom",
+            path: [index, "rawMaterialId"],
+            message:
+              "Bahan baku yang sama tidak boleh dipilih dua kali dalam satu batch.",
+          });
+        }
+        seen.add(item.rawMaterialId);
+      });
+    })
+    .default([]),
+});
+
+/** Alasan wajib saat batch produksi dibatalkan (void). */
+export const productionBatchVoidSchema = z.object({
+  reason: reversalReason,
+});
+
 export type FieldErrors = Record<string, string>;
 
 const UUID_PATTERN =

@@ -5,16 +5,21 @@ import test from "node:test";
 import {
   RAW_MATERIAL_CATEGORY_LABELS,
   computeMovingAverageCostCents,
+  computeProductMovingAverageHpp,
   computeRecipeCostSummary,
   formatStockQty,
   formatUnitCostCents,
+  generateBatchCode,
   inventoryValueCents,
   isLowStock,
   parseRupiahToCents,
   rawMaterialCategoryLabel,
+  scaleRecipeItemsForQty,
 } from "../src/lib/inventory";
 import {
   productRecipeUpsertSchema,
+  productionBatchCreateSchema,
+  productionBatchVoidSchema,
   rawMaterialAdjustSchema,
   rawMaterialPurchaseSchema,
   rawMaterialPurchaseVoidSchema,
@@ -459,4 +464,201 @@ test("folder purchases valid untuk foto nota belanja", () => {
     true,
   );
   assert.equal(isProofFolder("secrets"), false);
+});
+
+// ---------------------------------------------------------------------------
+// P05 — Pencatatan produksi harian & stock batch
+// ---------------------------------------------------------------------------
+
+const productionMaterial = {
+  rawMaterialId: PURCHASE_MATERIAL_ID,
+  qtyUsed: 1000,
+};
+
+test("productionBatchCreateSchema: default aman & mode output fisik", () => {
+  const minimal = productionBatchCreateSchema.safeParse({
+    productId: PRODUCT_ID,
+    qtyProduced: 50,
+  });
+  assert.equal(minimal.success, true);
+  if (minimal.success) {
+    assert.equal(minimal.data.qtyRejected, 0);
+    assert.deepEqual(minimal.data.materials, []);
+    assert.equal(minimal.data.productionDate, undefined);
+    assert.equal(minimal.data.note, undefined);
+  }
+
+  const complete = productionBatchCreateSchema.safeParse({
+    productId: PRODUCT_ID,
+    productionDate: "2026-12-08",
+    qtyProduced: 48,
+    qtyRejected: 2,
+    note: "  Batch pagi  ",
+    materials: [
+      productionMaterial,
+      { rawMaterialId: SECOND_MATERIAL_ID, qtyUsed: 250 },
+    ],
+  });
+  assert.equal(complete.success, true);
+  if (complete.success) {
+    assert.equal(complete.data.productionDate, "2026-12-08");
+    assert.equal(complete.data.qtyProduced, 48);
+    assert.equal(complete.data.qtyRejected, 2);
+    assert.equal(complete.data.note, "Batch pagi");
+    assert.equal(complete.data.materials.length, 2);
+  }
+});
+
+test("productionBatchCreateSchema menolak qty tidak valid, tanggal palsu, & bahan duplikat", () => {
+  const base = {
+    productId: PRODUCT_ID,
+    qtyProduced: 10,
+  };
+
+  assert.equal(
+    productionBatchCreateSchema.safeParse({ ...base, qtyProduced: 0 }).success,
+    false,
+  );
+  assert.equal(
+    productionBatchCreateSchema.safeParse({ ...base, qtyProduced: 1.5 }).success,
+    false,
+  );
+  assert.equal(
+    productionBatchCreateSchema.safeParse({ ...base, qtyRejected: -1 }).success,
+    false,
+  );
+  assert.equal(
+    productionBatchCreateSchema.safeParse({ ...base, productId: "produk" })
+      .success,
+    false,
+  );
+  assert.equal(
+    productionBatchCreateSchema.safeParse({
+      ...base,
+      productionDate: "2026-02-31",
+    }).success,
+    false,
+  );
+  assert.equal(
+    productionBatchCreateSchema.safeParse({
+      ...base,
+      note: "x".repeat(301),
+    }).success,
+    false,
+  );
+  assert.equal(
+    productionBatchCreateSchema.safeParse({
+      ...base,
+      materials: [
+        productionMaterial,
+        { ...productionMaterial, qtyUsed: 500 },
+      ],
+    }).success,
+    false,
+  );
+  assert.equal(
+    productionBatchCreateSchema.safeParse({
+      ...base,
+      materials: [{ ...productionMaterial, qtyUsed: 0 }],
+    }).success,
+    false,
+  );
+});
+
+test("productionBatchVoidSchema mewajibkan alasan minimal 10 karakter", () => {
+  assert.equal(
+    productionBatchVoidSchema.safeParse({
+      reason: "Salah pilih produk",
+    }).success,
+    true,
+  );
+  assert.equal(
+    productionBatchVoidSchema.safeParse({ reason: "pendek" }).success,
+    false,
+  );
+});
+
+test("scaleRecipeItemsForQty proporsional, dibulatkan ke atas, minimal 1", () => {
+  const scaled = scaleRecipeItemsForQty(
+    [
+      { rawMaterialId: PURCHASE_MATERIAL_ID, qtyRequired: 1000 },
+      { rawMaterialId: SECOND_MATERIAL_ID, qtyRequired: 1 },
+    ],
+    50,
+    25,
+  );
+  assert.deepEqual(scaled, [
+    { rawMaterialId: PURCHASE_MATERIAL_ID, qtyRequired: 500 },
+    { rawMaterialId: SECOND_MATERIAL_ID, qtyRequired: 1 },
+  ]);
+
+  // Sisa pembagian dibulatkan ke atas agar bahan tidak kurang.
+  assert.deepEqual(
+    scaleRecipeItemsForQty(
+      [{ rawMaterialId: PURCHASE_MATERIAL_ID, qtyRequired: 100 }],
+      3,
+      4,
+    ),
+    [{ rawMaterialId: PURCHASE_MATERIAL_ID, qtyRequired: 134 }],
+  );
+
+  // Target sama dengan yield menghasilkan nilai resep apa adanya.
+  assert.deepEqual(
+    scaleRecipeItemsForQty(
+      [{ rawMaterialId: PURCHASE_MATERIAL_ID, qtyRequired: 250 }],
+      50,
+      50,
+    ),
+    [{ rawMaterialId: PURCHASE_MATERIAL_ID, qtyRequired: 250 }],
+  );
+
+  // Target 0 atau yield tidak valid tidak menghasilkan pemakaian.
+  assert.deepEqual(
+    scaleRecipeItemsForQty(
+      [{ rawMaterialId: PURCHASE_MATERIAL_ID, qtyRequired: 250 }],
+      50,
+      0,
+    ),
+    [],
+  );
+  assert.deepEqual(
+    scaleRecipeItemsForQty(
+      [{ rawMaterialId: PURCHASE_MATERIAL_ID, qtyRequired: 10 }],
+      0,
+      10,
+    ),
+    [{ rawMaterialId: PURCHASE_MATERIAL_ID, qtyRequired: 100 }],
+  );
+});
+
+test("computeProductMovingAverageHpp merata-ratakan stok jadi & batch baru", () => {
+  // Stok jadi kosong: HPP mengikuti biaya batch baru.
+  assert.equal(computeProductMovingAverageHpp(0, 0, 50, 500_000), 10_000);
+
+  // 100 pcs @ Rp 8.000 + 50 pcs dengan total biaya Rp 550.000.
+  assert.equal(
+    computeProductMovingAverageHpp(100, 8000, 50, 550_000),
+    9000,
+  );
+
+  // Pembulatan ke rupiah terdekat.
+  assert.equal(computeProductMovingAverageHpp(2, 1000, 1, 2500), 1500);
+  assert.equal(computeProductMovingAverageHpp(1, 1000, 1, 1001), 1001);
+
+  // Qty / biaya batch tidak valid: HPP lama dipertahankan.
+  assert.equal(computeProductMovingAverageHpp(25, 7500, 0, 0), 7500);
+  assert.equal(computeProductMovingAverageHpp(0, 0, 0, 0), 0);
+});
+
+test("generateBatchCode memakai format PRD-YYYYMMDD-XXXXXX", () => {
+  assert.equal(
+    generateBatchCode("2026-12-08", "a1b2c3"),
+    "PRD-20261208-A1B2C3",
+  );
+  assert.equal(
+    generateBatchCode("2026-12-08", "abc"),
+    "PRD-20261208-ABC000",
+  );
+  const generated = generateBatchCode("2026-12-08");
+  assert.match(generated, /^PRD-20261208-[0-9A-F]{6}$/);
 });

@@ -160,6 +160,79 @@ export function computeRecipeCostSummary(
   };
 }
 
+export type RecipeScaleItem = {
+  rawMaterialId: string;
+  /** Kebutuhan bahan untuk 1 batch resep (satuan pakai). */
+  qtyRequired: number;
+};
+
+/**
+ * Saran pemakaian bahan proporsional untuk target produksi tertentu.
+ * Rasio = `targetQty / batchYield`; hasil dibulatkan ke atas dan minimal 1
+ * satuan pakai agar bahan tidak pernah tersimpan 0.
+ *
+ * Contoh: resep 1 batch (yield 50) butuh 1.000 gram, target 25 pcs →
+ * `ceil(25 / 50 × 1.000) = 500 gram`.
+ */
+export function scaleRecipeItemsForQty(
+  items: readonly RecipeScaleItem[],
+  batchYield: number,
+  targetQty: number,
+): RecipeScaleItem[] {
+  const safeYield = Math.max(1, Math.round(Number(batchYield) || 1));
+  const target = Math.max(0, Number(targetQty) || 0);
+  if (target <= 0) return [];
+
+  const ratio = target / safeYield;
+  return items.map((item) => ({
+    rawMaterialId: item.rawMaterialId,
+    qtyRequired: Math.max(
+      1,
+      Math.ceil(ratio * Math.max(0, Number(item.qtyRequired) || 0)),
+    ),
+  }));
+}
+
+/**
+ * Moving Average HPP produk jadi (rupiah integer) setelah batch baru masuk.
+ *
+ * Rumus: `(stokJadiLama × hppLama + totalBiayaBatch) / (stokJadiLama + qtyBatch)`.
+ * Aman saat stok jadi awal 0 (HPP mengikuti biaya batch baru) dan saat qty
+ * batch tidak positif (HPP lama dipertahankan).
+ */
+export function computeProductMovingAverageHpp(
+  existingQty: number,
+  existingHpp: number,
+  addedQty: number,
+  addedTotalCost: number,
+): number {
+  const qty = Math.max(0, Math.round(Number(existingQty) || 0));
+  const hpp = Math.max(0, Math.round(Number(existingHpp) || 0));
+  const added = Math.max(0, Math.round(Number(addedQty) || 0));
+  const addedCost = Math.max(0, Math.round(Number(addedTotalCost) || 0));
+
+  const totalQty = qty + added;
+  if (totalQty <= 0 || added <= 0) return hpp;
+
+  return Math.round((qty * hpp + addedCost) / totalQty);
+}
+
+/**
+ * Kode batch unik `PRD-YYYYMMDD-XXXXXX`. `randomSuffix` bisa diisi pada unit
+ * test; secara default memakai 6 karakter hex acak dari UUID.
+ */
+export function generateBatchCode(
+  dateKey: string,
+  randomSuffix?: string,
+): string {
+  const digits = dateKey.replaceAll("-", "");
+  const suffix = (randomSuffix ?? crypto.randomUUID().replaceAll("-", ""))
+    .toUpperCase()
+    .slice(0, 6)
+    .padEnd(6, "0");
+  return `PRD-${digits}-${suffix}`;
+}
+
 /** Ubah input rupiah desimal (`"12,5"`, `"12.5"`, `12`) menjadi sen. */
 export function parseRupiahToCents(value: string | number): number {
   if (typeof value === "number") {
