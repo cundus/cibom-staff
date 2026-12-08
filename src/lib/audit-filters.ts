@@ -40,6 +40,14 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   MASTER_REQUEST_CREATE: "Ajukan master baru",
   MASTER_REQUEST_APPROVE: "Setujui pengajuan master",
   MASTER_REQUEST_REJECT: "Tolak pengajuan master",
+  RAW_MATERIAL_CREATE: "Tambah bahan baku",
+  RAW_MATERIAL_UPDATE: "Ubah bahan baku",
+  RAW_MATERIAL_ADJUST: "Stock opname bahan baku",
+  RAW_MATERIAL_PURCHASE_CREATE: "Catat belanja bahan",
+  RAW_MATERIAL_PURCHASE_VOID: "Batalkan belanja bahan",
+  PRODUCT_RECIPE_UPSERT: "Simpan resep produk",
+  PRODUCTION_BATCH_CREATE: "Catat batch produksi",
+  PRODUCTION_BATCH_VOID: "Batalkan batch produksi",
 };
 
 export const AUDIT_ENTITY_LABELS: Record<string, string> = {
@@ -57,6 +65,10 @@ export const AUDIT_ENTITY_LABELS: Record<string, string> = {
   STOCK_ALLOCATION: "Alokasi stok",
   RESTOCK_REQUEST: "Request restock",
   MASTER_REQUEST: "Pengajuan master",
+  RAW_MATERIAL: "Bahan baku",
+  RAW_MATERIAL_PURCHASE: "Belanja bahan",
+  PRODUCT_RECIPE: "Resep produk",
+  PRODUCTION_BATCH: "Batch produksi",
 };
 
 export const AUDIT_PAGE_SIZES = [20, 50, 100] as const;

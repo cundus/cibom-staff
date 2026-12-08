@@ -63,6 +63,12 @@ function entityHref(entityType: string, entityId: string) {
   if (entityType === "STOCK_ALLOCATION") return "/admin/alokasi-stok";
   if (entityType === "RESTOCK_REQUEST") return "/admin/alokasi-stok";
   if (entityType === "MASTER_REQUEST") return "/admin/persetujuan/master";
+  if (entityType === "RAW_MATERIAL") return "/admin/produksi/bahan-baku";
+  if (entityType === "RAW_MATERIAL_PURCHASE") {
+    return "/admin/produksi/pembelian";
+  }
+  if (entityType === "PRODUCT_RECIPE") return "/admin/produksi/resep";
+  if (entityType === "PRODUCTION_BATCH") return "/produksi";
   return null;
 }
 
@@ -126,6 +132,37 @@ const FIELD_LABELS: Record<string, string> = {
   allocationId: "Alokasi",
   type: "Tipe",
   createdEntityId: "ID master dibuat",
+  purchaseUnit: "Satuan beli",
+  usageUnit: "Satuan pakai",
+  conversionFactor: "Rasio konversi",
+  stockQty: "Stok",
+  previousStockQty: "Stok sebelum",
+  newStockQty: "Stok fisik baru",
+  minStockQty: "Stok minimum",
+  avgUnitCostCents: "Biaya rata-rata (sen)",
+  supplierName: "Supplier",
+  totalAmount: "Total belanja",
+  receiptPhotoKey: "Foto nota",
+  financeEntryId: "Catatan kas",
+  purchaseQty: "Qty beli",
+  usageQty: "Qty pakai",
+  totalCost: "Total biaya",
+  unitCostCents: "Biaya satuan (sen)",
+  productId: "Produk",
+  batchCode: "Kode batch",
+  productionDate: "Tanggal produksi",
+  qtyProduced: "Qty jadi",
+  qtyRejected: "Qty reject",
+  qtyRemaining: "Sisa batch",
+  totalMaterialCost: "Total biaya bahan",
+  unitHpp: "HPP per unit",
+  batchYield: "Hasil per batch",
+  qtyRequired: "Kebutuhan bahan",
+  qtyUsed: "Pemakaian bahan",
+  qtyDelta: "Perubahan stok",
+  balanceAfter: "Saldo stok",
+  referenceType: "Jenis referensi",
+  referenceId: "ID referensi",
 };
 
 /** Field nominal ditampilkan sebagai rupiah agar diff audit mudah dibaca. */
@@ -144,6 +181,10 @@ const MONEY_FIELDS = new Set([
   "changeAmount",
   "unitPrice",
   "subtotal",
+  "totalAmount",
+  "totalCost",
+  "totalMaterialCost",
+  "unitHpp",
 ]);
 
 function formatValue(field: string, value: unknown) {

@@ -21,6 +21,7 @@ const UNIT_TESTS = [
   "tests/business-units.test.ts",
   "tests/expense-limits.test.ts",
   "tests/held-transactions.test.ts",
+  "tests/inventory.test.ts",
   "tests/nav-badges.test.ts",
   "tests/payment-methods.test.ts",
   "tests/qris-reconciliation.test.ts",

@@ -992,6 +992,69 @@ export const bulkMasterRequestReviewSchema = z
     },
   );
 
+// ---------------------------------------------------------------------------
+// Inventori dapur (Fase 2)
+// ---------------------------------------------------------------------------
+
+const rawMaterialUnit = z
+  .string()
+  .trim()
+  .min(1, "Satuan wajib diisi")
+  .max(20, "Satuan maksimal 20 karakter");
+
+export const rawMaterialSchema = z.object({
+  name: z.string().trim().min(2, "Nama bahan minimal 2 karakter").max(80),
+  category: z
+    .enum(["MAIN", "CONSUMABLE", "PACKAGING"], "Pilih kategori bahan yang valid")
+    .default("MAIN"),
+  /** `null` / kosong berarti bahan bersama lintas unit usaha. */
+  businessUnitId: z.preprocess(
+    (value) =>
+      typeof value === "string" && value.trim() === "" ? null : value,
+    z.uuid("Pilih unit usaha yang valid").nullable().optional(),
+  ),
+  purchaseUnit: rawMaterialUnit,
+  usageUnit: rawMaterialUnit,
+  conversionFactor: z
+    .number()
+    .int("Rasio konversi harus bilangan bulat")
+    .min(1, "Rasio konversi minimal 1")
+    .max(1_000_000, "Rasio konversi terlalu besar")
+    .default(1),
+  minStockQty: z
+    .number()
+    .int("Stok minimum harus bilangan bulat")
+    .min(0, "Stok minimum tidak boleh negatif")
+    .max(1_000_000_000, "Stok minimum terlalu besar")
+    .default(0),
+  /** Biaya rata-rata per satuan pakai dalam sen rupiah. */
+  avgUnitCostCents: z
+    .number()
+    .int("Biaya satuan harus bilangan bulat (sen rupiah)")
+    .min(0, "Biaya satuan tidak boleh negatif")
+    .max(1_000_000_000, "Biaya satuan terlalu besar")
+    .optional()
+    .default(0),
+});
+
+export const rawMaterialUpdateSchema = rawMaterialSchema.extend({
+  isActive: z.boolean(),
+});
+
+/** Penyesuaian stok manual / stock opname; alasan wajib minimal 5 karakter. */
+export const rawMaterialAdjustSchema = z.object({
+  newStockQty: z
+    .number()
+    .int("Stok fisik harus bilangan bulat")
+    .min(0, "Stok fisik tidak boleh negatif")
+    .max(1_000_000_000, "Stok fisik terlalu besar"),
+  reason: z
+    .string()
+    .trim()
+    .min(5, "Alasan minimal 5 karakter")
+    .max(300, "Alasan maksimal 300 karakter"),
+});
+
 export type FieldErrors = Record<string, string>;
 
 const UUID_PATTERN =

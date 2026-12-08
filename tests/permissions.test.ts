@@ -36,6 +36,9 @@ import { ServiceError } from "../src/services/errors";
 
 const ADMIN_PERMISSIONS_EXPECTED: readonly Permission[] = [
   "production:view",
+  "production:operate",
+  "inventory:view",
+  "inventory:manage",
   "admin:dashboard",
   "reports:view",
   "approvals:manage",
@@ -51,7 +54,7 @@ const ADMIN_PERMISSIONS_EXPECTED: readonly Permission[] = [
 
 const EXPECTED_PERMISSIONS: Record<Role, readonly Permission[]> = {
   STAFF_PENJUALAN: ["shift:operate"],
-  STAFF_PRODUKSI: ["production:view"],
+  STAFF_PRODUKSI: ["production:view", "production:operate", "inventory:view"],
   ADMIN: ADMIN_PERMISSIONS_EXPECTED,
   OWNER: [
     ...ADMIN_PERMISSIONS_EXPECTED,
@@ -308,6 +311,7 @@ test("getNavForRole & getMobileNavForRole expose the right menus and mobile nav 
 
   const productionHrefs = topLevelHrefs("STAFF_PRODUKSI");
   assert.ok(productionHrefs.includes("/produksi"));
+  assert.ok(productionHrefs.includes("/admin/produksi/bahan-baku"));
   assert.ok(!productionHrefs.includes("/shift"));
   assert.ok(!productionHrefs.includes("/admin/keuangan"));
 
@@ -342,8 +346,8 @@ test("getNavForRole & getMobileNavForRole expose the right menus and mobile nav 
   assert.ok(salesMobile.primary.some((item) => item.href === "/shift"));
 
   const productionMobile = getMobileNavForRole("STAFF_PRODUKSI");
-  assert.equal(productionMobile.needsMenu, false);
   assert.ok(productionMobile.primary.some((item) => item.href === "/produksi"));
+  assert.ok(productionMobile.primary.length <= MOBILE_SLOTS);
 
   const adminMobile = getMobileNavForRole("ADMIN");
   assert.equal(adminMobile.needsMenu, true);

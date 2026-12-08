@@ -134,6 +134,12 @@ export const navGroups: NavGroup[] = [
         mobileRoles: ["STAFF_PRODUKSI"],
         match: (p) => p === "/produksi" || p.startsWith("/produksi/"),
       },
+      {
+        href: "/admin/produksi/bahan-baku",
+        label: "Bahan baku",
+        icon: Boxes,
+        permission: "inventory:view",
+      },
     ],
   },
 

@@ -109,6 +109,27 @@ export const masterRequestStatusEnum = pgEnum("master_request_status", [
   "APPROVED",
   "REJECTED",
 ]);
+/** Kategori bahan baku dapur (Fase 2). */
+export const rawMaterialCategoryEnum = pgEnum("raw_material_category", [
+  "MAIN",
+  "CONSUMABLE",
+  "PACKAGING",
+]);
+/** Jenis mutasi stok bahan baku: belanja, pemakaian produksi, dan koreksi manual. */
+export const rawMaterialMovementTypeEnum = pgEnum("raw_material_movement_type", [
+  "PURCHASE",
+  "PURCHASE_VOID",
+  "PRODUCTION_USE",
+  "PRODUCTION_VOID",
+  "ADJUSTMENT",
+]);
+/** Nota belanja bahan mengikuti pola reversal: ACTIVE → VOID (tanpa hard-delete). */
+export const purchaseStatusEnum = pgEnum("purchase_status", ["ACTIVE", "VOID"]);
+/** Batch produksi mengikuti pola reversal: ACTIVE → VOID (tanpa hard-delete). */
+export const productionBatchStatusEnum = pgEnum("production_batch_status", [
+  "ACTIVE",
+  "VOID",
+]);
 
 export const users = pgTable(
   "users",
@@ -253,6 +274,221 @@ export const products = pgTable(
     index("products_business_unit_idx").on(table.businessUnitId),
     check("products_sell_price_non_negative", sql`${table.sellPrice} >= 0`),
     check("products_hpp_non_negative", sql`${table.hpp} >= 0`),
+  ],
+);
+
+/**
+ * Master bahan baku dapur (Fase 2). Stok & biaya disimpan dalam satuan pakai
+ * (`gram`, `ml`, `pcs`) agar pemakaian resep presisi; `purchaseUnit` +
+ * `conversionFactor` dipakai untuk menampilkan estimasi satuan beli.
+ * `businessUnitId` null berarti bahan bersama lintas unit usaha.
+ */
+export const rawMaterials = pgTable(
+  "raw_materials",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    category: rawMaterialCategoryEnum("category").notNull().default("MAIN"),
+    businessUnitId: uuid("business_unit_id").references(
+      () => businessUnits.id,
+      { onDelete: "restrict" },
+    ),
+    /** Satuan saat membeli, mis. `kg`, `jerigen`, `pack`. */
+    purchaseUnit: text("purchase_unit").notNull(),
+    /** Satuan pakai di resep/produksi, mis. `gram`, `ml`, `pcs`. */
+    usageUnit: text("usage_unit").notNull(),
+    /** Jumlah satuan pakai per 1 satuan beli, mis. 1000 untuk 1 kg = 1000 gram. */
+    conversionFactor: integer("conversion_factor").notNull().default(1),
+    /** Stok fisik dalam satuan pakai. */
+    stockQty: integer("stock_qty").notNull().default(0),
+    /** Ambang peringatan stok menipis dalam satuan pakai. */
+    minStockQty: integer("min_stock_qty").notNull().default(0),
+    /** Biaya rata-rata per 1 satuan pakai dalam sen rupiah (`100 = Rp 1`). */
+    avgUnitCostCents: integer("avg_unit_cost_cents").notNull().default(0),
+    isActive: boolean("is_active").notNull().default(true),
+    createdById: uuid("created_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("raw_materials_name_unique").on(sql`lower(${table.name})`),
+    index("raw_materials_business_unit_idx").on(table.businessUnitId),
+    index("raw_materials_category_idx").on(table.category),
+    check(
+      "raw_materials_conversion_factor_positive",
+      sql`${table.conversionFactor} > 0`,
+    ),
+    check("raw_materials_stock_non_negative", sql`${table.stockQty} >= 0`),
+    check(
+      "raw_materials_min_stock_non_negative",
+      sql`${table.minStockQty} >= 0`,
+    ),
+    check(
+      "raw_materials_avg_cost_non_negative",
+      sql`${table.avgUnitCostCents} >= 0`,
+    ),
+  ],
+);
+
+/** Resep/BOM aktif per produk (1 produk = 1 resep). */
+export const productRecipes = pgTable(
+  "product_recipes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    productId: uuid("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "cascade" }),
+    /** Jumlah unit produk jadi yang dihasilkan 1 kali masak resep ini. */
+    batchYield: integer("batch_yield").notNull().default(1),
+    notes: text("notes"),
+    updatedById: uuid("updated_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("product_recipes_product_unique").on(table.productId),
+    check("product_recipes_batch_yield_positive", sql`${table.batchYield} > 0`),
+  ],
+);
+
+export const productRecipeItems = pgTable(
+  "product_recipe_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    recipeId: uuid("recipe_id")
+      .notNull()
+      .references(() => productRecipes.id, { onDelete: "cascade" }),
+    rawMaterialId: uuid("raw_material_id")
+      .notNull()
+      .references(() => rawMaterials.id, { onDelete: "restrict" }),
+    /** Kebutuhan bahan dalam satuan pakai per 1 batch resep. */
+    qtyRequired: integer("qty_required").notNull(),
+  },
+  (table) => [
+    index("product_recipe_items_recipe_idx").on(table.recipeId),
+    index("product_recipe_items_material_idx").on(table.rawMaterialId),
+    uniqueIndex("product_recipe_items_recipe_material_unique").on(
+      table.recipeId,
+      table.rawMaterialId,
+    ),
+    check(
+      "product_recipe_items_qty_required_positive",
+      sql`${table.qtyRequired} > 0`,
+    ),
+  ],
+);
+
+/**
+ * Batch produksi harian dapur. `qtyRemaining` dipakai alokasi FIFO ke cabang.
+ * Biaya bahan dibebankan ke qty layak jual sehingga `unitHpp` mencerminkan
+ * tingkat reject riil.
+ */
+export const productionBatches = pgTable(
+  "production_batches",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    batchCode: text("batch_code").notNull(),
+    productId: uuid("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "restrict" }),
+    productionDate: timestamp("production_date", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    qtyProduced: integer("qty_produced").notNull(),
+    qtyRejected: integer("qty_rejected").notNull().default(0),
+    /** Sisa stok batch yang belum dialokasikan (FIFO). */
+    qtyRemaining: integer("qty_remaining").notNull(),
+    /** Total biaya bahan batch dalam rupiah. */
+    totalMaterialCost: integer("total_material_cost").notNull().default(0),
+    /** HPP per unit layak jual dalam rupiah. */
+    unitHpp: integer("unit_hpp").notNull().default(0),
+    note: text("note"),
+    status: productionBatchStatusEnum("status").notNull().default("ACTIVE"),
+    voidedAt: timestamp("voided_at", { withTimezone: true }),
+    voidedById: uuid("voided_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    voidReason: text("void_reason"),
+    createdById: uuid("created_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("production_batches_batch_code_unique").on(table.batchCode),
+    index("production_batches_product_idx").on(table.productId),
+    index("production_batches_production_date_idx").on(table.productionDate),
+    index("production_batches_status_date_idx").on(
+      table.status,
+      table.productionDate,
+    ),
+    check("production_batches_qty_produced_positive", sql`${table.qtyProduced} > 0`),
+    check(
+      "production_batches_qty_rejected_non_negative",
+      sql`${table.qtyRejected} >= 0`,
+    ),
+    check(
+      "production_batches_qty_remaining_valid",
+      sql`${table.qtyRemaining} >= 0 and ${table.qtyRemaining} <= ${table.qtyProduced}`,
+    ),
+    check(
+      "production_batches_total_material_cost_non_negative",
+      sql`${table.totalMaterialCost} >= 0`,
+    ),
+    check("production_batches_unit_hpp_non_negative", sql`${table.unitHpp} >= 0`),
+    check(
+      "production_batches_void_consistent",
+      sql`(${table.status} = 'VOID') = (${table.voidedAt} is not null and ${table.voidReason} is not null)`,
+    ),
+  ],
+);
+
+export const productionBatchMaterials = pgTable(
+  "production_batch_materials",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    batchId: uuid("batch_id")
+      .notNull()
+      .references(() => productionBatches.id, { onDelete: "cascade" }),
+    rawMaterialId: uuid("raw_material_id")
+      .notNull()
+      .references(() => rawMaterials.id, { onDelete: "restrict" }),
+    /** Pemakaian aktual dalam satuan pakai. */
+    qtyUsed: integer("qty_used").notNull(),
+    /** Snapshot biaya per satuan pakai dalam sen rupiah saat produksi. */
+    unitCostCents: integer("unit_cost_cents").notNull().default(0),
+    /** Total biaya bahan ini dalam rupiah. */
+    totalCost: integer("total_cost").notNull().default(0),
+  },
+  (table) => [
+    index("production_batch_materials_batch_idx").on(table.batchId),
+    index("production_batch_materials_material_idx").on(table.rawMaterialId),
+    check("production_batch_materials_qty_used_positive", sql`${table.qtyUsed} > 0`),
+    check(
+      "production_batch_materials_unit_cost_non_negative",
+      sql`${table.unitCostCents} >= 0`,
+    ),
+    check(
+      "production_batch_materials_total_cost_non_negative",
+      sql`${table.totalCost} >= 0`,
+    ),
   ],
 );
 
@@ -614,6 +850,11 @@ export const stockAllocationItems = pgTable(
     productId: uuid("product_id")
       .notNull()
       .references(() => products.id, { onDelete: "restrict" }),
+    /** Batch produksi asal barang (jejak FIFO); null untuk alokasi lama. */
+    productionBatchId: uuid("production_batch_id").references(
+      () => productionBatches.id,
+      { onDelete: "set null" },
+    ),
     /** Snapshot nama & harga saat alokasi dibuat. */
     productName: text("product_name").notNull(),
     unitPrice: integer("unit_price").notNull(),
@@ -626,6 +867,7 @@ export const stockAllocationItems = pgTable(
   },
   (table) => [
     index("stock_allocation_items_allocation_idx").on(table.allocationId),
+    index("stock_allocation_items_batch_idx").on(table.productionBatchId),
     uniqueIndex("stock_allocation_items_allocation_product_unique").on(
       table.allocationId,
       table.productId,
@@ -1048,6 +1290,162 @@ export const financeEntries = pgTable(
 );
 
 /**
+ * Nota belanja bahan baku. Satu nota berisi banyak item di
+ * `raw_material_purchase_items`; pembatalan memakai status `VOID` + alasan,
+ * bukan hard-delete, agar histori stok & kas tetap utuh.
+ */
+export const rawMaterialPurchases = pgTable(
+  "raw_material_purchases",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    purchaseDate: timestamp("purchase_date", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    supplierName: text("supplier_name"),
+    businessUnitId: uuid("business_unit_id").references(
+      () => businessUnits.id,
+      { onDelete: "restrict" },
+    ),
+    paymentMethod: financePaymentMethodEnum("payment_method")
+      .notNull()
+      .default("CASH"),
+    /** Total nota dalam rupiah. */
+    totalAmount: integer("total_amount").notNull(),
+    /** Key foto nota privat (`purchases/...`) bila diunggah. */
+    receiptPhotoKey: text("receipt_photo_key"),
+    /** Catatan kas otomatis yang dibuat dari belanja ini (bila dipilih). */
+    financeEntryId: uuid("finance_entry_id").references(
+      () => financeEntries.id,
+      { onDelete: "set null" },
+    ),
+    note: text("note"),
+    status: purchaseStatusEnum("status").notNull().default("ACTIVE"),
+    voidedAt: timestamp("voided_at", { withTimezone: true }),
+    voidedById: uuid("voided_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    voidReason: text("void_reason"),
+    createdById: uuid("created_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("raw_material_purchases_purchase_date_idx").on(table.purchaseDate),
+    index("raw_material_purchases_business_unit_idx").on(table.businessUnitId),
+    index("raw_material_purchases_status_date_idx").on(
+      table.status,
+      table.purchaseDate,
+    ),
+    check(
+      "raw_material_purchases_total_amount_positive",
+      sql`${table.totalAmount} > 0`,
+    ),
+    check(
+      "raw_material_purchases_void_consistent",
+      sql`(${table.status} = 'VOID') = (${table.voidedAt} is not null and ${table.voidReason} is not null)`,
+    ),
+  ],
+);
+
+export const rawMaterialPurchaseItems = pgTable(
+  "raw_material_purchase_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    purchaseId: uuid("purchase_id")
+      .notNull()
+      .references(() => rawMaterialPurchases.id, { onDelete: "cascade" }),
+    rawMaterialId: uuid("raw_material_id")
+      .notNull()
+      .references(() => rawMaterials.id, { onDelete: "restrict" }),
+    /** Jumlah dalam satuan beli. */
+    purchaseQty: integer("purchase_qty").notNull(),
+    /** `purchaseQty * conversionFactor` dalam satuan pakai. */
+    usageQty: integer("usage_qty").notNull(),
+    /** Total harga item dalam rupiah. */
+    totalCost: integer("total_cost").notNull(),
+    /** Biaya per 1 satuan pakai dalam sen rupiah. */
+    unitCostCents: integer("unit_cost_cents").notNull(),
+  },
+  (table) => [
+    index("raw_material_purchase_items_purchase_idx").on(table.purchaseId),
+    index("raw_material_purchase_items_material_idx").on(table.rawMaterialId),
+    check(
+      "raw_material_purchase_items_purchase_qty_positive",
+      sql`${table.purchaseQty} > 0`,
+    ),
+    check(
+      "raw_material_purchase_items_usage_qty_positive",
+      sql`${table.usageQty} > 0`,
+    ),
+    check(
+      "raw_material_purchase_items_total_cost_positive",
+      sql`${table.totalCost} > 0`,
+    ),
+    check(
+      "raw_material_purchase_items_unit_cost_non_negative",
+      sql`${table.unitCostCents} >= 0`,
+    ),
+  ],
+);
+
+/**
+ * Buku besar mutasi stok bahan baku. Setiap perubahan `raw_materials.stock_qty`
+ * wajib menghasilkan satu baris di sini agar kartu stok bisa direkonstruksi.
+ */
+export const rawMaterialMovements = pgTable(
+  "raw_material_movements",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    rawMaterialId: uuid("raw_material_id")
+      .notNull()
+      .references(() => rawMaterials.id, { onDelete: "restrict" }),
+    type: rawMaterialMovementTypeEnum("type").notNull(),
+    /** Positif menambah stok, negatif mengurangi; tidak boleh nol. */
+    qtyDelta: integer("qty_delta").notNull(),
+    /** Saldo satuan pakai setelah mutasi ini. */
+    balanceAfter: integer("balance_after").notNull(),
+    /** Biaya per satuan pakai saat mutasi (sen rupiah). */
+    unitCostCents: integer("unit_cost_cents").notNull().default(0),
+    /** Jenis dokumen sumber, mis. `PURCHASE`, `PRODUCTION_BATCH`, `MANUAL_ADJUSTMENT`. */
+    referenceType: text("reference_type"),
+    referenceId: text("reference_id"),
+    note: text("note"),
+    createdById: uuid("created_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("raw_material_movements_material_created_idx").on(
+      table.rawMaterialId,
+      table.createdAt,
+    ),
+    index("raw_material_movements_type_idx").on(table.type),
+    index("raw_material_movements_reference_idx").on(
+      table.referenceType,
+      table.referenceId,
+    ),
+    check("raw_material_movements_qty_delta_non_zero", sql`${table.qtyDelta} <> 0`),
+    check(
+      "raw_material_movements_balance_non_negative",
+      sql`${table.balanceAfter} >= 0`,
+    ),
+    check(
+      "raw_material_movements_unit_cost_non_negative",
+      sql`${table.unitCostCents} >= 0`,
+    ),
+  ],
+);
+
+/**
  * Catatan login gagal untuk pembatasan percobaan. `key` berbentuk
  * `id:<identifier>` atau `ip:<alamat>`. Baris lama dibersihkan otomatis.
  */
@@ -1113,3 +1511,13 @@ export type StockAllocationItem = typeof stockAllocationItems.$inferSelect;
 export type RestockRequest = typeof restockRequests.$inferSelect;
 export type MasterRequest = typeof masterRequests.$inferSelect;
 export type PaymentMethod = typeof paymentMethods.$inferSelect;
+export type RawMaterial = typeof rawMaterials.$inferSelect;
+export type RawMaterialPurchase = typeof rawMaterialPurchases.$inferSelect;
+export type RawMaterialPurchaseItem =
+  typeof rawMaterialPurchaseItems.$inferSelect;
+export type RawMaterialMovement = typeof rawMaterialMovements.$inferSelect;
+export type ProductRecipe = typeof productRecipes.$inferSelect;
+export type ProductRecipeItem = typeof productRecipeItems.$inferSelect;
+export type ProductionBatch = typeof productionBatches.$inferSelect;
+export type ProductionBatchMaterial =
+  typeof productionBatchMaterials.$inferSelect;

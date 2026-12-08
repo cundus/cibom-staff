@@ -22,6 +22,9 @@ export type Role = (typeof USER_ROLES)[number];
 export const PERMISSIONS = [
   "shift:operate",
   "production:view",
+  "production:operate",
+  "inventory:view",
+  "inventory:manage",
   "admin:dashboard",
   "reports:view",
   "approvals:manage",
@@ -62,7 +65,13 @@ export const ROLE_LEVELS: Record<Role, number> = {
  * urutan tampilan grup di UI; setiap permission muncul tepat satu kali.
  */
 export const PERMISSION_GROUPS: Record<string, readonly Permission[]> = {
-  "Operasional & Produksi": ["shift:operate", "production:view"],
+  "Operasional & Produksi": [
+    "shift:operate",
+    "production:view",
+    "production:operate",
+    "inventory:view",
+    "inventory:manage",
+  ],
   "Pantau & Laporan": ["admin:dashboard", "reports:view", "audit:view"],
   "Persetujuan & Koreksi": ["approvals:manage", "reversal:manage"],
   "Data Master & HPP": [
@@ -92,6 +101,24 @@ export const PERMISSION_META: Record<
   "production:view": {
     label: "Lihat ruang produksi",
     description: "Akses halaman produksi dan kebutuhan stok harian.",
+    group: "Operasional & Produksi",
+  },
+  "production:operate": {
+    label: "Operasikan produksi",
+    description:
+      "Mencatat dan membatalkan batch produksi harian beserta pemakaian bahan.",
+    group: "Operasional & Produksi",
+  },
+  "inventory:view": {
+    label: "Lihat inventori dapur",
+    description:
+      "Melihat stok bahan baku, pembelian, resep, dan riwayat mutasi stok.",
+    group: "Operasional & Produksi",
+  },
+  "inventory:manage": {
+    label: "Kelola inventori dapur",
+    description:
+      "Mengatur master bahan baku, belanja bahan, resep/BOM, dan stock opname.",
     group: "Operasional & Produksi",
   },
   "admin:dashboard": {
@@ -173,6 +200,9 @@ export const PERMISSION_META: Record<
 
 const ADMIN_PERMISSIONS: readonly Permission[] = [
   "production:view",
+  "production:operate",
+  "inventory:view",
+  "inventory:manage",
   "admin:dashboard",
   "reports:view",
   "approvals:manage",
@@ -194,7 +224,7 @@ const OWNER_PERMISSIONS: readonly Permission[] = [
 
 export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   STAFF_PENJUALAN: ["shift:operate"],
-  STAFF_PRODUKSI: ["production:view"],
+  STAFF_PRODUKSI: ["production:view", "production:operate", "inventory:view"],
   ADMIN: ADMIN_PERMISSIONS,
   OWNER: OWNER_PERMISSIONS,
   DEVELOPER: [
