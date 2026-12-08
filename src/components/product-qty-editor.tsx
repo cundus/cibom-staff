@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { Minus, Plus, Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/field";
-import { cn, formatRupiah } from "@/lib/format";
+import { cn, formatDate, formatNumber, formatRupiah } from "@/lib/format";
 
 export type AllocationProductOption = {
   id: string;
@@ -66,11 +66,17 @@ export function ProductQtyEditor({
   products,
   qty,
   onQtyChange,
+  kitchenStock,
   emptyMessage = "Produk tidak ditemukan",
 }: {
   products: AllocationProductOption[];
   qty: Record<string, number>;
   onQtyChange: (productId: string, value: number) => void;
+  /** Stok dapur per produk; bila diisi, tampilkan info FIFO non-blocking. */
+  kitchenStock?: Record<
+    string,
+    { qtyRemaining: number; oldestBatchDate: string }
+  >;
   emptyMessage?: string;
 }) {
   const [search, setSearch] = useState("");
@@ -110,6 +116,11 @@ export function ProductQtyEditor({
         <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
           {filtered.map((product) => {
             const value = qty[product.id] ?? 0;
+            const kitchenInfo = kitchenStock?.[product.id];
+            const kitchenQty = kitchenStock
+              ? (kitchenInfo?.qtyRemaining ?? 0)
+              : null;
+            const overStock = kitchenQty !== null && value > kitchenQty;
             return (
               <div
                 key={product.id}
@@ -127,6 +138,35 @@ export function ProductQtyEditor({
                   <p className="mt-0.5 truncate text-xs text-muted-foreground">
                     {product.category} · {formatRupiah(product.sellPrice)}
                   </p>
+                  {kitchenQty !== null ? (
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                      <span
+                        title={
+                          kitchenInfo
+                            ? `Batch tertua: ${formatDate(kitchenInfo.oldestBatchDate)}`
+                            : undefined
+                        }
+                      >
+                        <Badge
+                          tone={kitchenQty > 0 ? "success" : "neutral"}
+                          className="px-2 py-0.5 text-[11px]"
+                        >
+                          Stok dapur: {formatNumber(kitchenQty)} pcs
+                        </Badge>
+                      </span>
+                      {overStock ? (
+                        <span className="text-[11px] font-semibold text-[#8a6107]">
+                          Melebihi stok tercatat
+                        </span>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {overStock ? (
+                    <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+                      Tetap bisa disimpan; stok dapur yang ada dipotong FIFO dan
+                      selisihnya dicatat sebagai peringatan.
+                    </p>
+                  ) : null}
                 </div>
                 <div className="w-32 shrink-0">
                   <QtyStepper

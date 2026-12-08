@@ -10,9 +10,11 @@ import {
   formatStockQty,
   formatUnitCostCents,
   generateBatchCode,
+  generateReturnBatchCode,
   inventoryValueCents,
   isLowStock,
   parseRupiahToCents,
+  planFifoDeduction,
   rawMaterialCategoryLabel,
   scaleRecipeItemsForQty,
 } from "../src/lib/inventory";
@@ -25,6 +27,7 @@ import {
   rawMaterialPurchaseVoidSchema,
   rawMaterialSchema,
   rawMaterialUpdateSchema,
+  settlementReviewSchema,
 } from "../src/lib/validation";
 import {
   isProofFolder,
@@ -661,4 +664,154 @@ test("generateBatchCode memakai format PRD-YYYYMMDD-XXXXXX", () => {
   );
   const generated = generateBatchCode("2026-12-08");
   assert.match(generated, /^PRD-20261208-[0-9A-F]{6}$/);
+});
+
+// ---------------------------------------------------------------------------
+// P06 — Integrasi distribusi cabang FIFO & retur tutup shift
+// ---------------------------------------------------------------------------
+
+test("planFifoDeduction mengambil dari satu batch lebih dulu", () => {
+  assert.deepEqual(
+    planFifoDeduction([{ id: "batch-a", qtyRemaining: 10 }], 4),
+    {
+      deductions: [{ batchId: "batch-a", qty: 4 }],
+      primaryBatchId: "batch-a",
+      totalDeducted: 4,
+      shortfall: 0,
+    },
+  );
+});
+
+test("planFifoDeduction melintasi beberapa batch sesuai urutan FIFO", () => {
+  const batches = [
+    { id: "batch-a", qtyRemaining: 3 },
+    { id: "batch-b", qtyRemaining: 5 },
+    { id: "batch-c", qtyRemaining: 2 },
+  ];
+
+  assert.deepEqual(planFifoDeduction(batches, 6), {
+    deductions: [
+      { batchId: "batch-a", qty: 3 },
+      { batchId: "batch-b", qty: 3 },
+    ],
+    primaryBatchId: "batch-a",
+    totalDeducted: 6,
+    shortfall: 0,
+  });
+
+  assert.deepEqual(planFifoDeduction(batches, 10), {
+    deductions: [
+      { batchId: "batch-a", qty: 3 },
+      { batchId: "batch-b", qty: 5 },
+      { batchId: "batch-c", qty: 2 },
+    ],
+    primaryBatchId: "batch-a",
+    totalDeducted: 10,
+    shortfall: 0,
+  });
+});
+
+test("planFifoDeduction mencatat shortfall tanpa memblokir alokasi", () => {
+  assert.deepEqual(
+    planFifoDeduction(
+      [
+        { id: "batch-a", qtyRemaining: 3 },
+        { id: "batch-b", qtyRemaining: 5 },
+      ],
+      12,
+    ),
+    {
+      deductions: [
+        { batchId: "batch-a", qty: 3 },
+        { batchId: "batch-b", qty: 5 },
+      ],
+      primaryBatchId: "batch-a",
+      totalDeducted: 8,
+      shortfall: 4,
+    },
+  );
+});
+
+test("planFifoDeduction aman untuk stok 0 & batch kosong", () => {
+  assert.deepEqual(
+    planFifoDeduction(
+      [
+        { id: "batch-a", qtyRemaining: 0 },
+        { id: "batch-b", qtyRemaining: 0 },
+      ],
+      5,
+    ),
+    {
+      deductions: [],
+      primaryBatchId: null,
+      totalDeducted: 0,
+      shortfall: 5,
+    },
+  );
+
+  assert.deepEqual(planFifoDeduction([], 3), {
+    deductions: [],
+    primaryBatchId: null,
+    totalDeducted: 0,
+    shortfall: 3,
+  });
+});
+
+test("planFifoDeduction melewati batch kosong & menangani qty tidak valid", () => {
+  assert.deepEqual(
+    planFifoDeduction(
+      [
+        { id: "batch-a", qtyRemaining: 0 },
+        { id: "batch-b", qtyRemaining: 5 },
+      ],
+      2,
+    ),
+    {
+      deductions: [{ batchId: "batch-b", qty: 2 }],
+      primaryBatchId: "batch-b",
+      totalDeducted: 2,
+      shortfall: 0,
+    },
+  );
+
+  assert.deepEqual(planFifoDeduction([{ id: "batch-a", qtyRemaining: 5 }], 0), {
+    deductions: [],
+    primaryBatchId: null,
+    totalDeducted: 0,
+    shortfall: 0,
+  });
+});
+
+test("generateReturnBatchCode memakai format RET-YYYYMMDD-XXXXXX", () => {
+  assert.equal(
+    generateReturnBatchCode("2026-12-08", "a1b2c3"),
+    "RET-20261208-A1B2C3",
+  );
+  assert.equal(
+    generateReturnBatchCode("2026-12-08", "abc"),
+    "RET-20261208-ABC000",
+  );
+  const generated = generateReturnBatchCode("2026-12-08");
+  assert.match(generated, /^RET-20261208-[0-9A-F]{6}$/);
+});
+
+test("settlementReviewSchema mendukung returnToKitchen default true", () => {
+  const defaulted = settlementReviewSchema.safeParse({ actualSettlement: 0 });
+  assert.equal(defaulted.success, true);
+  if (defaulted.success) assert.equal(defaulted.data.returnToKitchen, true);
+
+  const optedOut = settlementReviewSchema.safeParse({
+    actualSettlement: 125_000,
+    returnToKitchen: false,
+  });
+  assert.equal(optedOut.success, true);
+  if (optedOut.success) assert.equal(optedOut.data.returnToKitchen, false);
+
+  assert.equal(
+    settlementReviewSchema.safeParse({
+      actualSettlement: 0,
+      returnToKitchen: "ya",
+    }).success,
+    false,
+  );
 });

@@ -29,6 +29,10 @@ import {
   assertStoredProductsAllowedForBusinessUnit,
 } from "./business-unit-products";
 import { ServiceError } from "./errors";
+import {
+  deductKitchenStockFifo,
+  restoreKitchenBatchQty,
+} from "./production-batches";
 
 type CreateAllocationInput = z.infer<typeof stockAllocationCreateSchema>;
 type OverrideAllocationInput = z.infer<typeof stockAllocationOverrideSchema>;
@@ -198,7 +202,38 @@ export async function createStockAllocation(
 
   return db.transaction(async (tx) => {
     const target = await assertAllocationTargets(tx, branchId, staffId);
-    const items = await loadProductSnapshots(tx, input.items, target);
+    const snapshots = await loadProductSnapshots(tx, input.items, target);
+
+    // FIFO non-blocking: stok dapur yang tercatat tetap dipotong walau kurang.
+    const fifoDeductions: {
+      productId: string;
+      productName: string;
+      requestedQty: number;
+      deductions: { batchId: string; qty: number }[];
+      primaryBatchId: string | null;
+      totalDeducted: number;
+      shortfall: number;
+    }[] = [];
+    const items: ((typeof snapshots)[number] & {
+      productionBatchId: string | null;
+    })[] = [];
+    for (const item of snapshots) {
+      const fifo = await deductKitchenStockFifo(
+        tx,
+        item.productId,
+        item.allocatedQty,
+      );
+      fifoDeductions.push({
+        productId: item.productId,
+        productName: item.productName,
+        requestedQty: item.allocatedQty,
+        deductions: fifo.deductions,
+        primaryBatchId: fifo.primaryBatchId,
+        totalDeducted: fifo.totalDeducted,
+        shortfall: fifo.shortfall,
+      });
+      items.push({ ...item, productionBatchId: fifo.primaryBatchId });
+    }
 
     const [allocation] = await tx
       .insert(stockAllocations)
@@ -244,6 +279,7 @@ export async function createStockAllocation(
           staffId,
           itemCount: items.length,
           items: auditItems(items),
+          fifoDeductions,
         },
       },
       tx,
@@ -403,6 +439,42 @@ export async function cancelStockAllocation(
       );
     }
 
+    const items = await tx
+      .select({
+        productId: stockAllocationItems.productId,
+        productionBatchId: stockAllocationItems.productionBatchId,
+        productName: stockAllocationItems.productName,
+        allocatedQty: stockAllocationItems.allocatedQty,
+      })
+      .from(stockAllocationItems)
+      .where(eq(stockAllocationItems.allocationId, id))
+      .for("update");
+
+    const restoredBatches: {
+      productId: string;
+      productName: string;
+      batchId: string;
+      batchCode: string;
+      restoredQty: number;
+    }[] = [];
+    for (const item of items) {
+      if (!item.productionBatchId) continue;
+      const restored = await restoreKitchenBatchQty(
+        tx,
+        item.productionBatchId,
+        item.allocatedQty,
+      );
+      if (restored) {
+        restoredBatches.push({
+          productId: item.productId,
+          productName: item.productName,
+          batchId: restored.id,
+          batchCode: restored.batchCode,
+          restoredQty: restored.addedQty,
+        });
+      }
+    }
+
     const cancelledAt = new Date();
     await tx
       .update(stockAllocations)
@@ -434,6 +506,7 @@ export async function cancelStockAllocation(
           resolveNote: reason,
           resolvedAt: cancelledAt.toISOString(),
           resolvedById: actorId,
+          fifoRestored: restoredBatches,
         },
       },
       tx,
@@ -444,6 +517,7 @@ export async function cancelStockAllocation(
       status: "CANCELLED" as const,
       resolvedAt: cancelledAt.toISOString(),
       reason,
+      restoredItems: restoredBatches.length,
     };
   });
 }

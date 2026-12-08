@@ -55,15 +55,18 @@ export function SettlementReviewActions({
   const [actualSettlement, setActualSettlement] = useState(closingCash);
   const [receivedDate, setReceivedDate] = useState(jakartaDateKey());
   const [note, setNote] = useState("");
+  const [returnToKitchen, setReturnToKitchen] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const blocked = pendingExpenses > 0 || pendingQrisSales > 0;
   const difference = actualSettlement - finalObligation;
+  const returnableQty = stockSummary?.physicalStockQty ?? 0;
 
   function openModal() {
     setActualSettlement(closingCash);
     setReceivedDate(jakartaDateKey());
     setNote("");
+    setReturnToKitchen(true);
     setError(null);
     setOpen(true);
   }
@@ -82,6 +85,7 @@ export function SettlementReviewActions({
         actualSettlement,
         receivedDate: receivedDate || undefined,
         note: note.trim() || undefined,
+        returnToKitchen,
       },
     });
     setSaving(false);
@@ -189,6 +193,32 @@ export function SettlementReviewActions({
                 </span>
               </div>
             </div>
+          ) : null}
+
+          {returnableQty > 0 ? (
+            <label
+              htmlFor={`settlement-return-${shiftId}`}
+              className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-line bg-[#fffaf3] px-3.5 py-3"
+            >
+              <input
+                id={`settlement-return-${shiftId}`}
+                type="checkbox"
+                checked={returnToKitchen}
+                onChange={(event) => setReturnToKitchen(event.target.checked)}
+                className="mt-0.5 size-4 shrink-0 accent-[#c05621]"
+              />
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold text-ink">
+                  Kembalikan sisa layak jual ({returnableQty} pcs) ke stok dapur
+                  (FIFO)
+                </span>
+                <span className="mt-0.5 block text-xs leading-relaxed text-muted-foreground">
+                  Dibuat sebagai batch retur ber-HPP moving average dan
+                  dikeluarkan lebih dulu saat distribusi berikutnya. Lewati bila
+                  sisa stok tidak benar-benar diterima dapur.
+                </span>
+              </span>
+            </label>
           ) : null}
 
           <Field

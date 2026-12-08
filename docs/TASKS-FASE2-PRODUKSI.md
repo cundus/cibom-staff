@@ -35,7 +35,7 @@ Acuan bisnis: [`future/brainstorm.md`](future/brainstorm.md) & [`future/client-q
 | P03 | 2 | Pencatatan Belanja Bahan Baku & Moving Average Cost (`/admin/produksi/pembelian`) | P1 | L | P02 | [x] |
 | P04 | 2 | Master Resep / BOM per Produk & Estimasi HPP (`/admin/produksi/resep`) | P1 | M | P02 | [x] |
 | P05 | 3 | Pencatatan Produksi Harian & Stock Batch di `/produksi` | P1 | L | P03, P04 | [x] |
-| P06 | 3 | Integrasi Distribusi Cabang (FIFO Batch) & Retur Tutup Shift ke Dapur | P1 | L | P05 | [ ] |
+| P06 | 3 | Integrasi Distribusi Cabang (FIFO Batch) & Retur Tutup Shift ke Dapur | P1 | L | P05 | [x] |
 | P07 | 4 | Kartu Stok Bahan Baku & Laporan Biaya Consumables per Pcs per Cabang | P2 | M | P03, P05 | [ ] |
 
 ---

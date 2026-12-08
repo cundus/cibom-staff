@@ -727,6 +727,11 @@ export const settlementReviewSchema = z.object({
     .max(500_000_000),
   note: z.string().trim().max(300, "Catatan maksimal 300 karakter").optional(),
   receivedDate: settlementReceivedDate,
+  /**
+   * Kembalikan sisa layak jual (`shift_stock.physicalStock`) ke stok dapur
+   * sebagai batch retur FIFO. Default aktif; admin bisa memilih tidak.
+   */
+  returnToKitchen: z.boolean().optional().default(true),
 });
 
 export const paymentMethodCodeSchema = z

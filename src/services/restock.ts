@@ -30,6 +30,7 @@ import {
   assertStoredProductsAllowedForBusinessUnit,
 } from "./business-unit-products";
 import { ServiceError } from "./errors";
+import { deductKitchenStockFifo } from "./production-batches";
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type RestockRequestInput = z.infer<typeof restockRequestCreateSchema>;
@@ -271,10 +272,42 @@ export async function sendRestockAllocation(
       input.items,
       branchUnit,
     );
-    const items = productsSnapshot.map((product, index) => ({
-      ...product,
-      allocatedQty: input.items[index].allocatedQty,
-    }));
+    // FIFO non-blocking: potong stok dapur yang tercatat, catat selisihnya.
+    const fifoDeductions: {
+      productId: string;
+      productName: string;
+      requestedQty: number;
+      deductions: { batchId: string; qty: number }[];
+      primaryBatchId: string | null;
+      totalDeducted: number;
+      shortfall: number;
+    }[] = [];
+    const items: ((typeof productsSnapshot)[number] & {
+      allocatedQty: number;
+      productionBatchId: string | null;
+    })[] = [];
+    for (const [index, product] of productsSnapshot.entries()) {
+      const allocatedQty = input.items[index].allocatedQty;
+      const fifo = await deductKitchenStockFifo(
+        tx,
+        product.productId,
+        allocatedQty,
+      );
+      fifoDeductions.push({
+        productId: product.productId,
+        productName: product.productName,
+        requestedQty: allocatedQty,
+        deductions: fifo.deductions,
+        primaryBatchId: fifo.primaryBatchId,
+        totalDeducted: fifo.totalDeducted,
+        shortfall: fifo.shortfall,
+      });
+      items.push({
+        ...product,
+        allocatedQty,
+        productionBatchId: fifo.primaryBatchId,
+      });
+    }
 
     const [allocation] = await tx
       .insert(stockAllocations)
@@ -303,6 +336,7 @@ export async function sendRestockAllocation(
       items.map((item) => ({
         allocationId: allocation.id,
         productId: item.productId,
+        productionBatchId: item.productionBatchId,
         productName: item.productName,
         unitPrice: item.unitPrice,
         unitHpp: item.unitHpp,
@@ -345,7 +379,9 @@ export async function sendRestockAllocation(
             productId: item.productId,
             productName: item.productName,
             allocatedQty: item.allocatedQty,
+            productionBatchId: item.productionBatchId,
           })),
+          fifoDeductions,
         },
       },
       tx,
@@ -369,6 +405,7 @@ export async function sendRestockAllocation(
         unitPrice: item.unitPrice,
         unitHpp: item.unitHpp,
         allocatedQty: item.allocatedQty,
+        productionBatchId: item.productionBatchId,
       })),
     };
   });

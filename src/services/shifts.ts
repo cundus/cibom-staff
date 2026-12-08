@@ -5,6 +5,7 @@ import {
   branches,
   businessUnits,
   expenseCategories,
+  productionBatches,
   products,
   restockRequests,
   shiftExpenses,
@@ -15,7 +16,8 @@ import {
   transactions,
 } from "@/db/schema";
 import { effectiveExpenseLimit } from "@/lib/expense-rules";
-import { formatRupiah } from "@/lib/format";
+import { formatRupiah, jakartaDateKey } from "@/lib/format";
+import { generateReturnBatchCode } from "@/lib/inventory";
 import { isProofKeyInFolder } from "@/lib/proof-image";
 import { calculateExpectedCash } from "@/lib/shift-cash";
 import type {
@@ -1151,6 +1153,8 @@ export async function verifyShiftSettlement(
       .select({
         id: shifts.id,
         status: shifts.status,
+        branchId: shifts.branchId,
+        openedAt: shifts.openedAt,
         openingCash: shifts.openingCash,
         settlementStatus: shifts.settlementStatus,
         actualSettlement: shifts.actualSettlement,
@@ -1232,6 +1236,137 @@ export async function verifyShiftSettlement(
       throw new ServiceError("Setoran shift ini baru saja diproses.", 409);
     }
 
+    // P06: sisa layak jual (physicalStock) dikembalikan ke stok dapur sebagai
+    // batch retur. `productionDate` memakai openedAt agar batch ini lebih tua
+    // dari produksi berikutnya dan keluar lebih dulu lewat FIFO.
+    const kitchenReturns: {
+      shiftId: string;
+      returnedItemCount: number;
+      returnedQty: number;
+      skippedDuplicate: boolean;
+      batches: {
+        batchId: string;
+        batchCode: string;
+        productId: string;
+        productName: string;
+        qty: number;
+      }[];
+    } = {
+      shiftId,
+      returnedItemCount: 0,
+      returnedQty: 0,
+      skippedDuplicate: false,
+      batches: [],
+    };
+
+    if (input.returnToKitchen !== false) {
+      const [existingReturn] = await tx
+        .select({ id: productionBatches.id })
+        .from(productionBatches)
+        .where(
+          and(
+            eq(productionBatches.status, "ACTIVE"),
+            sql`${productionBatches.note} like ${`%[RETUR-SHIFT:${shiftId}]%`}`,
+          ),
+        )
+        .limit(1);
+
+      if (existingReturn) {
+        // Shift pernah di-reopen lalu diverifikasi ulang: jangan buat batch ganda.
+        kitchenReturns.skippedDuplicate = true;
+      } else {
+        const returnRows = await tx
+          .select({
+            id: shiftStock.id,
+            productId: shiftStock.productId,
+            productName: shiftStock.productName,
+            physicalStock: shiftStock.physicalStock,
+            unitHpp: shiftStock.unitHpp,
+          })
+          .from(shiftStock)
+          .where(
+            and(
+              eq(shiftStock.shiftId, shiftId),
+              sql`${shiftStock.physicalStock} > 0`,
+              sql`${shiftStock.productId} is not null`,
+            ),
+          )
+          .orderBy(asc(shiftStock.sortOrder))
+          .for("update");
+
+        if (returnRows.length > 0) {
+          const [branch] = await tx
+            .select({ name: branches.name })
+            .from(branches)
+            .where(eq(branches.id, shift.branchId))
+            .limit(1);
+          const branchName = branch?.name ?? "cabang";
+          const dateKey = jakartaDateKey(shift.openedAt);
+          const note = `[RETUR-SHIFT:${shiftId}] Retur sisa layak jual dari cabang ${branchName}`;
+
+          for (const row of returnRows) {
+            const qty = Math.max(0, row.physicalStock ?? 0);
+            const productId = row.productId;
+            if (qty <= 0 || !productId) continue;
+
+            let batch: { id: string; batchCode: string } | undefined;
+            for (let attempt = 1; ; attempt += 1) {
+              try {
+                [batch] = await tx.transaction((savepoint) =>
+                  savepoint
+                    .insert(productionBatches)
+                    .values({
+                      batchCode: generateReturnBatchCode(dateKey),
+                      productId,
+                      productionDate: shift.openedAt,
+                      qtyProduced: qty,
+                      qtyRejected: 0,
+                      qtyRemaining: qty,
+                      totalMaterialCost: 0,
+                      unitHpp: row.unitHpp,
+                      note,
+                      createdById: adminId,
+                    })
+                    .returning({
+                      id: productionBatches.id,
+                      batchCode: productionBatches.batchCode,
+                    }),
+                );
+                break;
+              } catch (error) {
+                if (
+                  attempt < 3 &&
+                  isUniqueViolation(
+                    error,
+                    "production_batches_batch_code_unique",
+                  )
+                ) {
+                  continue;
+                }
+                throw error;
+              }
+            }
+            if (!batch) {
+              throw new ServiceError(
+                "Gagal membuat batch retur stok dapur. Coba verifikasi ulang.",
+                409,
+              );
+            }
+
+            kitchenReturns.batches.push({
+              batchId: batch.id,
+              batchCode: batch.batchCode,
+              productId,
+              productName: row.productName,
+              qty,
+            });
+            kitchenReturns.returnedItemCount += 1;
+            kitchenReturns.returnedQty += qty;
+          }
+        }
+      }
+    }
+
     await recordAudit(
       {
         actorId: adminId,
@@ -1258,6 +1393,7 @@ export async function verifyShiftSettlement(
             updated.settlementReceivedDate?.toISOString() ?? null,
           settlementNote: updated.settlementNote,
           finalObligation,
+          kitchenReturns,
         },
       },
       tx,
@@ -1270,6 +1406,7 @@ export async function verifyShiftSettlement(
       settledAt: updated.settledAt?.toISOString() ?? null,
       settlementReceivedDate:
         updated.settlementReceivedDate?.toISOString() ?? null,
+      kitchenReturns,
     };
   });
 }

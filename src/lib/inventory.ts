@@ -217,6 +217,14 @@ export function computeProductMovingAverageHpp(
   return Math.round((qty * hpp + addedCost) / totalQty);
 }
 
+/** Suffix 6 karakter hex untuk kode batch; deterministik bila diisi manual. */
+function batchCodeSuffix(randomSuffix?: string) {
+  return (randomSuffix ?? crypto.randomUUID().replaceAll("-", ""))
+    .toUpperCase()
+    .slice(0, 6)
+    .padEnd(6, "0");
+}
+
 /**
  * Kode batch unik `PRD-YYYYMMDD-XXXXXX`. `randomSuffix` bisa diisi pada unit
  * test; secara default memakai 6 karakter hex acak dari UUID.
@@ -225,12 +233,77 @@ export function generateBatchCode(
   dateKey: string,
   randomSuffix?: string,
 ): string {
-  const digits = dateKey.replaceAll("-", "");
-  const suffix = (randomSuffix ?? crypto.randomUUID().replaceAll("-", ""))
-    .toUpperCase()
-    .slice(0, 6)
-    .padEnd(6, "0");
-  return `PRD-${digits}-${suffix}`;
+  return `PRD-${dateKey.replaceAll("-", "")}-${batchCodeSuffix(randomSuffix)}`;
+}
+
+/** Kode batch retur sisa layak jual `RET-YYYYMMDD-XXXXXX` (P06). */
+export function generateReturnBatchCode(
+  dateKey: string,
+  randomSuffix?: string,
+): string {
+  return `RET-${dateKey.replaceAll("-", "")}-${batchCodeSuffix(randomSuffix)}`;
+}
+
+export type FifoBatchInput = {
+  id: string;
+  qtyRemaining: number;
+};
+
+export type FifoDeduction = {
+  batchId: string;
+  qty: number;
+};
+
+export type FifoPlan = {
+  deductions: FifoDeduction[];
+  /** Batch pertama yang terpotong (asal barang untuk jejak distribusi). */
+  primaryBatchId: string | null;
+  totalDeducted: number;
+  /** Kekurangan stok dapur; non-blocking untuk operasional outlet. */
+  shortfall: number;
+};
+
+/**
+ * Rencanakan pemotongan stok dapur FIFO dari batch tertua ke termuda.
+ *
+ * Urutan array `batches` dianggap sudah FIFO (service mengurutkan
+ * `productionDate ASC, createdAt ASC`). Batch dengan sisa 0 dilewati. Bila
+ * stok tidak cukup, `shortfall` diisi selisihnya agar pemanggil tetap boleh
+ * melanjutkan alokasi (non-blocking).
+ */
+export function planFifoDeduction(
+  batches: readonly FifoBatchInput[],
+  requestedQty: number,
+): FifoPlan {
+  const requested = Math.max(0, Math.round(Number(requestedQty) || 0));
+  const deductions: FifoDeduction[] = [];
+  let remaining = requested;
+
+  if (requested > 0) {
+    for (const batch of batches) {
+      if (remaining <= 0) break;
+      const available = Math.max(
+        0,
+        Math.round(Number(batch.qtyRemaining) || 0),
+      );
+      if (available <= 0) continue;
+      const qty = Math.min(available, remaining);
+      deductions.push({ batchId: batch.id, qty });
+      remaining -= qty;
+    }
+  }
+
+  const totalDeducted = deductions.reduce(
+    (total, deduction) => total + deduction.qty,
+    0,
+  );
+
+  return {
+    deductions,
+    primaryBatchId: deductions[0]?.batchId ?? null,
+    totalDeducted,
+    shortfall: Math.max(0, requested - totalDeducted),
+  };
 }
 
 /** Ubah input rupiah desimal (`"12,5"`, `"12.5"`, `12`) menjadi sen. */

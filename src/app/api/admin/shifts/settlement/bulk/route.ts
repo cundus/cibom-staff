@@ -29,6 +29,7 @@ export const POST = withRouteErrors(async function POST(request: Request) {
         actualSettlement: item.actualSettlement,
         receivedDate: parsed.data.receivedDate,
         note: parsed.data.note,
+        returnToKitchen: true,
       });
     },
   );

@@ -12,6 +12,7 @@ import {
 import {
   computeProductMovingAverageHpp,
   generateBatchCode,
+  planFifoDeduction,
 } from "@/lib/inventory";
 import { jakartaDateKey } from "@/lib/format";
 import type {
@@ -28,6 +29,8 @@ import { isUniqueViolation, ServiceError } from "./errors";
 
 type ProductionBatchInput = z.infer<typeof productionBatchCreateSchema>;
 type ProductionBatchVoidInput = z.infer<typeof productionBatchVoidSchema>;
+
+type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 const BATCH_CODE_CONSTRAINT = "production_batches_batch_code_unique";
 const BATCH_CODE_ATTEMPTS = 3;
@@ -350,6 +353,111 @@ export async function createProductionBatch(
       items,
     };
   });
+}
+
+/**
+ * Potong stok dapur FIFO untuk satu produk (P06). Batch dikunci `FOR UPDATE`
+ * dan diambil dari yang tertua (`productionDate`, lalu `createdAt`). Bila stok
+ * kurang, sisa yang ada tetap dipotong dan `shortfall` dikembalikan — alokasi
+ * ke cabang sengaja tidak diblokir agar operasional outlet tidak macet.
+ */
+export async function deductKitchenStockFifo(
+  tx: Transaction,
+  productId: string,
+  requestedQty: number,
+) {
+  const requested = Math.max(0, Math.round(Number(requestedQty) || 0));
+  if (requested <= 0) {
+    return {
+      deductions: [] as { batchId: string; qty: number }[],
+      primaryBatchId: null,
+      totalDeducted: 0,
+      shortfall: 0,
+    };
+  }
+
+  const batches = await tx
+    .select({
+      id: productionBatches.id,
+      qtyRemaining: productionBatches.qtyRemaining,
+    })
+    .from(productionBatches)
+    .where(
+      and(
+        eq(productionBatches.productId, productId),
+        eq(productionBatches.status, "ACTIVE"),
+        sql`${productionBatches.qtyRemaining} > 0`,
+      ),
+    )
+    .orderBy(
+      asc(productionBatches.productionDate),
+      asc(productionBatches.createdAt),
+    )
+    .for("update");
+
+  const plan = planFifoDeduction(batches, requested);
+
+  for (const deduction of plan.deductions) {
+    await tx
+      .update(productionBatches)
+      .set({
+        qtyRemaining: sql`${productionBatches.qtyRemaining} - ${deduction.qty}`,
+        updatedAt: new Date(),
+      })
+      .where(eq(productionBatches.id, deduction.batchId));
+  }
+
+  return plan;
+}
+
+/**
+ * Kembalikan qty ke batch dapur saat alokasi PENDING dibatalkan (P06).
+ * Batch VOID / tidak ditemukan dilewati; qty tidak pernah melebihi
+ * `qtyProduced` agar stok tidak fiktif.
+ */
+export async function restoreKitchenBatchQty(
+  tx: Transaction,
+  batchId: string,
+  qtyToRestore: number,
+) {
+  const qty = Math.max(0, Math.round(Number(qtyToRestore) || 0));
+  if (qty <= 0) return null;
+
+  const [batch] = await tx
+    .select({
+      id: productionBatches.id,
+      status: productionBatches.status,
+      qtyProduced: productionBatches.qtyProduced,
+      qtyRemaining: productionBatches.qtyRemaining,
+    })
+    .from(productionBatches)
+    .where(eq(productionBatches.id, batchId))
+    .for("update")
+    .limit(1);
+
+  if (!batch || batch.status !== "ACTIVE") return null;
+
+  const nextQtyRemaining = Math.min(
+    batch.qtyProduced,
+    batch.qtyRemaining + qty,
+  );
+
+  const [updated] = await tx
+    .update(productionBatches)
+    .set({ qtyRemaining: nextQtyRemaining, updatedAt: new Date() })
+    .where(eq(productionBatches.id, batchId))
+    .returning({
+      id: productionBatches.id,
+      batchCode: productionBatches.batchCode,
+      qtyProduced: productionBatches.qtyProduced,
+      qtyRemaining: productionBatches.qtyRemaining,
+    });
+
+  return {
+    ...updated,
+    previousQtyRemaining: batch.qtyRemaining,
+    addedQty: nextQtyRemaining - batch.qtyRemaining,
+  };
 }
 
 /**

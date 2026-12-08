@@ -57,6 +57,12 @@ type ProductOption = {
   businessUnitName?: string | null;
 };
 
+/** Ringkasan stok dapur per produk untuk badge & peringatan non-blocking (P06). */
+export type KitchenStockMap = Record<
+  string,
+  { qtyRemaining: number; oldestBatchDate: string }
+>;
+
 type Filters = {
   date: string;
   status: "" | AllocationStatus;
@@ -72,6 +78,7 @@ type AllocationsManagerProps = {
   branches: BranchOption[];
   staff: StaffOption[];
   products: ProductOption[];
+  kitchenStockMap: KitchenStockMap;
 };
 
 const STATUS_OPTIONS: { value: "" | AllocationStatus; label: string }[] = [
@@ -112,6 +119,24 @@ function StatusBadge({ status }: { status: AllocationStatus }) {
     <Badge tone={meta.tone} className="px-2 py-0.5 text-xs">
       {meta.label}
     </Badge>
+  );
+}
+
+/** Badge kode batch dapur asal barang (jejak FIFO, P06). */
+function ProductionBatchBadges({ codes }: { codes?: string[] | null }) {
+  if (!codes || codes.length === 0) return null;
+  return (
+    <div className="mt-1 flex flex-wrap gap-1">
+      {codes.map((code) => (
+        <Badge
+          key={code}
+          tone="outline"
+          className="px-1.5 py-0.5 text-[10px] font-mono"
+        >
+          {code}
+        </Badge>
+      ))}
+    </div>
   );
 }
 
@@ -163,6 +188,7 @@ export function AllocationsManager({
   branches,
   staff,
   products,
+  kitchenStockMap,
 }: AllocationsManagerProps) {
   const router = useRouter();
   const [filters, setFilters] = useState<Filters>({
@@ -1038,6 +1064,9 @@ export function AllocationsManager({
                         {row.itemCount} produk ·{" "}
                         {formatNumber(row.totalAllocatedQty)} pcs
                       </p>
+                      <ProductionBatchBadges
+                        codes={row.productionBatchCodes}
+                      />
                     </div>
                     <StatusBadge status={row.status} />
                   </div>
@@ -1089,6 +1118,9 @@ export function AllocationsManager({
                         <span className="block text-xs text-muted-foreground">
                           {formatNumber(row.totalAllocatedQty)} pcs
                         </span>
+                        <ProductionBatchBadges
+                          codes={row.productionBatchCodes}
+                        />
                       </td>
                       <td className="px-4 py-3">
                         <StatusBadge status={row.status} />
@@ -1294,6 +1326,7 @@ export function AllocationsManager({
             )}
             <ProductQtyEditor
               products={createProducts}
+              kitchenStock={kitchenStockMap}
               qty={createQty}
               onQtyChange={(productId, value) =>
                 setCreateQty((current) => ({ ...current, [productId]: value }))
@@ -1585,6 +1618,7 @@ export function AllocationsManager({
             ) : null}
             <ProductQtyEditor
               products={sendProducts}
+              kitchenStock={kitchenStockMap}
               qty={sendQty}
               onQtyChange={(productId, value) =>
                 setSendQty((current) => ({ ...current, [productId]: value }))

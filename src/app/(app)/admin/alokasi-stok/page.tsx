@@ -5,6 +5,7 @@ import {
   getStaffOptions,
 } from "@/queries";
 import { listAllocationsForAdmin } from "@/queries/allocations";
+import { getKitchenStockSummary } from "@/queries/production-batches";
 import {
   getOpenShiftOptionsForRestock,
   listPendingRestockRequests,
@@ -21,15 +22,33 @@ export default async function AllocationStockPage() {
   await requirePermission("approvals:manage");
   const today = jakartaDateKey();
 
-  const [allocations, branches, staff, products, restockRequests, openShifts] =
-    await Promise.all([
+  const [
+    allocations,
+    branches,
+    staff,
+    products,
+    restockRequests,
+    openShifts,
+    kitchenStock,
+  ] = await Promise.all([
       listAllocationsForAdmin({ date: today }),
       getBranchOptions(),
       getStaffOptions(),
       getProductOptions(),
       listPendingRestockRequests(),
       getOpenShiftOptionsForRestock(),
+      getKitchenStockSummary(),
     ]);
+
+  const kitchenStockMap = Object.fromEntries(
+    kitchenStock.map((row) => [
+      row.productId,
+      {
+        qtyRemaining: row.totalQty,
+        oldestBatchDate: row.oldestProductionDate,
+      },
+    ]),
+  );
 
   return (
     <AllocationsManager
@@ -40,6 +59,7 @@ export default async function AllocationStockPage() {
       branches={branches}
       staff={staff}
       products={products}
+      kitchenStockMap={kitchenStockMap}
     />
   );
 }

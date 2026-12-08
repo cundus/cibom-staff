@@ -15,6 +15,7 @@ import { db } from "@/db";
 import {
   branches,
   businessUnits,
+  productionBatches,
   products,
   stockAllocationItems,
   stockAllocations,
@@ -90,6 +91,20 @@ export async function listAllocationsForAdmin(
         from ${stockAllocationItems}
         where ${stockAllocationItems.allocationId} = ${stockAllocations.id}
       )`.mapWith(Number),
+      /**
+       * Kode batch dapur asal barang (jejak FIFO, P06). Satu alokasi bisa
+       * mengambil dari beberapa batch; badge di UI menampilkan semuanya.
+       */
+      productionBatchCodes: sql<string[]>`(
+        select coalesce(
+          array_agg(distinct ${productionBatches.batchCode} order by ${productionBatches.batchCode}),
+          '{}'
+        )
+        from ${stockAllocationItems}
+        inner join ${productionBatches}
+          on ${productionBatches.id} = ${stockAllocationItems.productionBatchId}
+        where ${stockAllocationItems.allocationId} = ${stockAllocations.id}
+      )`,
     })
     .from(stockAllocations)
     .leftJoin(branches, eq(branches.id, stockAllocations.branchId))
@@ -247,10 +262,16 @@ export async function getAllocationDetail(id: string) {
       allocatedQty: stockAllocationItems.allocatedQty,
       reportedQty: stockAllocationItems.reportedQty,
       approvedQty: stockAllocationItems.approvedQty,
+      productionBatchId: stockAllocationItems.productionBatchId,
+      productionBatchCode: productionBatches.batchCode,
     })
     .from(stockAllocationItems)
     .leftJoin(products, eq(products.id, stockAllocationItems.productId))
     .leftJoin(businessUnits, eq(businessUnits.id, products.businessUnitId))
+    .leftJoin(
+      productionBatches,
+      eq(productionBatches.id, stockAllocationItems.productionBatchId),
+    )
     .where(eq(stockAllocationItems.allocationId, id))
     .orderBy(asc(stockAllocationItems.productName));
 
