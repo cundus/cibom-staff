@@ -1,6 +1,6 @@
 # Roadmap CIBOM Staff
 
-Terakhir diperbarui: 5 Desember 2026.
+Terakhir diperbarui: 8 Desember 2026.
 
 Dokumen ini berisi rencana pelengkapan fitur dan struktur navigasi yang dituju. Urutan fase mengikuti risiko bisnis: tutup celah kerugian dulu (lihat [`AUDIT-FRAUD.md`](AUDIT-FRAUD.md)), perkuat operasional harian, lalu bangun modul produksi dapur dan akuntansi end-to-end.
 
@@ -62,6 +62,7 @@ Sumber: [`AUDIT-FRAUD.md`](AUDIT-FRAUD.md) & [`TASKS-FASE1-HARDENING.md`](TASKS-
 - [x] **Pagination** detail shift (`/shifts/[id]`, hapus batas 200 transaksi) & halaman laporan (`H11`).
 - [x] **Void / koreksi transaksi** dengan alasan dan persetujuan (`TASKS-REVERSAL` R02–R10).
 - [x] **Kelengkapan laporan** (`LAPORAN-TRACKER.md` L01–L16, termasuk L15 foto bukti di `H01`–`H02`).
+- [x] **Dukungan multi unit usaha** (`M01`–`M07`): Cimol, Jasuke, dan unit baru dalam 1 aplikasi — master unit usaha & relasi cabang/produk, isolasi produk di alokasi/shift/POS, filter Unit Usaha di dashboard, laporan, persetujuan, serta Laba Rugi Kasar, Arus Kas, dan Buku Kas Umum. Lihat [`TASKS-MULTI-BUSINESS-UNIT.md`](TASKS-MULTI-BUSINESS-UNIT.md).
 - [ ] **Penugasan staff ke cabang** (opsional: batasi staff hanya bisa membuka shift di cabang tertentu selain via alokasi).
 - [ ] **Kategori produk terkelola** (tabel sendiri, bukan teks bebas).
 - [ ] **Harga per cabang** (opsional) dan riwayat perubahan harga.

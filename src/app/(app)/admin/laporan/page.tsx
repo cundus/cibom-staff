@@ -67,6 +67,7 @@ export default async function ReportsPage({
     to?: string;
     branchId?: string;
     staffId?: string;
+    businessUnitId?: string;
   }>;
 }) {
   await requirePermission("reports:view");
@@ -102,12 +103,16 @@ export default async function ReportsPage({
   const selectedStaff = data.staffOptions.find(
     (staff) => staff.id === filters.staffId,
   );
+  const selectedUnit = data.businessUnitOptions.find(
+    (unit) => unit.id === filters.businessUnitId,
+  );
   const context = {
     filters,
     today,
     rangeWarning,
     branchOptions: data.branchOptions,
     staffOptions: data.staffOptions,
+    businessUnitOptions: data.businessUnitOptions,
   };
   const detail = (slug: string) => `${PATHNAME}/${slug}?${filterQuery}`;
 
@@ -152,7 +157,7 @@ export default async function ReportsPage({
             />
           }
           hint={
-            selectedBranch || selectedStaff
+            selectedBranch || selectedStaff || selectedUnit
               ? "Sesuai filter aktif"
               : "Semua cabang"
           }
@@ -677,7 +682,8 @@ export default async function ReportsPage({
 
       <div className="flex items-center justify-between border-t border-line/80 pt-3 text-xs text-muted-foreground">
         <span>
-          Laporan untuk {selectedBranch?.name ?? "semua cabang"} ·{" "}
+          Laporan untuk {selectedUnit?.name ?? "semua unit"} ·{" "}
+          {selectedBranch?.name ?? "semua cabang"} ·{" "}
           {selectedStaff?.name ?? "semua staff"}
         </span>
         <Link

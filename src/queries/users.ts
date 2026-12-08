@@ -1,6 +1,7 @@
 import { and, desc, eq, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { shifts, users } from "@/db/schema";
+import { branchUnitCondition } from "./shared";
 import {
   canManageUserRole,
   type Permission,
@@ -64,11 +65,24 @@ export async function getStaffOptions() {
     .orderBy(users.name);
 }
 
-export async function countActiveStaff() {
+export async function countActiveStaff(businessUnitId?: string) {
+  const clauses = [
+    eq(users.role, "STAFF_PENJUALAN"),
+    eq(users.isActive, true),
+  ];
+  if (businessUnitId) {
+    clauses.push(
+      sql`exists (
+        select 1 from ${shifts}
+        where ${shifts.staffId} = ${users.id}
+          and ${branchUnitCondition(shifts.branchId, businessUnitId)}
+      )`,
+    );
+  }
   const [row] = await db
     .select({ count: sql<number>`count(*)`.mapWith(Number) })
     .from(users)
-    .where(and(eq(users.role, "STAFF_PENJUALAN"), eq(users.isActive, true)));
+    .where(and(...clauses));
   return row?.count ?? 0;
 }
 

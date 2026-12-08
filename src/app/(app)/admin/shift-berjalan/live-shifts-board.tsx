@@ -19,6 +19,11 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { AllocationAnomalyBadges } from "@/components/allocation-anomaly-badges";
+import { BusinessUnitBadge } from "@/components/business-unit-badge";
+import {
+  BusinessUnitFilter,
+  type BusinessUnitFilterOption,
+} from "@/components/business-unit-filter";
 import { ForceCloseShiftDialog } from "@/components/force-close-shift-dialog";
 import {
   ProductQtyEditor,
@@ -45,6 +50,8 @@ import type { LiveOpenShift } from "@/queries/live-shifts";
 type LiveShiftsBoardProps = {
   initialShifts: LiveOpenShift[];
   products: AllocationProductOption[];
+  businessUnits: BusinessUnitFilterOption[];
+  businessUnitId?: string;
   updatedAtLabel: string;
   canManageApprovals: boolean;
   canManageReversal: boolean;
@@ -58,6 +65,8 @@ function stockTone(remaining: number) {
 export function LiveShiftsBoard({
   initialShifts,
   products,
+  businessUnits,
+  businessUnitId,
   updatedAtLabel,
   canManageApprovals,
   canManageReversal,
@@ -77,12 +86,17 @@ export function LiveShiftsBoard({
       .sort((a, b) => a.name.localeCompare(b.name, "id"));
   }, [initialShifts]);
 
+  // Cabang lama bisa tidak ada lagi setelah filter unit berubah.
+  const activeBranchId = branchOptions.some((branch) => branch.id === branchId)
+    ? branchId
+    : "";
+
   const shifts = useMemo(
     () =>
-      branchId
-        ? initialShifts.filter((shift) => shift.branchId === branchId)
+      activeBranchId
+        ? initialShifts.filter((shift) => shift.branchId === activeBranchId)
         : initialShifts,
-    [branchId, initialShifts],
+    [activeBranchId, initialShifts],
   );
 
   const summary = useMemo(() => {
@@ -210,7 +224,7 @@ export function LiveShiftsBoard({
           icon={<Activity className="size-4" />}
           accent="leaf"
           hint={
-            branchId
+            activeBranchId
               ? `Difilter dari ${initialShifts.length} shift`
               : `${summary.transactions} transaksi berjalan`
           }
@@ -242,25 +256,32 @@ export function LiveShiftsBoard({
       </div>
 
       <section className="card flex flex-col gap-3 p-3.5 sm:flex-row sm:items-end sm:justify-between sm:p-4">
-        <div className="w-full sm:max-w-xs">
-          <Field label="Filter cabang" htmlFor="live-branch-filter" optional>
-            <Select
-              id="live-branch-filter"
-              value={branchId}
-              onChange={(event) => setBranchId(event.target.value)}
-            >
-              <option value="">Semua cabang ({initialShifts.length})</option>
-              {branchOptions.map((branch) => (
-                <option key={branch.id} value={branch.id}>
-                  {branch.name}
-                </option>
-              ))}
-            </Select>
-          </Field>
+        <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-end">
+          <BusinessUnitFilter
+            options={businessUnits}
+            value={businessUnitId}
+            className="min-h-11"
+          />
+          <div className="w-full sm:max-w-xs">
+            <Field label="Filter cabang" htmlFor="live-branch-filter" optional>
+              <Select
+                id="live-branch-filter"
+                value={activeBranchId}
+                onChange={(event) => setBranchId(event.target.value)}
+              >
+                <option value="">Semua cabang ({initialShifts.length})</option>
+                {branchOptions.map((branch) => (
+                  <option key={branch.id} value={branch.id}>
+                    {branch.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          </div>
         </div>
         <p className="text-xs text-muted-foreground">
           Menampilkan {shifts.length} shift
-          {branchId ? " di cabang terpilih" : " dari semua cabang"}.
+          {activeBranchId ? " di cabang terpilih" : " dari semua cabang"}.
         </p>
       </section>
 
@@ -442,7 +463,8 @@ function LiveShiftCard({
               <p className="truncate font-display text-base font-bold text-ink">
                 {shift.branchName}
               </p>
-              <p className="mt-0.5 flex items-center gap-1 truncate text-xs text-muted-foreground">
+              <p className="mt-0.5 flex flex-wrap items-center gap-1 truncate text-xs text-muted-foreground">
+                <BusinessUnitBadge name={shift.businessUnitName} />
                 <UserRound className="size-3 shrink-0" />
                 {shift.staffName}
               </p>

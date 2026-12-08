@@ -11,6 +11,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { DataTable, type DataTableColumn } from "@/components/data-table";
+import { ReportEntityFilterFields } from "@/components/report-entity-filter";
 import { ReportMobileNav } from "@/components/report-mobile-nav";
 import { buttonClass } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
@@ -153,11 +154,13 @@ export default async function ReportMonthlyPage({
   await requirePermission("reports:view");
   const params = await searchParams;
   const context = await getReportContext(params);
-  const { filters, branchOptions, staffOptions, today } = context;
+  const { filters, branchOptions, staffOptions, businessUnitOptions, today } =
+    context;
   const { year, years } = await getMonthlyYearOptions(firstValue(params.tahun), today);
   const months = await getMonthlyReport(year, {
     branchId: filters.branchId,
     staffId: filters.staffId,
+    businessUnitId: filters.businessUnitId,
   });
   const currentMonth = today.slice(0, 7);
   const maxSales = Math.max(...months.map((m) => m.totalSales), 1);
@@ -197,14 +200,17 @@ export default async function ReportMonthlyPage({
   const exportParams = new URLSearchParams(query);
   exportParams.set("type", "bulanan");
   exportParams.set("tahun", String(year));
-  const isFiltered = Boolean(filters.branchId || filters.staffId);
+  const isFiltered = Boolean(
+    filters.branchId || filters.staffId || filters.businessUnitId,
+  );
   const activeFilterLabel =
     [
+      businessUnitOptions.find((unit) => unit.id === filters.businessUnitId)?.name,
       branchOptions.find((branch) => branch.id === filters.branchId)?.name,
       staffOptions.find((staff) => staff.id === filters.staffId)?.name,
     ]
       .filter(Boolean)
-      .join(" · ") || "Semua cabang & staff";
+      .join(" · ") || "Semua unit, cabang & staff";
 
   return (
     <div className="space-y-5 animate-fade-up sm:space-y-6">
@@ -243,7 +249,7 @@ export default async function ReportMonthlyPage({
           <form
             method="get"
             action={PATHNAME}
-            className="mt-3 hidden gap-2.5 group-open:grid sm:mt-0 sm:grid sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_auto]"
+            className="mt-3 hidden gap-2.5 group-open:grid sm:mt-0 sm:grid sm:grid-cols-2 lg:grid-cols-[repeat(4,minmax(0,1fr))_auto]"
           >
             {/* Rentang tanggal laporan lain tetap dibawa saat pindah halaman. */}
             <input type="hidden" name="from" value={filters.fromKey} />
@@ -265,24 +271,12 @@ export default async function ReportMonthlyPage({
                 ))}
               </select>
             </div>
-            <div>
-              <label htmlFor="branchId" className="mb-1 block text-xs font-semibold text-muted-foreground">
-                Cabang
-              </label>
-              <select
-                id="branchId"
-                name="branchId"
-                defaultValue={filters.branchId ?? ""}
-                className="input-base rounded-lg pr-8"
-              >
-                <option value="">Semua cabang</option>
-                {branchOptions.map((branch) => (
-                  <option key={branch.id} value={branch.id}>
-                    {branch.name}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <ReportEntityFilterFields
+              businessUnits={businessUnitOptions}
+              branches={branchOptions}
+              initialBusinessUnitId={filters.businessUnitId}
+              initialBranchId={filters.branchId}
+            />
             <div>
               <label htmlFor="staffId" className="mb-1 block text-xs font-semibold text-muted-foreground">
                 Staff

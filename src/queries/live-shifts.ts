@@ -2,6 +2,7 @@ import { and, asc, eq, lte, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   branches,
+  businessUnits,
   restockRequests,
   shiftExpenses,
   shiftStock,
@@ -11,7 +12,10 @@ import {
   users,
 } from "@/db/schema";
 import { CASH_TO_QRIS_ANOMALY_THRESHOLD } from "@/lib/payment-method";
-import { cashToQrisChangeCount as cashToQrisChangeCountSql } from "./shared";
+import {
+  branchUnitCondition,
+  cashToQrisChangeCount as cashToQrisChangeCountSql,
+} from "./shared";
 
 /** Batas sisa stok yang dianggap menipis (H09). */
 export const LIVE_LOW_STOCK_THRESHOLD = 5;
@@ -27,6 +31,8 @@ export type LiveOpenShift = {
   id: string;
   branchId: string;
   branchName: string;
+  businessUnitId: string;
+  businessUnitName: string;
   staffId: string;
   staffName: string;
   openedAt: string;
@@ -75,13 +81,30 @@ function attentionScore(shift: LiveOpenShift) {
  * produk menipis/habis yang dikelompokkan di memori. Hasil diurutkan agar shift
  * yang butuh perhatian admin (stok habis, request restock, anomali) tampil dulu.
  */
-export async function getLiveOpenShifts(): Promise<LiveOpenShift[]> {
+export async function getLiveOpenShifts(
+  businessUnitId?: string,
+): Promise<LiveOpenShift[]> {
+  const shiftClauses = [eq(shifts.status, "OPEN")];
+  if (businessUnitId) {
+    shiftClauses.push(branchUnitCondition(shifts.branchId, businessUnitId));
+  }
+  const lowStockClauses = [
+    eq(shifts.status, "OPEN"),
+    lte(stockRemaining, LIVE_LOW_STOCK_THRESHOLD),
+  ];
+  if (businessUnitId) {
+    lowStockClauses.push(
+      branchUnitCondition(shifts.branchId, businessUnitId),
+    );
+  }
   const [rows, lowStockRows] = await Promise.all([
     db
       .select({
         id: shifts.id,
         branchId: shifts.branchId,
         branchName: branches.name,
+        businessUnitId: branches.businessUnitId,
+        businessUnitName: businessUnits.name,
         staffId: shifts.staffId,
         staffName: users.name,
         openedAt: shifts.openedAt,
@@ -175,7 +198,8 @@ export async function getLiveOpenShifts(): Promise<LiveOpenShift[]> {
       .from(shifts)
       .innerJoin(users, eq(users.id, shifts.staffId))
       .innerJoin(branches, eq(branches.id, shifts.branchId))
-      .where(eq(shifts.status, "OPEN"))
+      .innerJoin(businessUnits, eq(businessUnits.id, branches.businessUnitId))
+      .where(and(...shiftClauses))
       .orderBy(asc(shifts.openedAt)),
     db
       .select({
@@ -185,12 +209,7 @@ export async function getLiveOpenShifts(): Promise<LiveOpenShift[]> {
       })
       .from(shiftStock)
       .innerJoin(shifts, eq(shifts.id, shiftStock.shiftId))
-      .where(
-        and(
-          eq(shifts.status, "OPEN"),
-          lte(stockRemaining, LIVE_LOW_STOCK_THRESHOLD),
-        ),
-      )
+      .where(and(...lowStockClauses))
       .orderBy(asc(stockRemaining), asc(shiftStock.productName)),
   ]);
 

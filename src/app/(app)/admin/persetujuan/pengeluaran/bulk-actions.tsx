@@ -24,7 +24,7 @@ type Decision = "APPROVED" | "REJECTED";
 export function ExpenseBulkActions({
   items,
 }: {
-  items: { id: string; amount: number }[];
+  items: { id: string; amount: number; businessUnitName?: string | null }[];
 }) {
   const router = useRouter();
   const { selectedIds, selectedSet, selectedCount, clear } = useBulkSelection();
@@ -41,6 +41,16 @@ export function ExpenseBulkActions({
       ),
     [items, selectedSet],
   );
+
+  const selectedUnits = useMemo(() => {
+    const units = new Set<string>();
+    for (const item of items) {
+      if (selectedSet.has(item.id) && item.businessUnitName) {
+        units.add(item.businessUnitName);
+      }
+    }
+    return [...units];
+  }, [items, selectedSet]);
 
   function openModal(next: Decision) {
     setNote("");
@@ -111,6 +121,11 @@ export function ExpenseBulkActions({
           <span className="font-display font-extrabold">
             {formatRupiah(selectedTotal)}
           </span>
+          {selectedUnits.length > 0 ? (
+            <span className="ml-1.5 text-xs font-medium text-muted-foreground">
+              ({selectedUnits.join(", ")})
+            </span>
+          ) : null}
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="ghost" size="sm" onClick={clear} disabled={saving}>
@@ -181,6 +196,14 @@ export function ExpenseBulkActions({
               {formatRupiah(selectedTotal)}
             </span>
           </div>
+          {selectedUnits.length > 0 ? (
+            <div className="flex items-center justify-between rounded-xl bg-[#fff8ef] px-3.5 py-2.5 text-sm">
+              <span className="text-muted-foreground">Unit usaha</span>
+              <span className="font-semibold text-ink">
+                {selectedUnits.join(", ")}
+              </span>
+            </div>
+          ) : null}
           <Field
             label={
               decision === "REJECTED" ? "Alasan penolakan" : "Catatan"

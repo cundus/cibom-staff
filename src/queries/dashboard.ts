@@ -14,6 +14,7 @@ import {
   getLastClosedShift,
   getOpenShiftsOverview,
 } from "./shifts";
+import { branchUnitCondition } from "./shared";
 import { countActiveStaff } from "./users";
 
 function lastSevenDays() {
@@ -43,22 +44,32 @@ export async function getStaffDashboardData(staffId: string) {
   return { activeShift, today, week, lastClosed };
 }
 
-async function countShiftsClosedBetween(from: Date, to: Date) {
+async function countShiftsClosedBetween(
+  from: Date,
+  to: Date,
+  businessUnitId?: string,
+) {
+  const clauses = [
+    eq(shifts.status, "CLOSED"),
+    gte(shifts.closedAt, from),
+    lte(shifts.closedAt, to),
+  ];
+  if (businessUnitId) {
+    clauses.push(branchUnitCondition(shifts.branchId, businessUnitId));
+  }
   const [row] = await db
     .select({ count: sql<number>`count(*)`.mapWith(Number) })
     .from(shifts)
-    .where(
-      and(
-        eq(shifts.status, "CLOSED"),
-        gte(shifts.closedAt, from),
-        lte(shifts.closedAt, to),
-      ),
-    );
+    .where(and(...clauses));
   return row?.count ?? 0;
 }
 
-export async function getAdminDashboardData() {
+export async function getAdminDashboardData(businessUnitId?: string) {
   const range = lastSevenDays();
+  const scoped = <T extends { from: Date; to: Date }>(filter: T) => ({
+    ...filter,
+    businessUnitId,
+  });
 
   // The dashboard is read-only and every query is independent, so fetch the
   // whole snapshot in a single concurrent batch.
@@ -73,15 +84,15 @@ export async function getAdminDashboardData() {
     closedToday,
     branchCount,
   ] = await Promise.all([
-    getSalesMetrics(range.today),
-    getSalesMetrics(range.week),
-    getDailySeries(range.week),
-    getTopProducts(range.today, 5),
-    getRecentTransactionList(range.today, 6),
-    getOpenShiftsOverview(),
-    countActiveStaff(),
-    countShiftsClosedBetween(range.today.from, range.today.to),
-    countActiveBranches(),
+    getSalesMetrics(scoped(range.today)),
+    getSalesMetrics(scoped(range.week)),
+    getDailySeries(scoped(range.week)),
+    getTopProducts(scoped(range.today), 5),
+    getRecentTransactionList(scoped(range.today), 6),
+    getOpenShiftsOverview(businessUnitId),
+    countActiveStaff(businessUnitId),
+    countShiftsClosedBetween(range.today.from, range.today.to, businessUnitId),
+    countActiveBranches(businessUnitId),
   ]);
 
   return {

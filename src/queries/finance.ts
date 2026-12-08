@@ -3,6 +3,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/db";
 import {
   branches,
+  businessUnits,
   expenseCategories,
   financeEntries,
   products,
@@ -14,13 +15,14 @@ import {
 } from "@/db/schema";
 import { jakartaRange } from "@/lib/format";
 import { soldProductKey, soldProductName } from "./sales";
-import { countedTransaction } from "./shared";
+import { branchUnitCondition, countedTransaction } from "./shared";
 
 /** Filter dasar laporan keuangan (tanpa staff; data keuangan per cabang). */
 export type FinanceFilters = {
   fromKey: string;
   toKey: string;
   branchId?: string;
+  businessUnitId?: string;
 };
 
 export type FinanceEntryType = "INCOME" | "EXPENSE";
@@ -64,7 +66,27 @@ function salesConditions(filters: FinanceFilters): SQL[] {
   if (filters.branchId) {
     clauses.push(eq(transactions.branchId, filters.branchId));
   }
+  if (filters.businessUnitId) {
+    clauses.push(
+      branchUnitCondition(transactions.branchId, filters.businessUnitId),
+    );
+  }
   return clauses;
+}
+
+/**
+ * Catatan buku kas milik satu unit usaha: kolom `business_unit_id` langsung,
+ * atau cabangnya (kompatibilitas data lama yang belum punya unit usaha).
+ */
+function entryUnitCondition(businessUnitId: string): SQL {
+  return sql`(
+    ${financeEntries.businessUnitId} = ${businessUnitId}
+    or (
+      ${financeEntries.businessUnitId} is null
+      and ${financeEntries.branchId} is not null
+      and ${branchUnitCondition(financeEntries.branchId, businessUnitId)}
+    )
+  )`;
 }
 
 function entryConditions(filters: FinanceFilters): SQL[] {
@@ -76,6 +98,9 @@ function entryConditions(filters: FinanceFilters): SQL[] {
   ];
   if (filters.branchId) {
     clauses.push(eq(financeEntries.branchId, filters.branchId));
+  }
+  if (filters.businessUnitId) {
+    clauses.push(entryUnitCondition(filters.businessUnitId));
   }
   return clauses;
 }
@@ -92,6 +117,11 @@ function shiftExpenseConditions(
   ];
   if (filters.branchId) {
     clauses.push(eq(shifts.branchId, filters.branchId));
+  }
+  if (filters.businessUnitId) {
+    clauses.push(
+      branchUnitCondition(shifts.branchId, filters.businessUnitId),
+    );
   }
   return clauses;
 }
@@ -262,6 +292,7 @@ export async function getProfitLossSummary(filters: FinanceFilters) {
     fromKey: filters.fromKey,
     toKey: filters.toKey,
     branchId: filters.branchId,
+    businessUnitId: filters.businessUnitId,
     omzet,
     totalHpp,
     zeroHppQty,
@@ -286,12 +317,23 @@ export type ProfitLossSummary = Awaited<
  */
 export async function getCashflowSummary(filters: FinanceFilters) {
   const { from, to } = jakartaRange(filters.fromKey, filters.toKey);
-  const branchClause = filters.branchId
-    ? [eq(shifts.branchId, filters.branchId)]
-    : [];
-  const transactionBranchClause = filters.branchId
-    ? [eq(transactions.branchId, filters.branchId)]
-    : [];
+  const branchClause = [
+    ...(filters.branchId ? [eq(shifts.branchId, filters.branchId)] : []),
+    ...(filters.businessUnitId
+      ? [branchUnitCondition(shifts.branchId, filters.businessUnitId)]
+      : []),
+  ];
+  const transactionBranchClause = [
+    ...(filters.branchId ? [eq(transactions.branchId, filters.branchId)] : []),
+    ...(filters.businessUnitId
+      ? [
+          branchUnitCondition(
+            transactions.branchId,
+            filters.businessUnitId,
+          ),
+        ]
+      : []),
+  ];
 
   const [settlement, qrisVerified, income, shiftExpense, pendingSettlement, pendingQris, pendingExpense] =
     await Promise.all([
@@ -394,6 +436,7 @@ export async function getCashflowSummary(filters: FinanceFilters) {
     fromKey: filters.fromKey,
     toKey: filters.toKey,
     branchId: filters.branchId,
+    businessUnitId: filters.businessUnitId,
     verifiedCashSettlement,
     verifiedQris,
     otherIncome,
@@ -418,6 +461,8 @@ export type FinanceEntryRow = {
   category: string;
   branchId: string | null;
   branchName: string | null;
+  businessUnitId: string | null;
+  businessUnitName: string | null;
   paymentMethod: FinancePaymentMethod;
   amount: number;
   description: string;
@@ -441,6 +486,7 @@ export type FinanceEntryListFilters = FinanceFilters & {
 
 const createdBy = alias(users, "finance_created_by");
 const voidedBy = alias(users, "finance_voided_by");
+const branchBusinessUnit = alias(businessUnits, "finance_branch_business_unit");
 
 /** Daftar paginated buku kas + total pemasukan/pengeluaran aktif. */
 export async function listFinanceEntries(filters: FinanceEntryListFilters) {
@@ -457,6 +503,9 @@ export async function listFinanceEntries(filters: FinanceEntryListFilters) {
   if (filters.branchId) {
     clauses.push(eq(financeEntries.branchId, filters.branchId));
   }
+  if (filters.businessUnitId) {
+    clauses.push(entryUnitCondition(filters.businessUnitId));
+  }
   if (filters.type) clauses.push(eq(financeEntries.type, filters.type));
   if (filters.status) clauses.push(eq(financeEntries.status, filters.status));
 
@@ -467,6 +516,9 @@ export async function listFinanceEntries(filters: FinanceEntryListFilters) {
   ];
   if (filters.branchId) {
     summaryClauses.push(eq(financeEntries.branchId, filters.branchId));
+  }
+  if (filters.businessUnitId) {
+    summaryClauses.push(entryUnitCondition(filters.businessUnitId));
   }
 
   const where = and(...clauses);
@@ -479,6 +531,8 @@ export async function listFinanceEntries(filters: FinanceEntryListFilters) {
         category: financeEntries.category,
         branchId: financeEntries.branchId,
         branchName: branches.name,
+        businessUnitId: sql<string | null>`coalesce(${financeEntries.businessUnitId}::text, ${branches.businessUnitId}::text)`,
+        businessUnitName: sql<string | null>`coalesce(${businessUnits.name}, ${branchBusinessUnit.name})`,
         paymentMethod: financeEntries.paymentMethod,
         amount: financeEntries.amount,
         description: financeEntries.description,
@@ -492,6 +546,14 @@ export async function listFinanceEntries(filters: FinanceEntryListFilters) {
       })
       .from(financeEntries)
       .leftJoin(branches, eq(branches.id, financeEntries.branchId))
+      .leftJoin(
+        businessUnits,
+        eq(businessUnits.id, financeEntries.businessUnitId),
+      )
+      .leftJoin(
+        branchBusinessUnit,
+        eq(branchBusinessUnit.id, branches.businessUnitId),
+      )
       .leftJoin(createdBy, eq(createdBy.id, financeEntries.createdById))
       .leftJoin(voidedBy, eq(voidedBy.id, financeEntries.voidedById))
       .where(where)

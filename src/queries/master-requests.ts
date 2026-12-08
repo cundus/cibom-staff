@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/db";
 import {
@@ -15,6 +15,7 @@ export type MasterRequestStatus =
 export type MasterRequestListFilters = {
   status?: MasterRequestStatus;
   type?: MasterRequestType;
+  businessUnitId?: string;
 };
 
 export type MasterRequestRow = {
@@ -83,6 +84,11 @@ type RawMasterRequestRow = {
 function serializeRow(row: RawMasterRequestRow): MasterRequestRow {
   return {
     ...row,
+    // Produk bersama (payload tanpa businessUnitId) diberi label eksplisit agar
+    // antrian persetujuan mudah dibedakan dari unit usaha tertentu.
+    businessUnitName:
+      row.businessUnitName ??
+      (row.type === "PRODUCT" ? "Semua Usaha" : null),
     reviewedAt: row.reviewedAt ? row.reviewedAt.toISOString() : null,
     createdAt: row.createdAt.toISOString(),
   };
@@ -101,6 +107,18 @@ export async function listMasterRequests(
   }
   if (filters.type) {
     clauses.push(eq(masterRequests.type, filters.type));
+  }
+  if (filters.businessUnitId) {
+    clauses.push(
+      or(
+        eq(payloadBusinessUnitId, filters.businessUnitId),
+        // Produk bersama (payload tanpa unit) berlaku untuk semua unit usaha.
+        and(
+          eq(masterRequests.type, "PRODUCT"),
+          sql`${payloadBusinessUnitId} is null`,
+        ),
+      ) as SQL,
+    );
   }
 
   const rows = await db

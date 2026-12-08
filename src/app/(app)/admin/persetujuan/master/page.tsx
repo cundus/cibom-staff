@@ -2,9 +2,11 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ClipboardList } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { BusinessUnitFilter } from "@/components/business-unit-filter";
 import { PageHeader } from "@/components/ui/page-header";
 import { requirePermissions } from "@/lib/auth";
 import { cn } from "@/lib/format";
+import { isUuid } from "@/lib/validation";
 import { listBusinessUnits } from "@/queries/business-units";
 import { listMasterRequests } from "@/queries/master-requests";
 import { MasterRequestManager } from "./master-request-manager";
@@ -54,9 +56,13 @@ export default async function MasterRequestPage({
   const tab = first(params.status) === "riwayat" ? "history" : "pending";
   const typeParam = first(params.type);
   const typeFilter = TYPE_FILTERS.find((filter) => filter.param === typeParam);
+  const rawBusinessUnitId = first(params.businessUnitId);
+  const businessUnitId = isUuid(rawBusinessUnitId)
+    ? rawBusinessUnitId
+    : undefined;
 
   const [all, businessUnits] = await Promise.all([
-    listMasterRequests({ type: typeFilter?.value }),
+    listMasterRequests({ type: typeFilter?.value, businessUnitId }),
     listBusinessUnits(),
   ]);
   const pending = all
@@ -134,6 +140,11 @@ export default async function MasterRequestPage({
               </Link>
             );
           })}
+          <BusinessUnitFilter
+            options={businessUnits}
+            value={businessUnitId}
+            className="min-h-11 sm:min-h-9"
+          />
         </div>
       </div>
 

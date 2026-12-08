@@ -7,6 +7,8 @@ import {
   BulkSelectRowCheckbox,
 } from "@/components/bulk-selection";
 import { DataTable, type DataTableColumn } from "@/components/data-table";
+import { BusinessUnitBadge } from "@/components/business-unit-badge";
+import { BusinessUnitFilter } from "@/components/business-unit-filter";
 import { ProofThumbnail } from "@/components/proof-thumbnail";
 import { ReversalBadge } from "@/components/reversal-badge";
 import { Badge } from "@/components/ui/badge";
@@ -21,6 +23,8 @@ import {
 import { detectExpenseAnomalies } from "@/lib/expense-rules";
 import { formatDateTime, formatRupiah } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { isUuid } from "@/lib/validation";
+import { listActiveBusinessUnits } from "@/queries/business-units";
 import {
   EXPENSE_APPROVAL_SORT_KEYS,
   listExpenseApprovals,
@@ -87,9 +91,12 @@ function baseColumns(): DataTableColumn<Row>[] {
                 />
               ) : null}
             </p>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              {row.staffName} · {row.branchName}
-              {row.shiftStatus === "CLOSED" ? " · shift sudah ditutup" : " · shift berjalan"}
+            <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+              <span>
+                {row.staffName} · {row.branchName}
+                {row.shiftStatus === "CLOSED" ? " · shift sudah ditutup" : " · shift berjalan"}
+              </span>
+              <BusinessUnitBadge name={row.businessUnitName} />
             </p>
             {row.receiptPhotoKey ? (
               <ProofThumbnail
@@ -169,13 +176,20 @@ export default async function ExpenseApprovalPage({
   );
   const params = await searchParams;
   const rawStatus = firstValue(params.status);
+  const rawBusinessUnitId = firstValue(params.businessUnitId);
+  const businessUnitId = isUuid(rawBusinessUnitId)
+    ? rawBusinessUnitId
+    : undefined;
   const tab = STATUS_TABS.find((t) => t.param === (rawStatus ?? null)) ?? STATUS_TABS[0];
   const state = parseTableParams(params, {
     sortKeys: EXPENSE_APPROVAL_SORT_KEYS,
     // Antrian: terlama dulu. Riwayat: terbaru dulu.
     defaultSort: { key: "createdAt", dir: tab.value === "PENDING" ? "asc" : "desc" },
   });
-  const { rows, total, totalAmount } = await listExpenseApprovals(tab.value, state);
+  const [{ rows, total, totalAmount }, businessUnits] = await Promise.all([
+    listExpenseApprovals(tab.value, state, { businessUnitId }),
+    listActiveBusinessUnits(),
+  ]);
 
   const columns = baseColumns();
   if (tab.value === "PENDING") {
@@ -239,29 +253,32 @@ export default async function ExpenseApprovalPage({
       title={tab.value === "PENDING" ? "Menunggu persetujuan" : `Pengeluaran ${tab.label.toLowerCase()}`}
       description={`${total} pengeluaran · ${formatRupiah(totalAmount)}`}
       actions={
-        <div className="flex rounded-full border border-line bg-white p-0.5">
-          {STATUS_TABS.map((t) => {
-            const active = t.value === tab.value;
-            return (
-              <Link
-                key={t.value}
-                href={tableHref(PATHNAME, params, {
-                  status: t.param,
-                  [state.keys.page]: null,
-                  [state.keys.sort]: null,
-                  [state.keys.dir]: null,
-                })}
-                scroll={false}
-                aria-current={active ? "true" : undefined}
-                className={cn(
-                  "inline-flex min-h-10 items-center justify-center rounded-full px-3 text-xs font-semibold transition",
-                  active ? "bg-espresso text-white" : "text-muted-foreground hover:text-ink",
-                )}
-              >
-                {t.label}
-              </Link>
-            );
-          })}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex rounded-full border border-line bg-white p-0.5">
+            {STATUS_TABS.map((t) => {
+              const active = t.value === tab.value;
+              return (
+                <Link
+                  key={t.value}
+                  href={tableHref(PATHNAME, params, {
+                    status: t.param,
+                    [state.keys.page]: null,
+                    [state.keys.sort]: null,
+                    [state.keys.dir]: null,
+                  })}
+                  scroll={false}
+                  aria-current={active ? "true" : undefined}
+                  className={cn(
+                    "inline-flex min-h-10 items-center justify-center rounded-full px-3 text-xs font-semibold transition",
+                    active ? "bg-espresso text-white" : "text-muted-foreground hover:text-ink",
+                  )}
+                >
+                  {t.label}
+                </Link>
+              );
+            })}
+          </div>
+          <BusinessUnitFilter options={businessUnits} value={businessUnitId} />
         </div>
       }
       columns={columns}
@@ -294,7 +311,11 @@ export default async function ExpenseApprovalPage({
       {tab.value === "PENDING" ? (
         <BulkSelectionProvider selectableIds={rows.map((row) => row.id)}>
           <ExpenseBulkActions
-            items={rows.map((row) => ({ id: row.id, amount: row.amount }))}
+            items={rows.map((row) => ({
+              id: row.id,
+              amount: row.amount,
+              businessUnitName: row.businessUnitName,
+            }))}
           />
           {table}
         </BulkSelectionProvider>

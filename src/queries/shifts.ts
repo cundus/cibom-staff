@@ -15,6 +15,7 @@ import { calculateExpectedCash } from "@/lib/shift-cash";
 import { shiftTransactionPaging } from "@/lib/shift-transactions";
 import {
   approvedExpense,
+  branchUnitCondition,
   cashToQrisChangeCount,
   countedExpense,
   countedTransaction,
@@ -635,7 +636,11 @@ export async function getLastClosedShift(staffId: string) {
 }
 
 /** Shift yang sedang berjalan beserta omzet live-nya, untuk dashboard admin. */
-export async function getOpenShiftsOverview() {
+export async function getOpenShiftsOverview(businessUnitId?: string) {
+  const clauses = [eq(shifts.status, "OPEN")];
+  if (businessUnitId) {
+    clauses.push(branchUnitCondition(shifts.branchId, businessUnitId));
+  }
   const rows = await db
     .select({
       id: shifts.id,
@@ -643,6 +648,8 @@ export async function getOpenShiftsOverview() {
       openingCash: shifts.openingCash,
       staffName: users.name,
       branchName: branches.name,
+      businessUnitId: branches.businessUnitId,
+      businessUnitName: businessUnits.name,
       isFallbackAllocation: shifts.isFallbackAllocation,
       allocationStatus: sql<string | null>`(
         select sa.status from stock_allocations sa
@@ -666,17 +673,20 @@ export async function getOpenShiftsOverview() {
     .from(shifts)
     .innerJoin(users, eq(users.id, shifts.staffId))
     .innerJoin(branches, eq(branches.id, shifts.branchId))
+    .innerJoin(businessUnits, eq(businessUnits.id, branches.businessUnitId))
     .leftJoin(
       transactions,
       and(eq(transactions.shiftId, shifts.id), countedTransaction),
     )
-    .where(eq(shifts.status, "OPEN"))
+    .where(and(...clauses))
     .groupBy(
       shifts.id,
       shifts.openedAt,
       shifts.openingCash,
       users.name,
       branches.name,
+      branches.businessUnitId,
+      businessUnits.name,
     )
     .orderBy(desc(shifts.openedAt));
 
@@ -726,7 +736,14 @@ export async function lockOpenShift(
 }
 
 /** Jumlah shift yang sudah ditutup tetapi belum diverifikasi setorannya (L13). */
-export async function countPendingSettlements() {
+export async function countPendingSettlements(businessUnitId?: string) {
+  const clauses = [
+    eq(shifts.status, "CLOSED"),
+    eq(shifts.settlementStatus, "PENDING"),
+  ];
+  if (businessUnitId) {
+    clauses.push(branchUnitCondition(shifts.branchId, businessUnitId));
+  }
   const [row] = await db
     .select({
       count: sql<number>`count(*)`.mapWith(Number),
@@ -734,9 +751,7 @@ export async function countPendingSettlements() {
         sql<number>`coalesce(sum(${shifts.closingCash}), 0)`.mapWith(Number),
     })
     .from(shifts)
-    .where(
-      and(eq(shifts.status, "CLOSED"), eq(shifts.settlementStatus, "PENDING")),
-    );
+    .where(and(...clauses));
   return { count: row?.count ?? 0, closingCash: row?.closingCash ?? 0 };
 }
 
@@ -751,6 +766,7 @@ export type SettlementApprovalSortKey =
 export async function listSettlementApprovals(
   status: "PENDING" | "VERIFIED",
   table: TableQuery<SettlementApprovalSortKey>,
+  businessUnitId?: string,
 ) {
   const settler = sql<string | null>`(select ${users.name} from ${users} where ${users.id} = ${shifts.settledById})`;
   const cashSales = sql<number>`(select coalesce(sum(${transactions.total}), 0) from ${transactions} where ${transactions.shiftId} = ${shifts.id} and ${transactions.paymentMethod} = 'CASH' and ${countedTransaction})`;
@@ -770,6 +786,9 @@ export async function listSettlementApprovals(
     eq(shifts.status, "CLOSED"),
     eq(shifts.settlementStatus, status),
   ];
+  if (businessUnitId) {
+    clauses.push(branchUnitCondition(shifts.branchId, businessUnitId));
+  }
   if (table.q) {
     const pattern = likePattern(table.q);
     clauses.push(
@@ -812,10 +831,13 @@ export async function listSettlementApprovals(
         stockDifferenceQty: stockDifferenceQty.mapWith(Number),
         staffName: users.name,
         branchName: branches.name,
+        businessUnitId: branches.businessUnitId,
+        businessUnitName: businessUnits.name,
       })
       .from(shifts)
       .innerJoin(users, eq(users.id, shifts.staffId))
       .innerJoin(branches, eq(branches.id, shifts.branchId))
+      .innerJoin(businessUnits, eq(businessUnits.id, branches.businessUnitId))
       .where(where)
       .orderBy(
         table.dir === "asc" ? asc(sortColumn) : desc(sortColumn),

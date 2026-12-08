@@ -22,7 +22,7 @@ import { requirePermission } from "@/lib/auth";
 import type { RawSearchParams } from "@/lib/data-table";
 import { formatRupiah } from "@/lib/format";
 import { parseReportFilters } from "@/lib/report-filters";
-import { getAllBranchOptions, getCashflowSummary } from "@/queries";
+import { getAllBranchOptions, getCashflowSummary, listActiveBusinessUnits } from "@/queries";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = {
@@ -79,9 +79,10 @@ export default async function CashflowPage({
   await requirePermission("finance:view");
   const params = await searchParams;
   const { filters, today } = parseReportFilters(params);
-  const [summary, branchOptions] = await Promise.all([
+  const [summary, branchOptions, businessUnitOptions] = await Promise.all([
     getCashflowSummary(filters),
     getAllBranchOptions(),
+    listActiveBusinessUnits(),
   ]);
 
   const hasPending =
@@ -105,6 +106,7 @@ export default async function CashflowPage({
         filters={filters}
         today={today}
         branchOptions={branchOptions}
+        businessUnitOptions={businessUnitOptions}
       />
 
       <section className="grid grid-cols-1 gap-3 sm:grid-cols-3">

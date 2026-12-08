@@ -11,13 +11,15 @@ import { MoneyInput } from "@/components/ui/money-input";
 import { apiRequest } from "@/lib/client-api";
 import { cn } from "@/lib/format";
 
-type BranchOption = { id: string; name: string };
+type BranchOption = { id: string; name: string; businessUnitId: string };
+type BusinessUnitOption = { id: string; name: string };
 
 type EntryForm = {
   entryDate: string;
   type: "INCOME" | "EXPENSE";
   category: string;
   branchId: string;
+  businessUnitId: string;
   paymentMethod: "CASH" | "TRANSFER" | "QRIS";
   amount: number;
   description: string;
@@ -47,10 +49,12 @@ const PAYMENT_LABELS = {
 export function FinanceEntriesManager({
   today,
   branchOptions,
+  businessUnitOptions,
   canManage = false,
 }: {
   today: string;
   branchOptions: BranchOption[];
+  businessUnitOptions: BusinessUnitOption[];
   /** Hanya pemegang `finance:manage` yang boleh mencatat transaksi. */
   canManage?: boolean;
 }) {
@@ -64,12 +68,19 @@ export function FinanceEntriesManager({
     type: "EXPENSE",
     category: "",
     branchId: "",
+    businessUnitId: "",
     paymentMethod: "CASH",
     amount: 0,
     description: "",
     note: "",
   };
   const [form, setForm] = useState<EntryForm>(emptyForm);
+
+  const visibleBranchOptions = form.businessUnitId
+    ? branchOptions.filter(
+        (branch) => branch.businessUnitId === form.businessUnitId,
+      )
+    : branchOptions;
 
   function openModal() {
     setForm(emptyForm);
@@ -80,6 +91,34 @@ export function FinanceEntriesManager({
 
   function patch(next: Partial<EntryForm>) {
     setForm((current) => ({ ...current, ...next }));
+  }
+
+  /** Cabang tertentu selalu menentukan unit usahanya. */
+  function changeBranch(branchId: string) {
+    const branch = branchOptions.find((option) => option.id === branchId);
+    setForm((current) => ({
+      ...current,
+      branchId,
+      businessUnitId: branch?.businessUnitId ?? current.businessUnitId,
+    }));
+  }
+
+  /** Ganti unit usaha: cabang yang bukan milik unit baru otomatis direset. */
+  function changeBusinessUnit(businessUnitId: string) {
+    setForm((current) => {
+      const branch = branchOptions.find(
+        (option) => option.id === current.branchId,
+      );
+      const keepBranch =
+        Boolean(branch) &&
+        Boolean(businessUnitId) &&
+        branch?.businessUnitId === businessUnitId;
+      return {
+        ...current,
+        businessUnitId,
+        branchId: keepBranch ? current.branchId : "",
+      };
+    });
   }
 
   async function submit(event: React.FormEvent) {
@@ -96,6 +135,7 @@ export function FinanceEntriesManager({
         type: form.type,
         category: form.category,
         branchId: form.branchId || null,
+        businessUnitId: form.branchId ? null : form.businessUnitId || null,
         paymentMethod: form.paymentMethod,
         amount: form.amount,
         description: form.description,
@@ -134,7 +174,7 @@ export function FinanceEntriesManager({
           if (!saving) setOpen(false);
         }}
         title="Catat transaksi keuangan"
-        description="Pemasukan atau pengeluaran umum di luar shift. Gunakan Pusat / Umum bila tidak terikat cabang."
+        description="Pemasukan atau pengeluaran umum di luar shift. Pilih unit usaha untuk biaya khusus unit, atau Pusat / Umum bila tidak terikat cabang."
         size="lg"
         footer={
           <div className="flex gap-2">
@@ -238,15 +278,34 @@ export function FinanceEntriesManager({
             </div>
           </Field>
 
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Field
+              label="Unit usaha"
+              htmlFor="finance-business-unit"
+              optional
+              error={fields.businessUnitId}
+            >
+              <Select
+                id="finance-business-unit"
+                value={form.businessUnitId}
+                onChange={(event) => changeBusinessUnit(event.target.value)}
+              >
+                <option value="">Umum / Semua usaha</option>
+                {businessUnitOptions.map((unit) => (
+                  <option key={unit.id} value={unit.id}>
+                    {unit.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
             <Field label="Cabang" htmlFor="finance-branch" optional error={fields.branchId}>
               <Select
                 id="finance-branch"
                 value={form.branchId}
-                onChange={(event) => patch({ branchId: event.target.value })}
+                onChange={(event) => changeBranch(event.target.value)}
               >
                 <option value="">Pusat / Umum</option>
-                {branchOptions.map((branch) => (
+                {visibleBranchOptions.map((branch) => (
                   <option key={branch.id} value={branch.id}>
                     {branch.name}
                   </option>

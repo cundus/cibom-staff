@@ -7,6 +7,8 @@ import {
   BulkSelectRowCheckbox,
 } from "@/components/bulk-selection";
 import { DataTable, type DataTableColumn } from "@/components/data-table";
+import { BusinessUnitBadge } from "@/components/business-unit-badge";
+import { BusinessUnitFilter } from "@/components/business-unit-filter";
 import { ReversalBadge } from "@/components/reversal-badge";
 import { Badge } from "@/components/ui/badge";
 import { PageHeader } from "@/components/ui/page-header";
@@ -19,6 +21,8 @@ import {
 } from "@/lib/data-table";
 import { formatDate, formatDateTime, formatRupiah, dayOffsetLabel, jakartaDayDifference } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { isUuid } from "@/lib/validation";
+import { listActiveBusinessUnits } from "@/queries/business-units";
 import {
   listSettlementApprovals,
   SETTLEMENT_APPROVAL_SORT_KEYS,
@@ -70,9 +74,12 @@ function baseColumns(status: "PENDING" | "VERIFIED"): DataTableColumn<Row>[] {
               />
             ) : null}
           </p>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            Shift {formatDate(row.openedAt)} · ditutup{" "}
-            {formatDateTime(row.closedAt ?? row.openedAt)}
+          <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+            <span>
+              Shift {formatDate(row.openedAt)} · ditutup{" "}
+              {formatDateTime(row.closedAt ?? row.openedAt)}
+            </span>
+            <BusinessUnitBadge name={row.businessUnitName} />
           </p>
           {row.settlementReceivedDate ? (
             <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs">
@@ -253,6 +260,10 @@ export default async function SettlementApprovalPage({
   );
   const params = await searchParams;
   const rawStatus = firstValue(params.status);
+  const rawBusinessUnitId = firstValue(params.businessUnitId);
+  const businessUnitId = isUuid(rawBusinessUnitId)
+    ? rawBusinessUnitId
+    : undefined;
   const tab =
     STATUS_TABS.find((t) => t.param === (rawStatus ?? null)) ?? STATUS_TABS[0];
   const state = parseTableParams(params, {
@@ -262,10 +273,10 @@ export default async function SettlementApprovalPage({
       dir: tab.value === "PENDING" ? "asc" : "desc",
     },
   });
-  const { rows, total, totalClosingCash } = await listSettlementApprovals(
-    tab.value,
-    state,
-  );
+  const [{ rows, total, totalClosingCash }, businessUnits] = await Promise.all([
+    listSettlementApprovals(tab.value, state, businessUnitId),
+    listActiveBusinessUnits(),
+  ]);
 
   const columns = baseColumns(tab.value);
   const selectableRows =
@@ -346,31 +357,34 @@ export default async function SettlementApprovalPage({
       }
       description={`${total} shift · kas terhitung ${formatRupiah(totalClosingCash)}`}
       actions={
-        <div className="flex rounded-full border border-line bg-white p-0.5">
-          {STATUS_TABS.map((t) => {
-            const active = t.value === tab.value;
-            return (
-              <Link
-                key={t.value}
-                href={tableHref(PATHNAME, params, {
-                  status: t.param,
-                  [state.keys.page]: null,
-                  [state.keys.sort]: null,
-                  [state.keys.dir]: null,
-                })}
-                scroll={false}
-                aria-current={active ? "true" : undefined}
-                className={cn(
-                  "inline-flex min-h-10 items-center justify-center rounded-full px-3 text-xs font-semibold transition",
-                  active
-                    ? "bg-espresso text-white"
-                    : "text-muted-foreground hover:text-ink",
-                )}
-              >
-                {t.label}
-              </Link>
-            );
-          })}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex rounded-full border border-line bg-white p-0.5">
+            {STATUS_TABS.map((t) => {
+              const active = t.value === tab.value;
+              return (
+                <Link
+                  key={t.value}
+                  href={tableHref(PATHNAME, params, {
+                    status: t.param,
+                    [state.keys.page]: null,
+                    [state.keys.sort]: null,
+                    [state.keys.dir]: null,
+                  })}
+                  scroll={false}
+                  aria-current={active ? "true" : undefined}
+                  className={cn(
+                    "inline-flex min-h-10 items-center justify-center rounded-full px-3 text-xs font-semibold transition",
+                    active
+                      ? "bg-espresso text-white"
+                      : "text-muted-foreground hover:text-ink",
+                  )}
+                >
+                  {t.label}
+                </Link>
+              );
+            })}
+          </div>
+          <BusinessUnitFilter options={businessUnits} value={businessUnitId} />
         </div>
       }
       columns={columns}
@@ -412,6 +426,7 @@ export default async function SettlementApprovalPage({
               id: row.id,
               staffName: row.staffName,
               branchName: row.branchName,
+              businessUnitName: row.businessUnitName,
               closingCash: row.closingCash ?? 0,
               finalObligation: row.finalObligation,
             }))}

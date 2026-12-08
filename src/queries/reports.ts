@@ -33,6 +33,7 @@ import { getAllBranchOptions } from "./branches";
 import { soldProductKey, soldProductName } from "./sales";
 import {
   approvedExpense,
+  branchUnitCondition,
   cashToQrisChangeCount,
   countedExpense,
   countedTransaction,
@@ -45,6 +46,7 @@ import {
   type TableQuery,
 } from "./shared";
 import { getStaffOptions } from "./users";
+import { listActiveBusinessUnits } from "./business-units";
 
 function shiftFilterClauses(filters: ReportFilters) {
   const { from, to } = jakartaRange(filters.fromKey, filters.toKey);
@@ -55,6 +57,11 @@ function shiftFilterClauses(filters: ReportFilters) {
   ];
   if (filters.branchId) clauses.push(eq(shifts.branchId, filters.branchId));
   if (filters.staffId) clauses.push(eq(shifts.staffId, filters.staffId));
+  if (filters.businessUnitId) {
+    clauses.push(
+      branchUnitCondition(shifts.branchId, filters.businessUnitId),
+    );
+  }
   return clauses;
 }
 
@@ -85,6 +92,11 @@ function expenseFilterClauses(
   ];
   if (filters.branchId) clauses.push(eq(shifts.branchId, filters.branchId));
   if (filters.staffId) clauses.push(eq(shifts.staffId, filters.staffId));
+  if (filters.businessUnitId) {
+    clauses.push(
+      branchUnitCondition(shifts.branchId, filters.businessUnitId),
+    );
+  }
   if (!options.includeRejected) clauses.push(countedExpense);
   return clauses;
 }
@@ -177,14 +189,16 @@ export async function getExpenseTotalsByDay(filters: ReportFilters) {
 
 /** Cabang aktif (atau satu cabang sesuai filter) sebagai dasar laporan per cabang. */
 export async function getActiveReportBranches(filters: ReportFilters) {
+  const clauses: SQL[] = [];
+  if (filters.branchId) clauses.push(eq(branches.id, filters.branchId));
+  else clauses.push(eq(branches.isActive, true));
+  if (filters.businessUnitId) {
+    clauses.push(eq(branches.businessUnitId, filters.businessUnitId));
+  }
   return db
     .select({ branchId: branches.id, branchName: branches.name })
     .from(branches)
-    .where(
-      filters.branchId
-        ? eq(branches.id, filters.branchId)
-        : eq(branches.isActive, true),
-    )
+    .where(and(...clauses))
     .orderBy(branches.name);
 }
 
@@ -390,11 +404,12 @@ export async function listReportShifts(
 
 /** Pilihan cabang dan staff untuk label/filter halaman laporan. */
 export async function getReportFilterOptions() {
-  const [branchOptions, staffOptions] = await Promise.all([
+  const [branchOptions, staffOptions, businessUnitOptions] = await Promise.all([
     getAllBranchOptions(),
     getStaffOptions(),
+    listActiveBusinessUnits(),
   ]);
-  return { branchOptions, staffOptions };
+  return { branchOptions, staffOptions, businessUnitOptions };
 }
 
 export const REPORT_EXPENSE_SORT_KEYS = ["createdAt", "amount"] as const;
@@ -559,6 +574,7 @@ export async function listReportTransactions(
     to,
     branchId: filters.branchId,
     staffId: filters.staffId,
+    businessUnitId: filters.businessUnitId,
   });
   if (base) clauses.push(base);
   if (filters.paymentMethod) {
@@ -660,6 +676,7 @@ export async function getQrisReconciliationSummary(filters: ReportFilters) {
     to,
     branchId: filters.branchId,
     staffId: filters.staffId,
+    businessUnitId: filters.businessUnitId,
   });
   const sumWhere = (condition: SQL) =>
     sql<number>`coalesce(sum(${transactions.total}) filter (where ${condition}), 0)`.mapWith(Number);
@@ -725,6 +742,7 @@ export async function getReportProducts(filters: ReportFilters) {
         to,
         branchId: filters.branchId,
         staffId: filters.staffId,
+        businessUnitId: filters.businessUnitId,
       }),
     )
     .groupBy(soldProductKey)
@@ -791,14 +809,25 @@ export async function getReportStock(
 
 /** Staff aktif (atau satu staff sesuai filter) sebagai dasar laporan kinerja. */
 export async function getActiveReportStaff(filters: ReportFilters) {
+  const clauses: SQL[] = [];
+  if (filters.staffId) {
+    clauses.push(eq(users.id, filters.staffId));
+  } else {
+    clauses.push(eq(users.role, "STAFF_PENJUALAN"), eq(users.isActive, true));
+  }
+  if (filters.businessUnitId) {
+    clauses.push(
+      sql`exists (
+        select 1 from ${shifts}
+        where ${shifts.staffId} = ${users.id}
+          and ${branchUnitCondition(shifts.branchId, filters.businessUnitId)}
+      )`,
+    );
+  }
   return db
     .select({ staffId: users.id, staffName: users.name })
     .from(users)
-    .where(
-      filters.staffId
-        ? eq(users.id, filters.staffId)
-        : and(eq(users.role, "STAFF_PENJUALAN"), eq(users.isActive, true)),
-    )
+    .where(and(...clauses))
     .orderBy(users.name);
 }
 
@@ -821,6 +850,7 @@ export async function getSalesByStaff(filters: ReportFilters) {
         to,
         branchId: filters.branchId,
         staffId: filters.staffId,
+        businessUnitId: filters.businessUnitId,
       }),
     )
     .groupBy(transactions.staffId, users.name);
@@ -1067,6 +1097,7 @@ export async function getMonthlyTotals(filters: ReportFilters) {
           to,
           branchId: filters.branchId,
           staffId: filters.staffId,
+          businessUnitId: filters.businessUnitId,
         }),
       )
       .groupBy(salesMonth),

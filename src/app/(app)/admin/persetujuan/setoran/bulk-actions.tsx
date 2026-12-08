@@ -19,6 +19,7 @@ type SettlementItem = {
   id: string;
   staffName: string;
   branchName: string;
+  businessUnitName?: string | null;
   closingCash: number;
   finalObligation: number;
 };
@@ -254,6 +255,7 @@ export function SettlementBulkActions({
               >
                 <span className="min-w-0 truncate text-muted-foreground">
                   {item.staffName} · {item.branchName}
+                  {item.businessUnitName ? ` · ${item.businessUnitName}` : ""}
                 </span>
                 <span className="shrink-0 font-semibold text-ink">
                   {formatRupiah(item.closingCash)}

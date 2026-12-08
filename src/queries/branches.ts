@@ -74,11 +74,13 @@ export async function getBranchList() {
 
 export type BranchRow = Awaited<ReturnType<typeof getBranchList>>[number];
 
-export async function countActiveBranches() {
+export async function countActiveBranches(businessUnitId?: string) {
+  const clauses = [eq(branches.isActive, true)];
+  if (businessUnitId) clauses.push(eq(branches.businessUnitId, businessUnitId));
   const [row] = await db
     .select({ count: sql<number>`count(*)`.mapWith(Number) })
     .from(branches)
-    .where(eq(branches.isActive, true));
+    .where(and(...clauses));
   return row?.count ?? 0;
 }
 

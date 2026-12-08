@@ -1,6 +1,6 @@
 # Rencana Multi Unit Usaha (Multi-Business Unit)
 
-Status: **Tahap 1 (M01–M04) selesai** — dibuat 7 Desember 2026.
+Status: **Selesai — Tahap 1 (M01–M04) & Tahap 2 (M05–M07)** — diperbarui 8 Desember 2026.
 
 ## Konteks Bisnis
 
@@ -71,6 +71,6 @@ Seed default idempoten: `CIMOL` ("Cimol") dan `JASUKE` ("Jasuke").
 - [x] **M04 — Sinkronisasi Data Cabang Awal:** Rename & seed 21 outlet aktif dari [`ref/cabang.txt`](ref/cabang.txt) dengan pemetaan 18 cabang ke `Cimol` dan 3 cabang (`Verbas jasuke`, `RCM jasuke`, `Borma jasuke`) ke `Jasuke`.
 
 ### Tahap 2 — Filter Laporan, Dashboard & Keuangan (`M05`–`M07`)
-- [ ] **M05 — Filter Unit Usaha di Dashboard & Laporan:** Tambah dropdown filter `Unit Usaha` (`Semua` / `Cimol` / `Jasuke`) di `/admin`, `/admin/shift-berjalan`, dan seluruh 12 sub-halaman `/admin/laporan/*` (terbawa lewat URL params & ekspor CSV).
-- [ ] **M06 — Filter Unit Usaha di Persetujuan:** Tambah filter `Unit Usaha` di halaman Persetujuan (Pengeluaran, Rekonsiliasi QRIS, Setoran shift, Pengajuan master).
-- [ ] **M07 — Keuangan & Laba-Rugi per Unit Usaha:** Dukung `businessUnitId` di Buku Kas Umum (`/admin/keuangan/buku-kas`), Arus Kas, dan Laba Rugi Kasar sehingga owner bisa melihat laporan gabungan maupun terpisah per unit usaha.
+- [x] **M05 — Filter Unit Usaha di Dashboard & Laporan:** Tambah dropdown filter `Unit Usaha` (`Semua` / `Cimol` / `Jasuke`) di `/admin`, `/admin/shift-berjalan`, dan seluruh 12 sub-halaman `/admin/laporan/*` (terbawa lewat URL params & ekspor CSV).
+- [x] **M06 — Filter Unit Usaha di Persetujuan:** Tambah filter `Unit Usaha` di halaman Persetujuan (Pengeluaran, Rekonsiliasi QRIS, Setoran shift, Pengajuan master).
+- [x] **M07 — Keuangan & Laba-Rugi per Unit Usaha:** Dukung `businessUnitId` di Buku Kas Umum (`/admin/keuangan/buku-kas`), Arus Kas, dan Laba Rugi Kasar sehingga owner bisa melihat laporan gabungan maupun terpisah per unit usaha.

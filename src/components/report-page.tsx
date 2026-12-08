@@ -11,6 +11,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { buttonClass } from "@/components/ui/button";
 import { ReportMobileNav } from "@/components/report-mobile-nav";
+import { ReportEntityFilterFields } from "@/components/report-entity-filter";
 import { PageHeader } from "@/components/ui/page-header";
 import { formatDate } from "@/lib/format";
 import { addDays, reportQuery } from "@/lib/report-filters";
@@ -43,7 +44,14 @@ export function ReportFilterBar({
   /** Parameter khusus halaman yang ikut dipertahankan, mis. `{ method: "QRIS" }`. */
   extraParams?: Record<string, string | undefined>;
 }) {
-  const { filters, today, rangeWarning, branchOptions, staffOptions } = context;
+  const {
+    filters,
+    today,
+    rangeWarning,
+    branchOptions,
+    staffOptions,
+    businessUnitOptions,
+  } = context;
   const { fromKey, toKey } = filters;
   const extras = Object.entries(extraParams ?? {}).filter(
     (entry): entry is [string, string] => Boolean(entry[1]),
@@ -55,6 +63,8 @@ export function ReportFilterBar({
         toKey: patch.to,
         branchId: patch.keepEntity === false ? undefined : filters.branchId,
         staffId: patch.keepEntity === false ? undefined : filters.staffId,
+        businessUnitId:
+          patch.keepEntity === false ? undefined : filters.businessUnitId,
       }),
     );
     for (const [key, value] of extras) params.set(key, value);
@@ -67,10 +77,16 @@ export function ReportFilterBar({
   ];
   const selectedBranch = branchOptions.find((b) => b.id === filters.branchId);
   const selectedStaff = staffOptions.find((s) => s.id === filters.staffId);
-  const isFiltered = Boolean(filters.branchId || filters.staffId);
+  const selectedUnit = businessUnitOptions.find(
+    (unit) => unit.id === filters.businessUnitId,
+  );
+  const isFiltered = Boolean(
+    filters.branchId || filters.staffId || filters.businessUnitId,
+  );
   const activeFilterLabel =
-    [selectedBranch?.name, selectedStaff?.name].filter(Boolean).join(" · ") ||
-    "Semua cabang & staff";
+    [selectedUnit?.name, selectedBranch?.name, selectedStaff?.name]
+      .filter(Boolean)
+      .join(" · ") || "Semua unit, cabang & staff";
 
   return (
     <section className="card p-3.5 sm:p-4">
@@ -120,7 +136,7 @@ export function ReportFilterBar({
         <form
           method="get"
           action={pathname}
-          className="mt-3 hidden gap-2.5 group-open:grid sm:mt-0 sm:grid sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_1fr_auto]"
+          className="mt-3 hidden gap-2.5 group-open:grid sm:mt-0 sm:grid sm:grid-cols-2 lg:grid-cols-[repeat(5,minmax(0,1fr))_auto]"
         >
           {extras.map(([key, value]) => (
             <input key={key} type="hidden" name={key} value={value} />
@@ -155,27 +171,12 @@ export function ReportFilterBar({
               className="input-base rounded-lg"
             />
           </div>
-          <div>
-            <label
-              htmlFor="branchId"
-              className="mb-1 block text-xs font-semibold text-muted-foreground"
-            >
-              Cabang
-            </label>
-            <select
-              id="branchId"
-              name="branchId"
-              defaultValue={filters.branchId ?? ""}
-              className="input-base rounded-lg pr-8"
-            >
-              <option value="">Semua cabang</option>
-              {branchOptions.map((branch) => (
-                <option key={branch.id} value={branch.id}>
-                  {branch.name}
-                </option>
-              ))}
-            </select>
-          </div>
+          <ReportEntityFilterFields
+            businessUnits={businessUnitOptions}
+            branches={branchOptions}
+            initialBusinessUnitId={filters.businessUnitId}
+            initialBranchId={filters.branchId}
+          />
           <div>
             <label
               htmlFor="staffId"
@@ -227,6 +228,7 @@ export function ReportFilterBar({
       {isFiltered ? (
         <div className="mt-3 flex flex-wrap items-center gap-1.5">
           <span className="text-xs text-muted-foreground">Filter aktif:</span>
+          {selectedUnit ? <Badge tone="brand">{selectedUnit.name}</Badge> : null}
           {selectedBranch ? <Badge tone="brand">{selectedBranch.name}</Badge> : null}
           {selectedStaff ? <Badge tone="neutral">{selectedStaff.name}</Badge> : null}
         </div>

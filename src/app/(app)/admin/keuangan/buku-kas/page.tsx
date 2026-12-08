@@ -24,6 +24,7 @@ import { parseReportFilters } from "@/lib/report-filters";
 import {
   getAllBranchOptions,
   listFinanceEntries,
+  listActiveBusinessUnits,
   type FinanceEntryRow,
   type FinanceEntryStatus,
   type FinanceEntryType,
@@ -65,6 +66,9 @@ const columns: DataTableColumn<FinanceEntryRow>[] = [
         <p className="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
           <Badge tone="neutral" className="px-1.5 py-0.5 text-xs">
             {entry.category}
+          </Badge>
+          <Badge tone="brand" className="px-1.5 py-0.5 text-xs">
+            {entry.businessUnitName ?? "Umum"}
           </Badge>
           <span>{entry.branchName ?? "Pusat / Umum"}</span>
           <span>· {PAYMENT_LABELS[entry.paymentMethod]}</span>
@@ -198,7 +202,7 @@ export default async function FinanceEntriesPage({
     pageSizes: [10, 20, 50, 100],
     defaultPageSize: 20,
   });
-  const [list, branchOptions] = await Promise.all([
+  const [list, branchOptions, businessUnitOptions] = await Promise.all([
     listFinanceEntries({
       ...filters,
       type,
@@ -207,6 +211,7 @@ export default async function FinanceEntriesPage({
       pageSize: state.pageSize,
     }),
     getAllBranchOptions(),
+    listActiveBusinessUnits(),
   ]);
 
   const filterHref = (patch: Record<string, string | null>) =>
@@ -231,6 +236,7 @@ export default async function FinanceEntriesPage({
             <FinanceEntriesManager
               today={today}
               branchOptions={branchOptions}
+              businessUnitOptions={businessUnitOptions}
               canManage={canManage}
             />
             <FinanceExportLink type="entries" filters={filters} />
@@ -243,6 +249,7 @@ export default async function FinanceEntriesPage({
         filters={filters}
         today={today}
         branchOptions={branchOptions}
+        businessUnitOptions={businessUnitOptions}
         extraParams={extraParams}
       />
 
@@ -252,14 +259,14 @@ export default async function FinanceEntriesPage({
           value={formatRupiah(list.incomeTotal)}
           icon={<ArrowDownLeft className="size-4" />}
           accent="leaf"
-          hint="Catatan berstatus ACTIVE pada filter tanggal & cabang."
+          hint="Catatan berstatus ACTIVE pada filter tanggal, unit usaha & cabang."
         />
         <StatCard
           label="Total pengeluaran aktif"
           value={formatRupiah(list.expenseTotal)}
           icon={<ArrowUpRight className="size-4" />}
           accent="sun"
-          hint="Catatan berstatus ACTIVE pada filter tanggal & cabang."
+          hint="Catatan berstatus ACTIVE pada filter tanggal, unit usaha & cabang."
         />
       </section>
 

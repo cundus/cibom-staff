@@ -10,6 +10,7 @@ export type ReportSearchParams = {
   to?: string | string[];
   branchId?: string | string[];
   staffId?: string | string[];
+  businessUnitId?: string | string[];
 };
 
 function first(value: string | string[] | undefined) {
@@ -56,11 +57,13 @@ export function parseReportFilters(query: ReportSearchParams) {
 
   const branchId = first(query.branchId);
   const staffId = first(query.staffId);
+  const businessUnitId = first(query.businessUnitId);
   const filters: ReportFilters = {
     fromKey,
     toKey,
     branchId: isUuid(branchId) ? branchId : undefined,
     staffId: isUuid(staffId) ? staffId : undefined,
+    businessUnitId: isUuid(businessUnitId) ? businessUnitId : undefined,
   };
 
   return { filters, today, rangeWarning };
@@ -71,5 +74,6 @@ export function reportQuery(filters: ReportFilters) {
   const params = new URLSearchParams({ from: filters.fromKey, to: filters.toKey });
   if (filters.branchId) params.set("branchId", filters.branchId);
   if (filters.staffId) params.set("staffId", filters.staffId);
+  if (filters.businessUnitId) params.set("businessUnitId", filters.businessUnitId);
   return params.toString();
 }

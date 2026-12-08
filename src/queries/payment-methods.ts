@@ -74,6 +74,7 @@ export async function getPaymentMethodBreakdown(filters: ReportFilters) {
     to,
     branchId: filters.branchId,
     staffId: filters.staffId,
+    businessUnitId: filters.businessUnitId,
   });
   const methodKey = sql<string>`coalesce(${transactions.paymentMethodId}::text, 'legacy:' || ${transactions.paymentMethod}::text)`;
   const methodName = sql<string>`coalesce(max(${paymentMethods.name}), max(${transactions.paymentMethodName}), case when max(${transactions.paymentMethod}::text) = 'CASH' then 'Tunai' else 'QRIS' end)`;

@@ -2,12 +2,13 @@ import { and, asc, desc, eq, ilike, ne, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import {
   branches,
+  businessUnits,
   expenseCategories,
   shiftExpenses,
   shifts,
   users,
 } from "@/db/schema";
-import { likePattern, type TableQuery } from "./shared";
+import { likePattern, branchUnitCondition, type TableQuery } from "./shared";
 
 /** Kategori aktif untuk pilihan staff saat mencatat pengeluaran. */
 export async function getActiveExpenseCategoryOptions() {
@@ -90,7 +91,13 @@ export async function isExpenseCategoryNameTaken(name: string, excludeId?: strin
 }
 
 /** Jumlah pengeluaran yang menunggu persetujuan. */
-export async function countPendingExpenses() {
+export async function countPendingExpenses(businessUnitId?: string) {
+  const clauses = [eq(shiftExpenses.status, "PENDING")];
+  if (businessUnitId) {
+    clauses.push(
+      sql`${shiftExpenses.shiftId} in (select ${shifts.id} from ${shifts} where ${branchUnitCondition(shifts.branchId, businessUnitId)})`,
+    );
+  }
   const [row] = await db
     .select({
       count: sql<number>`count(*)`.mapWith(Number),
@@ -99,7 +106,7 @@ export async function countPendingExpenses() {
         sql<number>`count(*) filter (where ${shiftExpenses.isAboveLimit})`.mapWith(Number),
     })
     .from(shiftExpenses)
-    .where(eq(shiftExpenses.status, "PENDING"));
+    .where(and(...clauses));
   return {
     count: row?.count ?? 0,
     amount: row?.amount ?? 0,
@@ -117,10 +124,16 @@ export type ExpenseApprovalSortKey = (typeof EXPENSE_APPROVAL_SORT_KEYS)[number]
 export async function listExpenseApprovals(
   status: "PENDING" | "APPROVED" | "REJECTED",
   table: TableQuery<ExpenseApprovalSortKey>,
+  options: { businessUnitId?: string } = {},
 ) {
   const reviewer = sql<string | null>`(select ${users.name} from ${users} where ${users.id} = ${shiftExpenses.reviewedById})`;
   const shiftExpenseCount = sql<number>`(select count(*) from ${shiftExpenses} se2 where se2.shift_id = ${shiftExpenses.shiftId} and se2.status <> 'REJECTED')`;
   const clauses: SQL[] = [eq(shiftExpenses.status, status)];
+  if (options.businessUnitId) {
+    clauses.push(
+      branchUnitCondition(shifts.branchId, options.businessUnitId),
+    );
+  }
   if (table.q) {
     const pattern = likePattern(table.q);
     clauses.push(
@@ -162,11 +175,14 @@ export async function listExpenseApprovals(
         shiftExpenseCount: shiftExpenseCount.mapWith(Number),
         staffName: users.name,
         branchName: branches.name,
+        businessUnitId: branches.businessUnitId,
+        businessUnitName: businessUnits.name,
       })
       .from(shiftExpenses)
       .innerJoin(shifts, eq(shifts.id, shiftExpenses.shiftId))
       .innerJoin(users, eq(users.id, shifts.staffId))
       .innerJoin(branches, eq(branches.id, shifts.branchId))
+      .innerJoin(businessUnits, eq(businessUnits.id, branches.businessUnitId))
       .leftJoin(expenseCategories, eq(expenseCategories.id, shiftExpenses.categoryId))
       .where(where)
       .orderBy(

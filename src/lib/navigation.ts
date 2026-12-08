@@ -73,7 +73,13 @@ export type NavGroup = {
 };
 
 /** Filter laporan yang dibawa saat berpindah antar halaman laporan. */
-export const REPORT_FILTER_PARAMS = ["from", "to", "branchId", "staffId"] as const;
+export const REPORT_FILTER_PARAMS = [
+  "from",
+  "to",
+  "branchId",
+  "staffId",
+  "businessUnitId",
+] as const;
 
 /**
  * Satu sumber kebenaran untuk navigasi semua role.
@@ -249,7 +255,7 @@ export const navGroups: NavGroup[] = [
         icon: Landmark,
         permission: "finance:view",
         match: (p) => p.startsWith("/admin/keuangan"),
-        carryParams: ["from", "to", "branchId"],
+        carryParams: ["from", "to", "businessUnitId", "branchId"],
         children: [
           {
             href: "/admin/keuangan",

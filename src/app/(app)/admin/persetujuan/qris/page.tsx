@@ -7,6 +7,8 @@ import {
   BulkSelectRowCheckbox,
 } from "@/components/bulk-selection";
 import { DataTable, type DataTableColumn } from "@/components/data-table";
+import { BusinessUnitBadge } from "@/components/business-unit-badge";
+import { BusinessUnitFilter } from "@/components/business-unit-filter";
 import { PaymentMethodChangeBadge } from "@/components/payment-method-change-badge";
 import { ProofThumbnail } from "@/components/proof-thumbnail";
 import { ReversalBadge } from "@/components/reversal-badge";
@@ -21,6 +23,8 @@ import {
 } from "@/lib/data-table";
 import { formatDateTime, formatRupiah } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { isUuid } from "@/lib/validation";
+import { listActiveBusinessUnits } from "@/queries/business-units";
 import {
   listQrisApprovals,
   QRIS_APPROVAL_SORT_KEYS,
@@ -99,9 +103,12 @@ function baseColumns(): DataTableColumn<Row>[] {
               Tanpa foto bukti (transaksi lama)
             </p>
           )}
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            {row.staffName} · {row.branchName}
-            {row.shiftStatus === "CLOSED" ? " · shift ditutup" : " · shift berjalan"}
+          <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+            <span>
+              {row.staffName} · {row.branchName}
+              {row.shiftStatus === "CLOSED" ? " · shift ditutup" : " · shift berjalan"}
+            </span>
+            <BusinessUnitBadge name={row.businessUnitName} />
           </p>
           {row.qrisReviewNote ? (
             <p className="mt-0.5 text-xs text-muted-foreground italic">
@@ -176,6 +183,10 @@ export default async function QrisApprovalPage({
   const params = await searchParams;
   const rawStatus = firstValue(params.status);
   const missingRefOnly = firstValue(params.tanpaRef) === "1";
+  const rawBusinessUnitId = firstValue(params.businessUnitId);
+  const businessUnitId = isUuid(rawBusinessUnitId)
+    ? rawBusinessUnitId
+    : undefined;
   const tab =
     STATUS_TABS.find((t) => t.param === (rawStatus ?? null)) ?? STATUS_TABS[0];
   const state = parseTableParams(params, {
@@ -185,11 +196,15 @@ export default async function QrisApprovalPage({
       dir: tab.value === "PENDING" ? "asc" : "desc",
     },
   });
-  const { rows, total, totalAmount, missingRefCount } = await listQrisApprovals(
-    tab.value,
-    { missingRefOnly },
-    state,
-  );
+  const [{ rows, total, totalAmount, missingRefCount }, businessUnits] =
+    await Promise.all([
+      listQrisApprovals(
+        tab.value,
+        { missingRefOnly, businessUnitId },
+        state,
+      ),
+      listActiveBusinessUnits(),
+    ]);
 
   const columns = baseColumns();
   if (tab.value === "PENDING") {
@@ -295,6 +310,7 @@ export default async function QrisApprovalPage({
           >
             Tanpa referensi
           </Link>
+          <BusinessUnitFilter options={businessUnits} value={businessUnitId} />
         </div>
       }
       columns={columns}
@@ -330,7 +346,11 @@ export default async function QrisApprovalPage({
       {tab.value === "PENDING" ? (
         <BulkSelectionProvider selectableIds={rows.map((row) => row.id)}>
           <QrisBulkActions
-            items={rows.map((row) => ({ id: row.id, total: row.total }))}
+            items={rows.map((row) => ({
+              id: row.id,
+              total: row.total,
+              businessUnitName: row.businessUnitName,
+            }))}
           />
           {table}
         </BulkSelectionProvider>

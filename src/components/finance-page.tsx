@@ -2,9 +2,12 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { ArrowDownToLine, CalendarRange, ChevronDown, Filter, SlidersHorizontal } from "lucide-react";
 import { buttonClass } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { ReportEntityFilterFields } from "@/components/report-entity-filter";
 import { navGroups } from "@/lib/navigation";
 import { addDays } from "@/lib/report-filters";
 import type { FinanceFilters } from "@/queries/finance";
+import type { BusinessUnitOption } from "@/queries/business-units";
 import { cn } from "@/lib/utils";
 
 const financeNav =
@@ -12,7 +15,7 @@ const financeNav =
     .flatMap((group) => group.items)
     .find((item) => item.href === "/admin/keuangan")?.children ?? [];
 
-type BranchOption = { id: string; name: string };
+type BranchOption = { id: string; name: string; businessUnitId: string };
 
 function queryString(
   filters: FinanceFilters,
@@ -22,6 +25,7 @@ function queryString(
 ) {
   const params = new URLSearchParams({ from, to });
   if (filters.branchId) params.set("branchId", filters.branchId);
+  if (filters.businessUnitId) params.set("businessUnitId", filters.businessUnitId);
   for (const [key, value] of Object.entries(extras)) {
     if (value) params.set(key, value);
   }
@@ -68,27 +72,32 @@ export function FinanceMobileNav({
   );
 }
 
-/** Filter periode & cabang ringan untuk semua halaman keuangan. */
+/** Filter periode, unit usaha & cabang ringan untuk semua halaman keuangan. */
 export function FinanceFilterBar({
   pathname,
   filters,
   today,
   branchOptions,
+  businessUnitOptions,
   extraParams,
 }: {
   pathname: string;
   filters: FinanceFilters;
   today: string;
   branchOptions: BranchOption[];
+  businessUnitOptions: BusinessUnitOption[];
   /** Parameter halaman (mis. `type`, `status`) yang ikut dipertahankan. */
   extraParams?: Record<string, string | undefined>;
 }) {
   const extras = Object.entries(extraParams ?? {}).filter(
     (entry): entry is [string, string] => Boolean(entry[1]),
   );
-  const href = (from: string, to: string, keepBranch = true) => {
+  const href = (from: string, to: string, keepEntity = true) => {
     const params = new URLSearchParams({ from, to });
-    if (keepBranch && filters.branchId) params.set("branchId", filters.branchId);
+    if (keepEntity && filters.branchId) params.set("branchId", filters.branchId);
+    if (keepEntity && filters.businessUnitId) {
+      params.set("businessUnitId", filters.businessUnitId);
+    }
     for (const [key, value] of extras) params.set(key, value);
     return `${pathname}?${params}`;
   };
@@ -98,11 +107,17 @@ export function FinanceFilterBar({
     { label: "30 hari", from: addDays(today, -29), to: today },
   ];
   const selectedBranch = branchOptions.find((b) => b.id === filters.branchId);
+  const selectedUnit = businessUnitOptions.find(
+    (unit) => unit.id === filters.businessUnitId,
+  );
+  const isFiltered = Boolean(filters.branchId || filters.businessUnitId);
   const periodLabel =
     filters.fromKey === filters.toKey
       ? filters.fromKey
       : `${filters.fromKey} – ${filters.toKey}`;
-  const activeFilterLabel = selectedBranch?.name ?? "Semua cabang";
+  const activeFilterLabel =
+    [selectedUnit?.name, selectedBranch?.name].filter(Boolean).join(" · ") ||
+    "Semua unit & cabang";
 
   return (
     <section className="card p-3.5 sm:p-4">
@@ -139,7 +154,7 @@ export function FinanceFilterBar({
           <span className="min-w-0">
             <span className="flex items-center gap-1.5 text-sm font-semibold text-ink">
               <SlidersHorizontal className="size-4" />
-              Filter tanggal & cabang
+              Filter tanggal, unit & cabang
             </span>
             <span className="mt-0.5 block truncate text-xs text-muted-foreground">
               {periodLabel} · {activeFilterLabel}
@@ -151,7 +166,7 @@ export function FinanceFilterBar({
         <form
           method="get"
           action={pathname}
-          className="mt-3 hidden gap-2.5 group-open:grid sm:mt-0 sm:grid sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_auto]"
+          className="mt-3 hidden gap-2.5 group-open:grid sm:mt-0 sm:grid sm:grid-cols-2 lg:grid-cols-[repeat(4,minmax(0,1fr))_auto]"
         >
           {extras.map(([key, value]) => (
             <input key={key} type="hidden" name={key} value={value} />
@@ -186,27 +201,12 @@ export function FinanceFilterBar({
               className="input-base rounded-lg"
             />
           </div>
-          <div>
-            <label
-              htmlFor="finance-branch"
-              className="mb-1 block text-xs font-semibold text-muted-foreground"
-            >
-              Cabang
-            </label>
-            <select
-              id="finance-branch"
-              name="branchId"
-              defaultValue={filters.branchId ?? ""}
-              className="input-base rounded-lg pr-8"
-            >
-              <option value="">Semua cabang</option>
-              {branchOptions.map((branch) => (
-                <option key={branch.id} value={branch.id}>
-                  {branch.name}
-                </option>
-              ))}
-            </select>
-          </div>
+          <ReportEntityFilterFields
+            businessUnits={businessUnitOptions}
+            branches={branchOptions}
+            initialBusinessUnitId={filters.businessUnitId}
+            initialBranchId={filters.branchId}
+          />
           <div className="flex items-end gap-2">
             <button
               type="submit"
@@ -218,7 +218,7 @@ export function FinanceFilterBar({
               <Filter className="size-4" />
               Terapkan
             </button>
-            {filters.branchId ? (
+            {isFiltered ? (
               <Link
                 href={href(filters.fromKey, filters.toKey, false)}
                 className={buttonClass({
@@ -234,12 +234,19 @@ export function FinanceFilterBar({
         </form>
       </details>
 
-      {selectedBranch ? (
+      {isFiltered ? (
         <div className="mt-3 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
           Filter aktif:
-          <span className="rounded-full bg-brand-soft px-2 py-0.5 text-xs font-semibold text-brand-dark">
-            {selectedBranch.name}
-          </span>
+          {selectedUnit ? (
+            <Badge tone="brand" className="px-2 py-0.5 text-xs">
+              {selectedUnit.name}
+            </Badge>
+          ) : null}
+          {selectedBranch ? (
+            <span className="rounded-full bg-brand-soft px-2 py-0.5 text-xs font-semibold text-brand-dark">
+              {selectedBranch.name}
+            </span>
+          ) : null}
         </div>
       ) : null}
     </section>

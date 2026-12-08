@@ -12,9 +12,12 @@ import {
   branchSchema,
   businessUnitSchema,
   businessUnitUpdateSchema,
+  financeEntrySchema,
   masterRequestCreateSchema,
   productSchema,
 } from "../src/lib/validation";
+import { parseReportFilters, reportQuery } from "../src/lib/report-filters";
+import { REPORT_FILTER_PARAMS } from "../src/lib/navigation";
 
 const CIMOL_ID = "11111111-1111-4111-8111-111111111111";
 const JASUKE_ID = "22222222-2222-4222-8222-222222222222";
@@ -215,8 +218,7 @@ test("productSchema: null/kosong berarti produk bersama, UUID harus valid", () =
   );
 });
 
-test("masterRequestCreateSchema memvalidasi businessUnitId pada produk & cabang", () => {
-  const productRequest = masterRequestCreateSchema.safeParse({
+test("masterRequestCreateSchema memvalidasi businessUnitId pada produk & cabang", () => {  const productRequest = masterRequestCreateSchema.safeParse({
     type: "PRODUCT",
     name: "Jasuke Keju Lumer",
     category: "Lainnya",
@@ -258,4 +260,68 @@ test("masterRequestCreateSchema memvalidasi businessUnitId pada produk & cabang"
     }).success,
     false,
   );
+});
+
+test("financeEntrySchema: string kosong jadi null, UUID harus valid", () => {
+  const base = {
+    entryDate: "2026-12-07",
+    type: "EXPENSE" as const,
+    category: "Bahan Baku",
+    paymentMethod: "CASH" as const,
+    amount: 25_000,
+    description: "Beli bahan baku Jasuke",
+  };
+
+  const empty = financeEntrySchema.safeParse({ ...base, businessUnitId: "" });
+  assert.equal(empty.success, true);
+  if (empty.success) assert.equal(empty.data.businessUnitId, null);
+
+  const nullable = financeEntrySchema.safeParse({
+    ...base,
+    businessUnitId: null,
+  });
+  assert.equal(nullable.success, true);
+  if (nullable.success) assert.equal(nullable.data.businessUnitId, null);
+
+  const valid = financeEntrySchema.safeParse({
+    ...base,
+    businessUnitId: JASUKE_ID,
+  });
+  assert.equal(valid.success, true);
+  if (valid.success) assert.equal(valid.data.businessUnitId, JASUKE_ID);
+
+  assert.equal(
+    financeEntrySchema.safeParse({
+      ...base,
+      businessUnitId: "jasuke",
+    }).success,
+    false,
+  );
+});
+
+test("filter laporan menerima businessUnitId valid dan mengabaikan yang invalid", () => {  const valid = parseReportFilters({
+    from: "2026-12-01",
+    to: "2026-12-07",
+    businessUnitId: CIMOL_ID,
+  });
+  assert.equal(valid.filters.businessUnitId, CIMOL_ID);
+
+  const invalid = parseReportFilters({
+    from: "2026-12-01",
+    to: "2026-12-07",
+    businessUnitId: "cimol",
+  });
+  assert.equal(invalid.filters.businessUnitId, undefined);
+});
+
+test("reportQuery & navigasi membawa filter businessUnitId antar laporan", () => {
+  const query = reportQuery({
+    fromKey: "2026-12-01",
+    toKey: "2026-12-07",
+    businessUnitId: JASUKE_ID,
+  });
+  assert.match(query, new RegExp(`businessUnitId=${JASUKE_ID}`));
+  assert.equal(query.includes("from=2026-12-01"), true);
+  assert.equal(query.includes("to=2026-12-07"), true);
+  assert.equal(REPORT_FILTER_PARAMS.includes("businessUnitId"), true);
 });

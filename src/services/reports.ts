@@ -75,7 +75,13 @@ export type { ExpenseStatusParam, QrisStatusParam, ShiftStatusParam };
 
 function toDateFilter(filters: ReportFilters): DateFilter {
   const { from, to } = jakartaRange(filters.fromKey, filters.toKey);
-  return { from, to, branchId: filters.branchId, staffId: filters.staffId };
+  return {
+    from,
+    to,
+    branchId: filters.branchId,
+    staffId: filters.staffId,
+    businessUnitId: filters.businessUnitId,
+  };
 }
 
 /**
@@ -164,7 +170,7 @@ export async function getReportData(filters: ReportFilters) {
     shiftRows,
     shiftStats,
     branchSales,
-    { staffOptions, branchOptions },
+    { staffOptions, branchOptions, businessUnitOptions },
     recentExpenses,
     expenseByBranch,
     activeBranches,
@@ -240,6 +246,7 @@ export async function getReportData(filters: ReportFilters) {
     activeShiftCount: shiftStats.activeShifts,
     staffOptions,
     branchOptions,
+    businessUnitOptions,
   };
 }
 
@@ -583,7 +590,7 @@ export async function getMonthlyYearOptions(
  */
 export async function getMonthlyReport(
   year: number,
-  entity: { branchId?: string; staffId?: string },
+  entity: { branchId?: string; staffId?: string; businessUnitId?: string },
 ) {
   const { sales, expenses, shiftCounts } = await getMonthlyTotals({
     fromKey: `${year - 1}-01-01`,
@@ -961,6 +968,7 @@ export async function buildReportCsv(
       const rows = await getMonthlyReport(year, {
         branchId: filters.branchId,
         staffId: filters.staffId,
+        businessUnitId: filters.businessUnitId,
       });
       const lines = [
         csvLine(["Bulan", "Omzet", "Tunai", "QRIS", "Transaksi", "Pengeluaran", "Hasil setelah pengeluaran", "Jumlah shift", `Omzet ${year - 1}`, `Hasil ${year - 1}`]),

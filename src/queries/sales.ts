@@ -2,6 +2,7 @@ import { and, asc, desc, eq, ilike, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import {
   branches,
+  businessUnits,
   products,
   shiftStock,
   shifts,
@@ -10,6 +11,7 @@ import {
   users,
 } from "@/db/schema";
 import {
+  branchUnitCondition,
   countedTransaction,
   likePattern,
   missingQrisReference,
@@ -293,7 +295,15 @@ export async function getSalesPatterns(filters: DateFilter) {
 }
 
 /** Jumlah transaksi QRIS yang masih menunggu rekonsiliasi (untuk dashboard admin). */
-export async function countPendingQris() {
+export async function countPendingQris(businessUnitId?: string) {
+  const clauses = [
+    countedTransaction,
+    eq(transactions.paymentMethod, "QRIS"),
+    eq(transactions.qrisStatus, "PENDING"),
+  ];
+  if (businessUnitId) {
+    clauses.push(branchUnitCondition(transactions.branchId, businessUnitId));
+  }
   const [row] = await db
     .select({
       count: sql<number>`count(*)`.mapWith(Number),
@@ -302,13 +312,7 @@ export async function countPendingQris() {
         sql<number>`count(*) filter (where ${missingQrisReference})`.mapWith(Number),
     })
     .from(transactions)
-    .where(
-      and(
-        countedTransaction,
-        eq(transactions.paymentMethod, "QRIS"),
-        eq(transactions.qrisStatus, "PENDING"),
-      ),
-    );
+    .where(and(...clauses));
   return {
     count: row?.count ?? 0,
     amount: row?.amount ?? 0,
@@ -325,7 +329,7 @@ export type QrisApprovalSortKey = (typeof QRIS_APPROVAL_SORT_KEYS)[number];
  */
 export async function listQrisApprovals(
   status: "PENDING" | "VERIFIED" | "DISPUTED",
-  options: { missingRefOnly?: boolean },
+  options: { missingRefOnly?: boolean; businessUnitId?: string },
   table: TableQuery<QrisApprovalSortKey>,
 ) {
   const reviewer = sql<string | null>`(select ${users.name} from ${users} where ${users.id} = ${transactions.qrisReviewedById})`;
@@ -335,6 +339,11 @@ export async function listQrisApprovals(
     eq(transactions.qrisStatus, status),
   ];
   if (options.missingRefOnly) clauses.push(missingQrisReference);
+  if (options.businessUnitId) {
+    clauses.push(
+      branchUnitCondition(transactions.branchId, options.businessUnitId),
+    );
+  }
   if (table.q) {
     const pattern = likePattern(table.q);
     clauses.push(
@@ -377,11 +386,14 @@ export async function listQrisApprovals(
         settlementStatus: shifts.settlementStatus,
         staffName: users.name,
         branchName: branches.name,
+        businessUnitId: branches.businessUnitId,
+        businessUnitName: businessUnits.name,
       })
       .from(transactions)
       .innerJoin(shifts, eq(shifts.id, transactions.shiftId))
       .innerJoin(users, eq(users.id, transactions.staffId))
       .innerJoin(branches, eq(branches.id, transactions.branchId))
+      .innerJoin(businessUnits, eq(businessUnits.id, branches.businessUnitId))
       .where(where)
       .orderBy(
         table.dir === "asc" ? asc(sortColumn) : desc(sortColumn),

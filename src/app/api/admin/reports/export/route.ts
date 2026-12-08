@@ -30,6 +30,7 @@ export const GET = withRouteErrors(async function GET(request: Request) {
   const toKey = url.searchParams.get("to") ?? today;
   const branchId = url.searchParams.get("branchId");
   const staffId = url.searchParams.get("staffId");
+  const businessUnitId = url.searchParams.get("businessUnitId");
   const type = (url.searchParams.get("type") ?? "keuangan") as ReportExportType;
   const method = url.searchParams.get("method") as PaymentMethod | null;
 
@@ -49,6 +50,7 @@ export const GET = withRouteErrors(async function GET(request: Request) {
         toKey,
         branchId: isUuid(branchId) ? branchId : undefined,
         staffId: isUuid(staffId) ? staffId : undefined,
+        businessUnitId: isUuid(businessUnitId) ? businessUnitId : undefined,
       },
       {
         paymentMethod:

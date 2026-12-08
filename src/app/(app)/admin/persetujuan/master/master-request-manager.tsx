@@ -114,8 +114,7 @@ function MasterRequestManagerBody({
   } = useBulkSelection();
   const [bulkDecision, setBulkDecision] = useState<
     "APPROVED" | "REJECTED" | null
-  >(null);
-  const [bulkNote, setBulkNote] = useState("");
+  >(null);  const [bulkNote, setBulkNote] = useState("");
   const [bulkError, setBulkError] = useState<string | null>(null);
   const [bulkSaving, setBulkSaving] = useState(false);
   const [approveRow, setApproveRow] = useState<MasterRequestRow | null>(null);
@@ -131,6 +130,18 @@ function MasterRequestManagerBody({
   const [fields, setFields] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState<"APPROVED" | "REJECTED" | null>(null);
+
+  const selectedUnits = useMemo(() => {
+    const units = new Set<string>();
+    for (const request of requests) {
+      if (!selectedIds.includes(request.id)) continue;
+      units.add(
+        request.businessUnitName ??
+          (request.type === "PRODUCT" ? "Semua usaha" : "Unit belum dipilih"),
+      );
+    }
+    return [...units];
+  }, [requests, selectedIds]);
 
   function defaultUnitId(row: MasterRequestRow) {
     const payload = row.payload as ProductPayload | BranchPayload;
@@ -338,6 +349,9 @@ function MasterRequestManagerBody({
           {selectedCount > 0 ? (
             <span className="text-xs font-semibold text-muted-foreground">
               {selectedCount} dipilih
+              {selectedUnits.length > 0
+                ? ` · ${selectedUnits.join(", ")}`
+                : ""}
             </span>
           ) : null}
         </div>

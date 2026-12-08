@@ -1,10 +1,9 @@
 import { eq } from "drizzle-orm";
 import type { z } from "zod";
-import { db } from "@/db";
-import { financeEntries } from "@/db/schema";
+import { db, type DbExecutor } from "@/db";
+import { branches, businessUnits, financeEntries } from "@/db/schema";
 import { jakartaDateKey } from "@/lib/format";
 import type { financeEntrySchema } from "@/lib/validation";
-import { branchExists } from "@/queries/branches";
 import {
   getProfitLossSummary,
   listFinanceEntries,
@@ -31,6 +30,7 @@ function auditSnapshot(row: {
   type: string;
   category: string;
   branchId: string | null;
+  businessUnitId: string | null;
   paymentMethod: string;
   amount: number;
   description: string;
@@ -44,6 +44,7 @@ function auditSnapshot(row: {
     type: row.type,
     category: row.category,
     branchId: row.branchId,
+    businessUnitId: row.businessUnitId,
     paymentMethod: row.paymentMethod,
     amount: row.amount,
     description: row.description,
@@ -54,18 +55,50 @@ function auditSnapshot(row: {
   };
 }
 
+/**
+ * Tentukan unit usaha catatan: cabang (bila dipilih) selalu menang, lalu unit
+ * usaha eksplisit untuk catatan Pusat / Umum, atau `null` untuk lintas usaha.
+ */
+async function resolveBusinessUnitId(
+  executor: DbExecutor,
+  input: FinanceEntryInput,
+) {
+  if (input.branchId) {
+    const [branch] = await executor
+      .select({ businessUnitId: branches.businessUnitId })
+      .from(branches)
+      .where(eq(branches.id, input.branchId))
+      .limit(1);
+    if (!branch) {
+      throw new ServiceError("Cabang tidak ditemukan.", 404, {
+        branchId: "Cabang tidak ditemukan",
+      });
+    }
+    return branch.businessUnitId;
+  }
+
+  if (!input.businessUnitId) return null;
+
+  const [unit] = await executor
+    .select({ id: businessUnits.id })
+    .from(businessUnits)
+    .where(eq(businessUnits.id, input.businessUnitId))
+    .limit(1);
+  if (!unit) {
+    throw new ServiceError("Unit usaha tidak ditemukan.", 400, {
+      businessUnitId: "Pilih unit usaha yang valid",
+    });
+  }
+  return unit.id;
+}
+
 /** Catat pemasukan/pengeluaran umum beserta audit log dalam satu transaksi. */
 export async function createFinanceEntry(
   input: FinanceEntryInput,
   actorId: string,
 ) {
-  if (input.branchId && !(await branchExists(input.branchId))) {
-    throw new ServiceError("Cabang tidak ditemukan.", 404, {
-      branchId: "Cabang tidak ditemukan",
-    });
-  }
-
   return db.transaction(async (tx) => {
+    const businessUnitId = await resolveBusinessUnitId(tx, input);
     const [entry] = await tx
       .insert(financeEntries)
       .values({
@@ -73,6 +106,7 @@ export async function createFinanceEntry(
         type: input.type,
         category: input.category,
         branchId: input.branchId ?? null,
+        businessUnitId,
         paymentMethod: input.paymentMethod,
         amount: input.amount,
         description: input.description,
@@ -245,6 +279,7 @@ export async function buildFinanceExportCsv(
       "Tanggal",
       "Tipe",
       "Kategori",
+      "Unit usaha",
       "Cabang",
       "Metode",
       "Nominal",
@@ -261,6 +296,7 @@ export async function buildFinanceExportCsv(
         entry.entryDate.slice(0, 10),
         entry.type === "INCOME" ? "Pemasukan" : "Pengeluaran",
         entry.category,
+        entry.businessUnitName ?? "Pusat / Umum",
         entry.branchName ?? "Pusat / Umum",
         entry.paymentMethod,
         entry.amount,

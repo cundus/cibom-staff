@@ -617,6 +617,12 @@ export const financeEntrySchema = z.object({
       typeof value === "string" && value.trim() === "" ? null : value,
     z.uuid("Pilih cabang yang valid").nullable().optional(),
   ),
+  /** `null` / kosong berarti catatan Pusat / lintas unit usaha. */
+  businessUnitId: z.preprocess(
+    (value) =>
+      typeof value === "string" && value.trim() === "" ? null : value,
+    z.uuid("Pilih unit usaha yang valid").nullable().optional(),
+  ),
   paymentMethod: z.enum(["CASH", "TRANSFER", "QRIS"]).default("CASH"),
   amount: z
     .number()

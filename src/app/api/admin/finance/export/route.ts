@@ -20,6 +20,7 @@ export const GET = withRouteErrors(async function GET(request: Request) {
   const fromKey = url.searchParams.get("from") ?? today;
   const toKey = url.searchParams.get("to") ?? today;
   const branchId = url.searchParams.get("branchId");
+  const businessUnitId = url.searchParams.get("businessUnitId");
   const type = (url.searchParams.get("type") ?? "profit-loss") as FinanceExportType;
 
   if (!FINANCE_EXPORT_TYPES.includes(type)) {
@@ -34,6 +35,7 @@ export const GET = withRouteErrors(async function GET(request: Request) {
       fromKey,
       toKey,
       branchId: isUuid(branchId) ? branchId : undefined,
+      businessUnitId: isUuid(businessUnitId) ? businessUnitId : undefined,
     });
     return new Response(csv.content, {
       headers: {

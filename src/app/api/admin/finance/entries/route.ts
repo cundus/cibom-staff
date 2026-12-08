@@ -42,12 +42,14 @@ export const GET = withRouteErrors(async function GET(request: Request) {
   const status: FinanceEntryStatus | undefined =
     rawStatus === "ACTIVE" || rawStatus === "VOID" ? rawStatus : undefined;
   const branchId = url.searchParams.get("branchId");
+  const businessUnitId = url.searchParams.get("businessUnitId");
 
   try {
     const result = await listFinanceEntries({
       fromKey,
       toKey,
       branchId: isUuid(branchId) ? branchId : undefined,
+      businessUnitId: isUuid(businessUnitId) ? businessUnitId : undefined,
       type,
       status,
       page: parsePage(url.searchParams.get("page"), 1),

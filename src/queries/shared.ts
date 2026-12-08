@@ -1,5 +1,6 @@
 import { and, eq, gte, lte, sql, type SQL } from "drizzle-orm";
-import { shiftExpenses, shifts, transactions } from "@/db/schema";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
+import { branches, shiftExpenses, shifts, transactions } from "@/db/schema";
 
 /** Filter rentang waktu (sudah dikonversi ke Date) untuk query transaksi. */
 export type DateFilter = {
@@ -7,6 +8,7 @@ export type DateFilter = {
   to: Date;
   branchId?: string;
   staffId?: string;
+  businessUnitId?: string;
 };
 
 /** Filter laporan dalam bentuk date key Jakarta (`YYYY-MM-DD`). */
@@ -15,7 +17,19 @@ export type ReportFilters = {
   toKey: string;
   branchId?: string;
   staffId?: string;
+  businessUnitId?: string;
 };
+
+/**
+ * Kondisi kolom cabang termasuk unit usaha tertentu. Memakai subquery agar
+ * query lama tidak perlu menambah join `branches` hanya untuk filter ini.
+ */
+export function branchUnitCondition(
+  column: AnyPgColumn,
+  businessUnitId: string,
+): SQL {
+  return sql`${column} in (select ${branches.id} from ${branches} where ${branches.businessUnitId} = ${businessUnitId})`;
+}
 
 /** Bagian `TableState` yang dibutuhkan query daftar ber-pagination. */
 export type TableQuery<S extends string> = {
@@ -45,6 +59,9 @@ export function transactionConditions(filters: DateFilter) {
   ];
   if (filters.branchId) clauses.push(eq(transactions.branchId, filters.branchId));
   if (filters.staffId) clauses.push(eq(transactions.staffId, filters.staffId));
+  if (filters.businessUnitId) {
+    clauses.push(branchUnitCondition(transactions.branchId, filters.businessUnitId));
+  }
   return and(...clauses);
 }
 

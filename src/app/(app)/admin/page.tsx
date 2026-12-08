@@ -17,11 +17,15 @@ import {
 } from "lucide-react";
 import { Avatar } from "@/components/ui/avatar";
 import { AllocationAnomalyBadges } from "@/components/allocation-anomaly-badges";
+import { BusinessUnitBadge } from "@/components/business-unit-badge";
+import { BusinessUnitFilter } from "@/components/business-unit-filter";
 import { buttonClass } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { StatCard } from "@/components/ui/stat-card";
 import { requirePermission } from "@/lib/auth";
 import { fillDailySeries } from "@/lib/daily-series";
+import { isUuid } from "@/lib/validation";
+import { listActiveBusinessUnits } from "@/queries/business-units";
 import { getAdminDashboardData } from "@/queries/dashboard";
 import { countPendingExpenses } from "@/queries/expenses";
 import { countPendingQris } from "@/queries/sales";
@@ -39,15 +43,29 @@ export const metadata: Metadata = {
   title: "Ringkasan admin",
 };
 
-export default async function AdminDashboardPage() {
+export default async function AdminDashboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ businessUnitId?: string }>;
+}) {
   const user = await requirePermission("admin:dashboard");
-  const [data, pendingExpenses, pendingQris, pendingSettlements] =
-    await Promise.all([
-      getAdminDashboardData(),
-      countPendingExpenses(),
-      countPendingQris(),
-      countPendingSettlements(),
-    ]);
+  const params = await searchParams;
+  const businessUnitId = isUuid(params.businessUnitId)
+    ? params.businessUnitId
+    : undefined;
+  const [
+    data,
+    pendingExpenses,
+    pendingQris,
+    pendingSettlements,
+    businessUnits,
+  ] = await Promise.all([
+    getAdminDashboardData(businessUnitId),
+    countPendingExpenses(businessUnitId),
+    countPendingQris(businessUnitId),
+    countPendingSettlements(businessUnitId),
+    listActiveBusinessUnits(),
+  ]);
   const firstWord = user.name.split(" ")[0];
   const todayKey = data.todayKey;
   const weekStartKey = data.weekStartKey;
@@ -57,6 +75,7 @@ export default async function AdminDashboardPage() {
     ...data.topProducts.map((product) => product.quantity),
     1,
   );
+  const unitQuery = businessUnitId ? `?businessUnitId=${businessUnitId}` : "";
 
   return (
     <div className="space-y-5 animate-fade-up sm:space-y-6">
@@ -75,6 +94,11 @@ export default async function AdminDashboardPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <BusinessUnitFilter
+            options={businessUnits}
+            value={businessUnitId}
+            className="min-h-11 sm:min-h-9"
+          />
           <Link
             href="/admin/laporan"
             className={buttonClass({
@@ -99,7 +123,7 @@ export default async function AdminDashboardPage() {
         <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
           {pendingExpenses.count > 0 ? (
             <Link
-              href="/admin/persetujuan/pengeluaran"
+              href={`/admin/persetujuan/pengeluaran${unitQuery}`}
               className="flex items-center justify-between gap-3 rounded-2xl border border-sun/30 bg-sun-soft px-4 py-3 text-sm text-[#8a6107] transition hover:border-sun/60"
             >
               <span>
@@ -115,7 +139,7 @@ export default async function AdminDashboardPage() {
           ) : null}
           {pendingQris.count > 0 ? (
             <Link
-              href="/admin/persetujuan/qris"
+              href={`/admin/persetujuan/qris${unitQuery}`}
               className="flex items-center justify-between gap-3 rounded-2xl border border-sun/30 bg-sun-soft px-4 py-3 text-sm text-[#8a6107] transition hover:border-sun/60"
             >
               <span>
@@ -131,7 +155,7 @@ export default async function AdminDashboardPage() {
           ) : null}
           {pendingSettlements.count > 0 ? (
             <Link
-              href="/admin/persetujuan/setoran"
+              href={`/admin/persetujuan/setoran${unitQuery}`}
               className="flex items-center justify-between gap-3 rounded-2xl border border-sun/30 bg-sun-soft px-4 py-3 text-sm text-[#8a6107] transition hover:border-sun/60"
             >
               <span>
@@ -279,6 +303,10 @@ export default async function AdminDashboardPage() {
                       <p className="mt-0.5 flex items-center gap-1 truncate text-xs text-muted-foreground">
                         <Store className="size-3" />
                         {shift.branchName}
+                        <BusinessUnitBadge
+                          name={shift.businessUnitName}
+                          className="ml-1 shrink-0"
+                        />
                         <span className="mx-1 size-0.5 rounded-full bg-[#cdbcaa]" />
                         {formatTime(shift.openedAt)}
                       </p>
