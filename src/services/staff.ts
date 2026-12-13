@@ -9,7 +9,7 @@ import {
   type Role,
 } from "@/lib/permissions";
 import { normalizeEmail, normalizePhone } from "@/lib/normalize";
-import { hashPassword } from "@/lib/password";
+import { hashPassword, DEFAULT_INITIAL_PASSWORD } from "@/lib/password";
 import type { staffCreateSchema, staffUpdateSchema } from "@/lib/validation";
 import { findUserByIdentifiers } from "@/queries/users";
 import {
@@ -37,6 +37,7 @@ const staffColumns = {
   email: users.email,
   phone: users.phone,
   isActive: users.isActive,
+  mustChangePassword: users.mustChangePassword,
   role: users.role,
   createdAt: users.createdAt,
 };
@@ -363,3 +364,164 @@ export async function revokeStaffSessions(id: string, actor: StaffActor) {
     );
   });
 }
+
+/**
+ * Reset password akun staff kembali ke password awal (123456) dan wajibkan
+ * ganti password pada login berikutnya. Khusus Admin/Owner/Developer dan tidak
+ * boleh untuk akun sendiri. Password/hash tidak pernah ditulis ke audit log.
+ */
+export async function resetStaffPassword(id: string, actor: StaffActor) {
+  const allowedRoles: readonly Role[] = ["ADMIN", "OWNER", "DEVELOPER"];
+  if (!allowedRoles.includes(actor.role)) {
+    throw new ServiceError(
+      "Hanya Admin atau Owner yang dapat mereset password.",
+      403,
+    );
+  }
+  if (id === actor.id) {
+    throw new ServiceError(
+      "Anda tidak dapat mereset password akun sendiri.",
+      400,
+    );
+  }
+
+  const passwordHash = await hashPassword(DEFAULT_INITIAL_PASSWORD);
+
+  return db.transaction(async (tx) => {
+    const [existing] = await tx
+      .select({
+        role: users.role,
+        isActive: users.isActive,
+        mustChangePassword: users.mustChangePassword,
+        sessionVersion: users.sessionVersion,
+      })
+      .from(users)
+      .where(eq(users.id, id))
+      .for("update")
+      .limit(1);
+    if (!existing) {
+      throw new ServiceError("Akun tidak ditemukan.", 404);
+    }
+
+    if (!canManageUserRole(actor.role, existing.role, actor.permissions)) {
+      throw new ServiceError(
+        "Anda tidak memiliki izin untuk mengubah akun ini.",
+        403,
+      );
+    }
+
+    const [staff] = await tx
+      .update(users)
+      .set({
+        passwordHash,
+        mustChangePassword: true,
+        sessionVersion: sql`${users.sessionVersion} + 1`,
+        updatedAt: new Date(),
+      })
+      .where(eq(users.id, id))
+      .returning(staffColumns);
+
+    await recordAudit(
+      {
+        actorId: actor.id,
+        action: AUDIT_ACTIONS.STAFF_PASSWORD_RESET,
+        entityType: AUDIT_ENTITY_TYPES.STAFF,
+        entityId: id,
+        reason: "Reset password akun staff ke password awal",
+        before: {
+          mustChangePassword: existing.mustChangePassword,
+          sessionVersion: existing.sessionVersion,
+        },
+        after: {
+          mustChangePassword: true,
+          sessionVersion: existing.sessionVersion + 1,
+          passwordReset: true,
+        },
+      },
+      tx,
+    );
+
+    return { ...staff, createdAt: staff.createdAt.toISOString() };
+  });
+}
+
+/**
+ * Ganti password milik sendiri. Menolak password awal dan menaikkan
+ * `sessionVersion` agar sesi lama (termasuk yang dipakai untuk login pertama)
+ * langsung tidak berlaku. Pemanggil membuat sesi baru dengan versi terbaru.
+ */
+export async function changeOwnPassword(userId: string, newPassword: string) {
+  if (newPassword === DEFAULT_INITIAL_PASSWORD) {
+    throw new ServiceError(
+      "Password baru tidak boleh sama dengan password awal (123456).",
+      400,
+    );
+  }
+
+  const passwordHash = await hashPassword(newPassword);
+
+  return db.transaction(async (tx) => {
+    const [existing] = await tx
+      .select({
+        role: users.role,
+        isActive: users.isActive,
+        mustChangePassword: users.mustChangePassword,
+        sessionVersion: users.sessionVersion,
+      })
+      .from(users)
+      .where(eq(users.id, userId))
+      .for("update")
+      .limit(1);
+    if (!existing) {
+      throw new ServiceError("Akun tidak ditemukan.", 404);
+    }
+    if (!existing.isActive) {
+      throw new ServiceError(
+        "Akun ini sedang dinonaktifkan. Hubungi admin CIBOM.",
+        403,
+      );
+    }
+    if (!existing.mustChangePassword) {
+      throw new ServiceError(
+        "Akun Anda tidak sedang dalam status wajib ganti password.",
+        403,
+      );
+    }
+
+    await tx
+      .update(users)
+      .set({
+        passwordHash,
+        mustChangePassword: false,
+        sessionVersion: sql`${users.sessionVersion} + 1`,
+        updatedAt: new Date(),
+      })
+      .where(eq(users.id, userId));
+
+    await recordAudit(
+      {
+        actorId: userId,
+        action: AUDIT_ACTIONS.STAFF_PASSWORD_CHANGE,
+        entityType: AUDIT_ENTITY_TYPES.STAFF,
+        entityId: userId,
+        reason: "Ganti password akun",
+        before: {
+          mustChangePassword: existing.mustChangePassword,
+          sessionVersion: existing.sessionVersion,
+        },
+        after: {
+          mustChangePassword: false,
+          sessionVersion: existing.sessionVersion + 1,
+        },
+      },
+      tx,
+    );
+
+    return {
+      id: userId,
+      role: existing.role,
+      sessionVersion: existing.sessionVersion + 1,
+    };
+  });
+}
+

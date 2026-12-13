@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { jakartaDateKey, PRODUCT_CATEGORIES } from "@/lib/format";
+import { normalizePhone } from "@/lib/normalize";
+import { DEFAULT_INITIAL_PASSWORD } from "@/lib/password";
 import { PERMISSIONS, USER_ROLES } from "@/lib/permissions";
 import { isProofKeyInFolder, type ProofFolder } from "@/lib/proof-image";
 
@@ -102,6 +104,72 @@ export const staffUpdateSchema = z.object({
 export const rolePermissionsUpdateSchema = z.object({
   permissions: z.array(z.enum(PERMISSIONS)),
 });
+
+/** Pendaftaran karyawan dari form publik (tanpa login). */
+export const staffRegistrationCreateSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(2, "Nama minimal 2 karakter")
+    .max(80, "Nama maksimal 80 karakter"),
+  phone: z
+    .string()
+    .trim()
+    .min(8, "Nomor HP minimal 8 karakter")
+    .max(20, "Nomor HP maksimal 20 karakter")
+    .refine(
+      (value) => normalizePhone(value) !== null,
+      "Gunakan nomor HP Indonesia yang valid, mis. 081234567890.",
+    ),
+  email: z
+    .string()
+    .trim()
+    .min(1, "Email wajib diisi")
+    .refine(
+      (value) => z.email().safeParse(value).success,
+      "Format email tidak valid",
+    ),
+});
+
+/** Admin/Owner memverifikasi pendaftar menjadi akun staff. */
+export const staffRegistrationApproveSchema = z.object({
+  username: z
+    .string()
+    .trim()
+    .min(3, "Username minimal 3 karakter")
+    .max(30, "Username maksimal 30 karakter")
+    .regex(
+      /^[a-zA-Z0-9._]+$/,
+      "Username hanya boleh huruf, angka, titik, dan underscore",
+    ),
+  role: z.enum(USER_ROLES).default("STAFF_PENJUALAN"),
+});
+
+/** Admin/Owner menolak pendaftaran dengan alasan yang terlihat oleh pendaftar. */
+export const staffRegistrationRejectSchema = z.object({
+  reason: z
+    .string()
+    .trim()
+    .min(3, "Alasan penolakan minimal 3 karakter")
+    .max(300, "Alasan penolakan maksimal 300 karakter"),
+});
+
+/** Ganti password mandiri; password awal (123456) tidak boleh dipakai lagi. */
+export const changePasswordSchema = z
+  .object({
+    newPassword: password,
+    confirmPassword: z
+      .string()
+      .min(1, "Konfirmasi password wajib diisi"),
+  })
+  .refine((data) => data.newPassword === data.confirmPassword, {
+    message: "Konfirmasi password tidak cocok.",
+    path: ["confirmPassword"],
+  })
+  .refine((data) => data.newPassword !== DEFAULT_INITIAL_PASSWORD, {
+    message: "Password baru tidak boleh sama dengan password awal (123456).",
+    path: ["newPassword"],
+  });
 
 export const businessUnitCodeSchema = z
   .string()

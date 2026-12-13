@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AtSign,
@@ -12,6 +13,7 @@ import {
   ShieldCheck,
   Sparkles,
   Store,
+  UserPlus,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/field";
@@ -160,6 +162,17 @@ export function LoginForm({ showDemo }: LoginFormProps) {
           {loading ? "Memeriksa akun..." : "Masuk & mulai jualan"}
         </Button>
       </form>
+
+      <div className="mt-4 flex flex-wrap items-center justify-center gap-x-1.5 gap-y-1 text-sm">
+        <span className="text-muted-foreground">Karyawan baru?</span>
+        <Link
+          href="/daftar"
+          className="inline-flex items-center gap-1 font-semibold text-brand transition hover:text-brand-dark hover:underline"
+        >
+          <UserPlus className="size-3.5" />
+          Daftar mandiri di sini
+        </Link>
+      </div>
 
       {showDemo ? (
         <div className="mt-6 rounded-2xl border border-dashed border-[#dccbba] bg-[#fffaf3] p-3.5">

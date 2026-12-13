@@ -25,6 +25,7 @@ export async function getStaffList(
         email: users.email,
         phone: users.phone,
         isActive: users.isActive,
+        mustChangePassword: users.mustChangePassword,
         role: users.role,
         createdAt: users.createdAt,
       })

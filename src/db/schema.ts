@@ -130,6 +130,12 @@ export const productionBatchStatusEnum = pgEnum("production_batch_status", [
   "ACTIVE",
   "VOID",
 ]);
+/** Status pendaftaran karyawan publik sebelum diverifikasi Admin/Owner. */
+export const staffRegistrationStatusEnum = pgEnum("staff_registration_status", [
+  "PENDING",
+  "APPROVED",
+  "REJECTED",
+]);
 
 export const users = pgTable(
   "users",
@@ -142,6 +148,10 @@ export const users = pgTable(
     passwordHash: text("password_hash").notNull(),
     role: userRoleEnum("role").notNull().default("STAFF_PENJUALAN"),
     isActive: boolean("is_active").notNull().default(true),
+    /** Wajib ganti password saat login pertama / setelah reset Admin. */
+    mustChangePassword: boolean("must_change_password")
+      .notNull()
+      .default(false),
     /** Dinaikkan untuk membatalkan semua sesi (JWT) milik user ini. */
     sessionVersion: integer("session_version").notNull().default(0),
     createdAt: timestamp("created_at", { withTimezone: true })
@@ -159,6 +169,49 @@ export const users = pgTable(
     uniqueIndex("users_phone_unique")
       .on(table.phone)
       .where(sql`${table.phone} is not null`),
+  ],
+);
+
+/**
+ * Pendaftaran karyawan dari form publik. Baris `PENDING` menjadi akun staff
+ * setelah diverifikasi Admin/Owner; email & nomor HP dijaga unik selama masih
+ * menunggu agar antrian tidak berisi duplikat.
+ */
+export const staffRegistrations = pgTable(
+  "staff_registrations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    phone: text("phone").notNull(),
+    email: text("email").notNull(),
+    status: staffRegistrationStatusEnum("status").notNull().default("PENDING"),
+    assignedRole: userRoleEnum("assigned_role"),
+    createdUserId: uuid("created_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    reviewedById: uuid("reviewed_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+    rejectionReason: text("rejection_reason"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("staff_registrations_pending_email_unique")
+      .on(sql`lower(${table.email})`)
+      .where(sql`${table.status} = 'PENDING'`),
+    uniqueIndex("staff_registrations_pending_phone_unique")
+      .on(table.phone)
+      .where(sql`${table.status} = 'PENDING'`),
+    index("staff_registrations_status_created_idx").on(
+      table.status,
+      table.createdAt,
+    ),
   ],
 );
 
@@ -1497,6 +1550,7 @@ export const auditLogs = pgTable(
 );
 
 export type User = typeof users.$inferSelect;
+export type StaffRegistration = typeof staffRegistrations.$inferSelect;
 export type RolePermission = typeof rolePermissions.$inferSelect;
 export type BusinessUnit = typeof businessUnits.$inferSelect;
 export type Branch = typeof branches.$inferSelect;

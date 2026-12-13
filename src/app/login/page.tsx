@@ -14,7 +14,9 @@ export const metadata: Metadata = {
 export default async function LoginPage() {
   const user = await getCurrentUser();
   if (user) {
-    redirect(homePathForRole(user.role));
+    redirect(
+      user.mustChangePassword ? "/ganti-password" : homePathForRole(user.role),
+    );
   }
 
   const showDemo =

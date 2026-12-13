@@ -13,6 +13,7 @@ export * from "./business-units";
 export * from "./branches";
 export * from "./products";
 export * from "./staff";
+export * from "./staff-registrations";
 export * from "./shifts";
 export * from "./expenses";
 export * from "./allocations";

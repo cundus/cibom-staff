@@ -155,7 +155,13 @@ export async function requireAdmin() {
 
 export type ApiUser = Pick<
   User,
-  "id" | "name" | "role" | "email" | "phone" | "username"
+  | "id"
+  | "name"
+  | "role"
+  | "email"
+  | "phone"
+  | "username"
+  | "mustChangePassword"
 > & { permissions: readonly Permission[] };
 
 export async function getApiUser(): Promise<ApiUser | null> {
@@ -168,6 +174,7 @@ export async function getApiUser(): Promise<ApiUser | null> {
     email: user.email,
     phone: user.phone,
     username: user.username,
+    mustChangePassword: user.mustChangePassword,
     permissions: user.permissions,
   };
 }
@@ -178,6 +185,17 @@ export type ApiAuthResult =
 
 function unauthorized(message: string, status: 401 | 403) {
   return NextResponse.json({ error: message }, { status });
+}
+
+/** User wajib ganti password dulu sebelum mengakses API lain. */
+export function mustChangePasswordResponse() {
+  return NextResponse.json(
+    {
+      error: "Anda harus mengganti password terlebih dahulu.",
+      code: "MUST_CHANGE_PASSWORD",
+    },
+    { status: 403 },
+  );
 }
 
 /**
@@ -199,6 +217,9 @@ export async function requireApiPermission(
       user: null,
       error: unauthorized("Sesi berakhir. Silakan masuk kembali.", 401),
     };
+  }
+  if (user.mustChangePassword) {
+    return { user: null, error: mustChangePasswordResponse() };
   }
   if (!hasPermission(user.role, permission, user.permissions)) {
     return {
@@ -222,6 +243,9 @@ export async function requireApiUser(): Promise<ApiAuthResult> {
       error: unauthorized("Sesi berakhir. Silakan masuk kembali.", 401),
     };
   }
+  if (user.mustChangePassword) {
+    return { user: null, error: mustChangePasswordResponse() };
+  }
   return { user, error: null };
 }
 
@@ -235,6 +259,9 @@ export async function requireApiPermissions(
       user: null,
       error: unauthorized("Sesi berakhir. Silakan masuk kembali.", 401),
     };
+  }
+  if (user.mustChangePassword) {
+    return { user: null, error: mustChangePasswordResponse() };
   }
   const allowed = permissions.every((permission) =>
     hasPermission(user.role, permission, user.permissions),
@@ -258,6 +285,9 @@ export async function requireApiAnyPermission(
       user: null,
       error: unauthorized("Sesi berakhir. Silakan masuk kembali.", 401),
     };
+  }
+  if (user.mustChangePassword) {
+    return { user: null, error: mustChangePasswordResponse() };
   }
   if (!hasAnyPermission(user.role, permissions, user.permissions)) {
     return {

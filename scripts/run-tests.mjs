@@ -27,6 +27,7 @@ const UNIT_TESTS = [
   "tests/qris-reconciliation.test.ts",
   "tests/shift-settlement.test.ts",
   "tests/shift-transactions.test.ts",
+  "tests/staff-registration-and-password.test.ts",
   "tests/storage.test.ts",
 ];
 

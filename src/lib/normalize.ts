@@ -24,6 +24,29 @@ export function normalizePhone(value: string): string | null {
   return normalized;
 }
 
+/**
+ * Usulan username dari nama lengkap (mis. `Rina Kartika` → `rina.kartika`).
+ * Bila nama terlalu pendek, pakai bagian depan email; hasil akhir selalu
+ * memenuhi `/^[a-z0-9._]+$/` dengan panjang 3–30 karakter.
+ */
+export function suggestUsername(name: string, email?: string): string {
+  let base = usernameFragment(name);
+  if (base.length < 3 && email) {
+    base = usernameFragment(email.split("@")[0] ?? "");
+  }
+  if (base.length < 3) base = `${base}staff`;
+  return base.slice(0, 30).replace(/[._]+$/, "") || "staff";
+}
+
+function usernameFragment(value: string) {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9._]+/g, ".")
+    .replace(/\.+/g, ".")
+    .replace(/^[._]+|[._]+$/g, "");
+}
+
 export function formatPhone(value: string | null) {
   if (!value) return "—";
   if (!value.startsWith("62")) return value;

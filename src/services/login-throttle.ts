@@ -65,3 +65,46 @@ export async function recordLoginFailure(input: ThrottleKeys) {
 export async function clearLoginFailures(input: ThrottleKeys) {
   await db.delete(loginAttempts).where(eq(loginAttempts.key, keysFor(input).id));
 }
+
+/** Batas pendaftaran publik per IP dalam satu jendela waktu. */
+const MAX_REGISTRATIONS_PER_IP = 10;
+
+function registrationKey(ip: string) {
+  return `reg-ip:${ip}`;
+}
+
+/**
+ * Tolak pendaftaran publik dengan 429 bila IP yang sama sudah terlalu sering
+ * mengirim form. `ip` null (mis. di lingkungan lokal tanpa header proxy)
+ * dilewati agar pendaftaran tetap bisa diuji.
+ */
+export async function assertRegistrationAllowed(ip: string | null) {
+  if (!ip) return;
+
+  const [row] = await db
+    .select({ total: count() })
+    .from(loginAttempts)
+    .where(
+      and(
+        eq(loginAttempts.key, registrationKey(ip)),
+        gt(loginAttempts.attemptedAt, new Date(Date.now() - WINDOW_MS)),
+      ),
+    );
+  if ((row?.total ?? 0) >= MAX_REGISTRATIONS_PER_IP) {
+    throw new ServiceError(
+      "Terlalu banyak pendaftaran dari jaringan ini. Coba lagi dalam 15 menit.",
+      429,
+    );
+  }
+}
+
+/** Catat satu pendaftaran publik per IP, lalu bersihkan catatan lama. */
+export async function recordRegistrationAttempt(ip: string | null) {
+  if (!ip) return;
+
+  await db.insert(loginAttempts).values({ key: registrationKey(ip) });
+  await db
+    .delete(loginAttempts)
+    .where(lt(loginAttempts.attemptedAt, new Date(Date.now() - RETENTION_MS)));
+}
+

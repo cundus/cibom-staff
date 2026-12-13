@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import { requireUser } from "@/lib/auth";
 import { formatDate } from "@/lib/format";
@@ -5,6 +6,7 @@ import { getPendingNavBadges } from "@/queries/nav-badges";
 
 export default async function AppLayout({ children }: LayoutProps<"/">) {
   const user = await requireUser();
+  if (user.mustChangePassword) redirect("/ganti-password");
   const navBadges = await getPendingNavBadges(user.role, user.permissions);
 
   return (

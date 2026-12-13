@@ -28,7 +28,10 @@ export const POST = withRouteErrors(async function POST(request: Request) {
 
     return NextResponse.json({
       user: { id: user.id, name: user.name, role: user.role },
-      redirectTo: homePathForRole(user.role),
+      mustChangePassword: user.mustChangePassword,
+      redirectTo: user.mustChangePassword
+        ? "/ganti-password"
+        : homePathForRole(user.role),
     });
   } catch (error) {
     // Hanya kredensial salah (401) yang dihitung; akun nonaktif (403) berarti
@@ -48,6 +51,11 @@ export const GET = withRouteErrors(async function GET() {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ user: null }, { status: 401 });
   return NextResponse.json({
-    user: { id: user.id, name: user.name, role: user.role },
+    user: {
+      id: user.id,
+      name: user.name,
+      role: user.role,
+      mustChangePassword: user.mustChangePassword,
+    },
   });
 });
