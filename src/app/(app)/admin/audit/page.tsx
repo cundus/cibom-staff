@@ -63,6 +63,7 @@ function entityHref(entityType: string, entityId: string) {
   if (entityType === "STOCK_ALLOCATION") return "/admin/alokasi-stok";
   if (entityType === "RESTOCK_REQUEST") return "/admin/alokasi-stok";
   if (entityType === "MASTER_REQUEST") return "/admin/persetujuan/master";
+  if (entityType === "MATERIAL_UNIT") return "/admin/produksi/bahan-baku";
   if (entityType === "RAW_MATERIAL") return "/admin/produksi/bahan-baku";
   if (entityType === "RAW_MATERIAL_PURCHASE") {
     return "/admin/produksi/pembelian";

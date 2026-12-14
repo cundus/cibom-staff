@@ -1,5 +1,9 @@
 import { z } from "zod";
 import { jakartaDateKey, PRODUCT_CATEGORIES } from "@/lib/format";
+import {
+  RAW_MATERIAL_CATEGORIES,
+  RAW_MATERIAL_USED_IN,
+} from "@/lib/inventory";
 import { normalizePhone } from "@/lib/normalize";
 import { DEFAULT_INITIAL_PASSWORD } from "@/lib/password";
 import { PERMISSIONS, USER_ROLES } from "@/lib/permissions";
@@ -1069,17 +1073,33 @@ export const bulkMasterRequestReviewSchema = z
 // Inventori dapur (Fase 2)
 // ---------------------------------------------------------------------------
 
+/** Boleh kosong: petugas bisa melengkapi satuan setelah barang didaftarkan. */
 const rawMaterialUnit = z
   .string()
   .trim()
-  .min(1, "Satuan wajib diisi")
-  .max(20, "Satuan maksimal 20 karakter");
+  .max(20, "Satuan maksimal 20 karakter")
+  .default("");
+
+/** Satuan disimpan huruf kecil agar "Kg" dan "kg" tidak tercampur. */
+export const materialUnitSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .min(1, "Nama satuan wajib diisi")
+    .max(20, "Nama satuan maksimal 20 karakter"),
+});
+
+export const materialUnitUpdateSchema = z.object({ isActive: z.boolean() });
 
 export const rawMaterialSchema = z.object({
   name: z.string().trim().min(2, "Nama bahan minimal 2 karakter").max(80),
   category: z
-    .enum(["MAIN", "CONSUMABLE", "PACKAGING"], "Pilih kategori bahan yang valid")
+    .enum(RAW_MATERIAL_CATEGORIES, "Pilih kategori barang yang valid")
     .default("MAIN"),
+  usedIn: z
+    .enum(RAW_MATERIAL_USED_IN, "Pilih bagian pemakai yang valid")
+    .default("KITCHEN"),
   /** `null` / kosong berarti bahan bersama lintas unit usaha. */
   businessUnitId: z.preprocess(
     (value) =>
@@ -1088,33 +1108,40 @@ export const rawMaterialSchema = z.object({
   ),
   purchaseUnit: rawMaterialUnit,
   usageUnit: rawMaterialUnit,
+  /** `null` berarti isi per satuan beli belum diketahui. */
   conversionFactor: z
     .number()
-    .int("Rasio konversi harus bilangan bulat")
-    .min(1, "Rasio konversi minimal 1")
-    .max(1_000_000, "Rasio konversi terlalu besar")
-    .default(1),
+    .int("Isi harus bilangan bulat")
+    .min(1, "Isi minimal 1")
+    .max(1_000_000, "Isi terlalu besar")
+    .nullable()
+    .default(null),
+});
+
+export const rawMaterialUpdateSchema = rawMaterialSchema.extend({
+  /** Tidak dikirim berarti nilai lama dipertahankan. */
+  usedIn: z
+    .enum(RAW_MATERIAL_USED_IN, "Pilih bagian pemakai yang valid")
+    .optional(),
+  isActive: z.boolean(),
+});
+
+/** Penyesuaian stok manual / stock opname; alasan wajib minimal 5 karakter. */
+/** Pengaturan stok barang, terpisah dari data barangnya. */
+export const rawMaterialStockSettingsSchema = z.object({
   minStockQty: z
     .number()
     .int("Stok minimum harus bilangan bulat")
     .min(0, "Stok minimum tidak boleh negatif")
-    .max(1_000_000_000, "Stok minimum terlalu besar")
-    .default(0),
+    .max(1_000_000_000, "Stok minimum terlalu besar"),
   /** Biaya rata-rata per satuan pakai dalam sen rupiah. */
   avgUnitCostCents: z
     .number()
     .int("Biaya satuan harus bilangan bulat (sen rupiah)")
     .min(0, "Biaya satuan tidak boleh negatif")
-    .max(1_000_000_000, "Biaya satuan terlalu besar")
-    .optional()
-    .default(0),
+    .max(1_000_000_000, "Biaya satuan terlalu besar"),
 });
 
-export const rawMaterialUpdateSchema = rawMaterialSchema.extend({
-  isActive: z.boolean(),
-});
-
-/** Penyesuaian stok manual / stock opname; alasan wajib minimal 5 karakter. */
 export const rawMaterialAdjustSchema = z.object({
   newStockQty: z
     .number()

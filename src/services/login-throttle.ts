@@ -11,6 +11,14 @@ const MAX_PER_IP = 20;
 /** Catatan yang lebih tua dari ini dihapus saat ada login gagal baru. */
 const RETENTION_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * Pembatas dilewati hanya di `next dev`. `next build`/`next start` dan Vercel
+ * selalu memakai `NODE_ENV=production`, jadi pembatas tetap aktif di sana.
+ */
+function isThrottleDisabled() {
+  return process.env.NODE_ENV === "development";
+}
+
 export type ThrottleKeys = { identifier: string; ip: string | null };
 
 function keysFor({ identifier, ip }: ThrottleKeys) {
@@ -28,6 +36,8 @@ export function clientIp(request: Request) {
 
 /** Tolak dengan 429 bila akun atau IP sudah terlalu sering gagal login. */
 export async function assertLoginAllowed(input: ThrottleKeys) {
+  if (isThrottleDisabled()) return;
+
   const keys = keysFor(input);
   const since = new Date(Date.now() - WINDOW_MS);
   const lookup = [keys.id, ...(keys.ip ? [keys.ip] : [])];
@@ -79,7 +89,7 @@ function registrationKey(ip: string) {
  * dilewati agar pendaftaran tetap bisa diuji.
  */
 export async function assertRegistrationAllowed(ip: string | null) {
-  if (!ip) return;
+  if (!ip || isThrottleDisabled()) return;
 
   const [row] = await db
     .select({ total: count() })

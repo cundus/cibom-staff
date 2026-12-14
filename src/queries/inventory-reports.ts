@@ -195,10 +195,20 @@ export type ConsumablesReportFilters = {
   businessUnitId?: string;
 };
 
+/** Semua kategori selain bahan produksi dihitung sebagai consumables. */
+const CENTRAL_CONSUMABLE_CATEGORIES = [
+  "CONSUMABLE",
+  "PACKAGING",
+  "SEASONING",
+  "OIL",
+] as const;
+
+type CentralConsumableCategory = (typeof CENTRAL_CONSUMABLE_CATEGORIES)[number];
+
 export type CentralConsumableItem = {
   rawMaterialId: string;
   rawMaterialName: string;
-  category: "CONSUMABLE" | "PACKAGING";
+  category: CentralConsumableCategory;
   usageUnit: string;
   usageQty: number;
   /** Total belanja item pada periode (rupiah). */
@@ -252,7 +262,7 @@ export async function getConsumablesReport(
     eq(rawMaterialPurchases.status, "ACTIVE"),
     gte(rawMaterialPurchases.purchaseDate, from),
     lte(rawMaterialPurchases.purchaseDate, to),
-    inArray(rawMaterials.category, ["CONSUMABLE", "PACKAGING"]),
+    inArray(rawMaterials.category, [...CENTRAL_CONSUMABLE_CATEGORIES]),
   ];
   if (unitId) {
     // Sertakan nota bersama (tanpa unit) karena dipakai lintas usaha.
@@ -454,7 +464,7 @@ export async function getConsumablesReport(
     branchRows: benchmark.rows,
     centralItems: centralItems.map((item) => ({
       ...item,
-      category: item.category as "CONSUMABLE" | "PACKAGING",
+      category: item.category as CentralConsumableCategory,
     })),
     categories: [...byCategory.values()].sort((a, b) => b.amount - a.amount),
   };

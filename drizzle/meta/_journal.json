@@ -253,6 +253,20 @@
       "when": 1797169039213,
       "tag": "0035_nappy_mantis",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1797249334630,
+      "tag": "0036_data_barang",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1797250280835,
+      "tag": "0037_satuan_barang",
+      "breakpoints": true
     }
   ]
 }

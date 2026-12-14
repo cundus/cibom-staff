@@ -24,6 +24,7 @@ import {
   users,
 } from "@/db/schema";
 import { jakartaDateKey, jakartaRange } from "@/lib/format";
+import { RETURN_BATCH_PREFIX, type StockSource } from "@/lib/inventory";
 
 export type ProductionBatchStatus = "ACTIVE" | "VOID";
 
@@ -35,6 +36,10 @@ export type ProductionBatchFilters = {
   businessUnitId?: string;
   productId?: string;
   status?: ProductionBatchStatus;
+  /** Batasi ke hasil produksi dapur atau retur cabang. Kosong berarti keduanya. */
+  source?: StockSource;
+  /** Hanya batch yang stoknya masih tersisa di dapur. */
+  onlyRemaining?: boolean;
   /**
    * `false` untuk staff tanpa `product_hpp:view`: seluruh nominal biaya/HPP
    * tidak dikirim ke klien.
@@ -96,6 +101,13 @@ function productUnitClause(businessUnitId: string) {
   )!;
 }
 
+/** Retur cabang disimpan sebagai batch berkode `RET-`, selain itu produksi. */
+const isReturnBatch = sql`starts_with(${productionBatches.batchCode}, ${RETURN_BATCH_PREFIX})`;
+
+function sourceClause(source: StockSource): SQL {
+  return source === "RETURN" ? isReturnBatch : sql`not ${isReturnBatch}`;
+}
+
 function dateClauses(filters: ProductionBatchFilters): SQL[] {
   const clauses: SQL[] = [];
   if (filters.fromKey) {
@@ -133,6 +145,11 @@ export async function listProductionBatches(
   }
   if (filters.productId) {
     baseClauses.push(eq(productionBatches.productId, filters.productId));
+  }
+
+  if (filters.source) baseClauses.push(sourceClause(filters.source));
+  if (filters.onlyRemaining) {
+    baseClauses.push(sql`${productionBatches.qtyRemaining} > 0`);
   }
 
   const clauses = [...baseClauses];
@@ -277,7 +294,7 @@ export type ProductionBatchList = Awaited<
   ReturnType<typeof listProductionBatches>
 >;
 
-/** KPI produksi satu hari (batch ACTIVE saja). */
+/** KPI produksi dapur satu hari (batch ACTIVE saja, tanpa retur cabang). */
 export async function getProductionDailySummary(dateKey = jakartaDateKey()) {
   const { from, to } = jakartaRange(dateKey, dateKey);
   const [row] = await db
@@ -296,6 +313,7 @@ export async function getProductionDailySummary(dateKey = jakartaDateKey()) {
     .where(
       and(
         eq(productionBatches.status, "ACTIVE"),
+        sourceClause("PRODUCTION"),
         gte(productionBatches.productionDate, from),
         lte(productionBatches.productionDate, to),
       ),
@@ -315,6 +333,10 @@ export type KitchenStockRow = {
   businessUnitName: string | null;
   businessUnitCode: string | null;
   totalQty: number;
+  /** Bagian `totalQty` dari produksi dapur. */
+  productionQty: number;
+  /** Bagian `totalQty` dari retur cabang. */
+  returnQty: number;
   oldestProductionDate: string;
   batchCount: number;
 };
@@ -344,6 +366,14 @@ export async function getKitchenStockSummary(filters: {
       businessUnitCode: businessUnits.code,
       totalQty:
         sql<number>`coalesce(sum(${productionBatches.qtyRemaining}), 0)`.mapWith(
+          Number,
+        ),
+      productionQty:
+        sql<number>`coalesce(sum(${productionBatches.qtyRemaining}) filter (where not ${isReturnBatch}), 0)`.mapWith(
+          Number,
+        ),
+      returnQty:
+        sql<number>`coalesce(sum(${productionBatches.qtyRemaining}) filter (where ${isReturnBatch}), 0)`.mapWith(
           Number,
         ),
       oldestProductionDate:
@@ -433,7 +463,9 @@ export async function getProductionFormOptions() {
         minStockQty: rawMaterials.minStockQty,
       })
       .from(rawMaterials)
-      .where(eq(rawMaterials.isActive, true))
+      .where(
+        and(eq(rawMaterials.isActive, true), eq(rawMaterials.isComplete, true)),
+      )
       .orderBy(asc(rawMaterials.name)),
   ]);
 

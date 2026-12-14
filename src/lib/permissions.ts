@@ -25,6 +25,7 @@ export const PERMISSIONS = [
   "production:operate",
   "inventory:view",
   "inventory:manage",
+  "inventory:master",
   "admin:dashboard",
   "reports:view",
   "approvals:manage",
@@ -71,6 +72,7 @@ export const PERMISSION_GROUPS: Record<string, readonly Permission[]> = {
     "production:operate",
     "inventory:view",
     "inventory:manage",
+    "inventory:master",
   ],
   "Pantau & Laporan": ["admin:dashboard", "reports:view", "audit:view"],
   "Persetujuan & Koreksi": ["approvals:manage", "reversal:manage"],
@@ -118,7 +120,13 @@ export const PERMISSION_META: Record<
   "inventory:manage": {
     label: "Kelola inventori dapur",
     description:
-      "Mengatur master bahan baku, belanja bahan, resep/BOM, dan stock opname.",
+      "Mengatur data barang, belanja bahan, resep/BOM, dan stock opname.",
+    group: "Operasional & Produksi",
+  },
+  "inventory:master": {
+    label: "Kelola data barang",
+    description:
+      "Menambah dan melengkapi data barang (satuan, isi, kategori) tanpa akses belanja, resep, harga, atau stok.",
     group: "Operasional & Produksi",
   },
   "admin:dashboard": {
@@ -203,6 +211,7 @@ const ADMIN_PERMISSIONS: readonly Permission[] = [
   "production:operate",
   "inventory:view",
   "inventory:manage",
+  "inventory:master",
   "admin:dashboard",
   "reports:view",
   "approvals:manage",

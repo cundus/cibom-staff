@@ -16,13 +16,18 @@ import {
   inventoryValueCents,
   isConsumableExpenseCategoryName,
   isLowStock,
+  isRawMaterialComplete,
   movementTypeLabel,
   parseRupiahToCents,
   planFifoDeduction,
   rawMaterialCategoryLabel,
+  RETURN_BATCH_PREFIX,
+  returnBranchName,
   scaleRecipeItemsForQty,
+  standardUnitContent,
 } from "../src/lib/inventory";
 import {
+  materialUnitSchema,
   productRecipeUpsertSchema,
   productionBatchCreateSchema,
   productionBatchVoidSchema,
@@ -30,6 +35,7 @@ import {
   rawMaterialPurchaseSchema,
   rawMaterialPurchaseVoidSchema,
   rawMaterialSchema,
+  rawMaterialStockSettingsSchema,
   rawMaterialUpdateSchema,
   settlementReviewSchema,
 } from "../src/lib/validation";
@@ -47,26 +53,40 @@ const PRODUCT_ID = "55555555-5555-4555-8555-555555555555";
 const PURCHASE_PHOTO_KEY =
   "purchases/2026-12/123e4567-e89b-42d3-a456-426614174000.jpg";
 
+test("batch retur dibedakan dari produksi dan menyimpan nama cabang asal", () => {
+  assert.ok(generateReturnBatchCode("2026-12-13").startsWith(RETURN_BATCH_PREFIX));
+  assert.ok(!generateBatchCode("2026-12-13").startsWith(RETURN_BATCH_PREFIX));
+  assert.equal(
+    returnBranchName(
+      "[RETUR-SHIFT:b4fc406a-9211-4f86-9827-96c90098bc85] Retur sisa layak jual dari cabang TKI 03",
+    ),
+    "TKI 03",
+  );
+  assert.equal(returnBranchName("Produksi pagi"), null);
+  assert.equal(returnBranchName(null), null);
+});
+
 test("label kategori bahan baku ramah dibaca", () => {
-  assert.equal(RAW_MATERIAL_CATEGORY_LABELS.MAIN, "Bahan Utama");
-  assert.equal(RAW_MATERIAL_CATEGORY_LABELS.CONSUMABLE, "Bahan Pendukung");
-  assert.equal(RAW_MATERIAL_CATEGORY_LABELS.PACKAGING, "Kemasan / Packaging");
-  assert.equal(rawMaterialCategoryLabel("MAIN"), "Bahan Utama");
+  assert.equal(RAW_MATERIAL_CATEGORY_LABELS.MAIN, "Bahan Produksi");
+  assert.equal(RAW_MATERIAL_CATEGORY_LABELS.SEASONING, "Bumbu");
+  assert.equal(RAW_MATERIAL_CATEGORY_LABELS.OIL, "Minyak");
+  assert.equal(RAW_MATERIAL_CATEGORY_LABELS.PACKAGING, "Kemasan");
+  assert.equal(rawMaterialCategoryLabel("MAIN"), "Bahan Produksi");
   assert.equal(rawMaterialCategoryLabel("UNKNOWN"), "UNKNOWN");
 });
 
 test("rawMaterialSchema: default aman & validasi satuan/konversi", () => {
   const minimal = rawMaterialSchema.safeParse({
     name: "Minyak Goreng",
-    purchaseUnit: "jerigen",
+    purchaseUnit: "jeriken",
     usageUnit: "ml",
   });
   assert.equal(minimal.success, true);
   if (minimal.success) {
     assert.equal(minimal.data.category, "MAIN");
-    assert.equal(minimal.data.conversionFactor, 1);
-    assert.equal(minimal.data.minStockQty, 0);
-    assert.equal(minimal.data.avgUnitCostCents, 0);
+    assert.equal(minimal.data.conversionFactor, null);
+    assert.equal(minimal.data.usedIn, "KITCHEN");
+    assert.equal(isRawMaterialComplete(minimal.data), false);
     assert.equal(minimal.data.businessUnitId, undefined);
   }
 
@@ -76,6 +96,7 @@ test("rawMaterialSchema: default aman & validasi satuan/konversi", () => {
     purchaseUnit: "kg",
     usageUnit: "gram",
     conversionFactor: 1000,
+    // Stok & harga bukan bagian data barang, jadi diabaikan bila ikut terkirim.
     minStockQty: 2500,
     avgUnitCostCents: 1250,
     businessUnitId: JASUKE_ID,
@@ -84,14 +105,16 @@ test("rawMaterialSchema: default aman & validasi satuan/konversi", () => {
   if (complete.success) {
     assert.equal(complete.data.category, "CONSUMABLE");
     assert.equal(complete.data.conversionFactor, 1000);
-    assert.equal(complete.data.avgUnitCostCents, 1250);
+    assert.equal(isRawMaterialComplete(complete.data), true);
+    assert.equal("minStockQty" in complete.data, false);
+    assert.equal("avgUnitCostCents" in complete.data, false);
     assert.equal(complete.data.businessUnitId, JASUKE_ID);
   }
 
   const shared = rawMaterialSchema.safeParse({
     name: "Plastik Pack",
     category: "PACKAGING",
-    purchaseUnit: "pack",
+    purchaseUnit: "pak",
     usageUnit: "pcs",
     conversionFactor: 100,
     businessUnitId: "",
@@ -115,16 +138,32 @@ test("rawMaterialSchema menolak konversi/stok/biaya tidak valid", () => {
     rawMaterialSchema.safeParse({ ...base, conversionFactor: 1.5 }).success,
     false,
   );
+  const settings = { minStockQty: 2500, avgUnitCostCents: 1250 };
+  assert.equal(rawMaterialStockSettingsSchema.safeParse(settings).success, true);
+  for (const invalid of [{ minStockQty: -1 }, { avgUnitCostCents: -1 }]) {
+    assert.equal(
+      rawMaterialStockSettingsSchema.safeParse({ ...settings, ...invalid })
+        .success,
+      false,
+    );
+  }
+  // Satuan boleh kosong, tetapi barang ditandai belum lengkap.
+  const withoutUnit = rawMaterialSchema.safeParse({
+    ...base,
+    purchaseUnit: "",
+    conversionFactor: 1000,
+  });
+  assert.equal(withoutUnit.success, true);
+  if (withoutUnit.success) {
+    assert.equal(isRawMaterialComplete(withoutUnit.data), false);
+  }
+  // Satuan baru dinormalkan agar "Kg" dan "kg" tidak tercampur.
+  assert.equal(materialUnitSchema.parse({ name: " Karung " }).name, "karung");
+  assert.equal(materialUnitSchema.safeParse({ name: " " }).success, false);
+  assert.deepEqual(standardUnitContent("kg"), { usageUnit: "gram", factor: 1000 });
+  assert.equal(standardUnitContent("bungkus"), null);
   assert.equal(
-    rawMaterialSchema.safeParse({ ...base, minStockQty: -1 }).success,
-    false,
-  );
-  assert.equal(
-    rawMaterialSchema.safeParse({ ...base, avgUnitCostCents: -1 }).success,
-    false,
-  );
-  assert.equal(
-    rawMaterialSchema.safeParse({ ...base, purchaseUnit: "" }).success,
+    rawMaterialSchema.safeParse({ ...base, usedIn: "GUDANG" }).success,
     false,
   );
   assert.equal(
@@ -143,8 +182,6 @@ test("rawMaterialUpdateSchema mewajibkan isActive boolean", () => {
     purchaseUnit: "kg",
     usageUnit: "gram",
     conversionFactor: 1000,
-    minStockQty: 0,
-    avgUnitCostCents: 0,
   };
 
   assert.equal(

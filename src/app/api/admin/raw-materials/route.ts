@@ -5,7 +5,7 @@ import {
   validationError,
   withRouteErrors,
 } from "@/lib/api";
-import { requireApiPermission } from "@/lib/auth";
+import { requireApiAnyPermission, requireApiPermission } from "@/lib/auth";
 import {
   RAW_MATERIAL_CATEGORIES,
   type RawMaterialCategory,
@@ -45,7 +45,10 @@ export const GET = withRouteErrors(async function GET(request: Request) {
 });
 
 export const POST = withRouteErrors(async function POST(request: Request) {
-  const auth = await requireApiPermission("inventory:manage");
+  const auth = await requireApiAnyPermission([
+    "inventory:manage",
+    "inventory:master",
+  ]);
   if (auth.error) return auth.error;
 
   const parsed = rawMaterialSchema.safeParse(await readJson(request));

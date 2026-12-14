@@ -170,6 +170,7 @@ export async function createProductionBatch(
               stockQty: rawMaterials.stockQty,
               avgUnitCostCents: rawMaterials.avgUnitCostCents,
               isActive: rawMaterials.isActive,
+              isComplete: rawMaterials.isComplete,
             })
             .from(rawMaterials)
             .where(inArray(rawMaterials.id, sortedIds))
@@ -182,10 +183,10 @@ export async function createProductionBatch(
     );
     if (
       materials.length !== sortedIds.length ||
-      materials.some((material) => !material.isActive)
+      materials.some((material) => !material.isActive || !material.isComplete)
     ) {
       throw new ServiceError(
-        "Sebagian bahan baku tidak ditemukan atau sudah nonaktif.",
+        "Sebagian bahan baku tidak ditemukan, nonaktif, atau datanya belum lengkap.",
         400,
         { materials: "Periksa kembali bahan yang dipilih" },
       );

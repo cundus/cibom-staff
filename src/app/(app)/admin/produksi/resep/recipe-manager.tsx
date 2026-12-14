@@ -319,7 +319,7 @@ export function RecipeManager({
         <div>
           <div className="mb-1.5 flex items-center gap-2 text-xs font-bold tracking-[0.12em] text-brand uppercase">
             <ClipboardList className="size-3.5" />
-            Inventori dapur
+            Produksi
           </div>
           <h1 className="font-display text-[clamp(1.8rem,5vw,2.4rem)] font-extrabold tracking-[-0.03em] text-ink">
             Resep &amp; HPP

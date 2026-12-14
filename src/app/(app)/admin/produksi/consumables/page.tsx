@@ -81,7 +81,7 @@ export default async function ConsumablesReportPage({
   return (
     <div className="space-y-5 animate-fade-up sm:space-y-6">
       <PageHeader
-        eyebrow="Inventori dapur"
+        eyebrow="Pantau"
         title="Biaya consumables per pcs"
         description="Biaya bahan pendukung & kemasan (minyak goreng, bumbu, plastik, gas, kemasan) dibandingkan pcs terjual tiap cabang, dengan benchmark rata-rata seluruh cabang untuk mendeteksi pemborosan."
       />
@@ -420,7 +420,7 @@ export default async function ConsumablesReportPage({
             <EmptyState
               icon={<ShoppingBasket className="size-5" />}
               title="Belum ada belanja consumables pusat"
-              description="Catat belanja bahan kategori Bahan Pendukung atau Kemasan di menu Belanja bahan pada periode ini."
+              description="Catat belanja bahan kategori Bahan Pendukung atau Kemasan di menu Belanja barang pada periode ini."
             />
           </div>
         )}

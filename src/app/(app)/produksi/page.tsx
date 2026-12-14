@@ -45,6 +45,7 @@ export default async function ProductionPage() {
     listProductionBatches({
       fromKey: defaultFrom,
       toKey: today,
+      source: "PRODUCTION",
       includeCosts: canViewCosts,
       page: 1,
       pageSize: 20,

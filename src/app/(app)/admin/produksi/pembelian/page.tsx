@@ -9,7 +9,7 @@ import { listRawMaterialPurchases } from "@/queries/raw-material-purchases";
 import { PurchaseManager } from "./purchase-manager";
 
 export const metadata: Metadata = {
-  title: "Belanja bahan",
+  title: "Belanja barang",
 };
 
 export default async function RawMaterialPurchasesPage() {

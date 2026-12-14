@@ -59,6 +59,7 @@ export async function upsertProductRecipe(
         name: rawMaterials.name,
         usageUnit: rawMaterials.usageUnit,
         avgUnitCostCents: rawMaterials.avgUnitCostCents,
+        isComplete: rawMaterials.isComplete,
       })
       .from(rawMaterials)
       .where(inArray(rawMaterials.id, materialIds));
@@ -67,6 +68,14 @@ export async function upsertProductRecipe(
         "Sebagian bahan baku pada resep tidak ditemukan.",
         400,
         { items: "Periksa kembali bahan yang dipilih" },
+      );
+    }
+    const incomplete = materials.find((material) => !material.isComplete);
+    if (incomplete) {
+      throw new ServiceError(
+        `Lengkapi satuan dan isi ${incomplete.name} di Data barang dulu.`,
+        409,
+        { items: `Data ${incomplete.name} belum lengkap` },
       );
     }
     const materialById = new Map(

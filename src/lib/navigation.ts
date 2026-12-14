@@ -29,6 +29,7 @@ import {
   UsersRound,
   Wallet,
   WalletCards,
+  Warehouse,
 } from "lucide-react";
 import {
   hasAnyPermission,
@@ -135,34 +136,48 @@ export const navGroups: NavGroup[] = [
         match: (p) => p === "/produksi" || p.startsWith("/produksi/"),
       },
       {
-        href: "/admin/produksi/bahan-baku",
-        label: "Bahan baku",
-        icon: Boxes,
-        permission: "inventory:view",
-      },
-      {
-        href: "/admin/produksi/pembelian",
-        label: "Belanja bahan",
-        icon: ShoppingBasket,
-        permission: "inventory:view",
-      },
-      {
         href: "/admin/produksi/resep",
         label: "Resep & HPP",
         icon: ClipboardList,
         permission: "inventory:view",
+      },
+    ],
+  },
+
+  // ---- Stok ----
+  {
+    id: "stok",
+    label: "Stok",
+    items: [
+      {
+        href: "/admin/produksi/stok",
+        label: "Stok dagangan",
+        icon: Cookie,
+        permission: "production:view",
+      },
+      {
+        href: "/admin/produksi/stok-barang",
+        label: "Stok barang",
+        icon: Warehouse,
+        permission: "inventory:view",
+      },
+      {
+        href: "/admin/produksi/pembelian",
+        label: "Belanja barang",
+        icon: ShoppingBasket,
+        permission: "inventory:view",
+      },
+      {
+        href: "/admin/alokasi-stok",
+        label: "Alokasi stok",
+        icon: PackageCheck,
+        permission: "approvals:manage",
       },
       {
         href: "/admin/produksi/kartu-stok",
         label: "Kartu stok",
         icon: History,
         permission: "inventory:view",
-      },
-      {
-        href: "/admin/produksi/consumables",
-        label: "Biaya consumables",
-        icon: Coins,
-        permissions: ["reports:view", "finance:view"],
       },
     ],
   },
@@ -186,12 +201,6 @@ export const navGroups: NavGroup[] = [
         label: "Shift berjalan",
         icon: Activity,
         permission: "admin:dashboard",
-      },
-      {
-        href: "/admin/alokasi-stok",
-        label: "Alokasi stok",
-        icon: PackageCheck,
-        permission: "approvals:manage",
       },
       {
         href: "/admin/laporan",
@@ -280,6 +289,12 @@ export const navGroups: NavGroup[] = [
         ],
       },
       {
+        href: "/admin/produksi/consumables",
+        label: "Biaya consumables",
+        icon: Coins,
+        permissions: ["reports:view", "finance:view"],
+      },
+      {
         href: "/admin/keuangan",
         label: "Keuangan",
         icon: Landmark,
@@ -350,6 +365,12 @@ export const navGroups: NavGroup[] = [
         icon: Cookie,
         permission: "master:manage",
         mobile: true,
+      },
+      {
+        href: "/admin/produksi/bahan-baku",
+        label: "Data barang",
+        icon: Boxes,
+        permission: "inventory:view",
       },
       {
         href: "/admin/unit-usaha",

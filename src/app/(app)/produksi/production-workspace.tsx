@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Building2,
@@ -377,10 +378,15 @@ export function ProductionWorkspace({
               Stok siap kirim dapur
             </h2>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Dijumlah dari batch ACTIVE yang masih punya sisa stok.
+              Gabungan hasil produksi dan retur cabang yang masih tersisa.
             </p>
           </div>
-          <Badge tone="success">{kitchenStock.length} produk</Badge>
+          <Link
+            href="/admin/produksi/stok"
+            className="shrink-0 text-xs font-semibold text-brand hover:underline"
+          >
+            Lihat stok dagangan
+          </Link>
         </div>
 
         {kitchenStock.length === 0 ? (
@@ -403,8 +409,9 @@ export function ProductionWorkspace({
                     {row.productName}
                   </p>
                   <p className="mt-0.5 text-xs text-muted-foreground">
-                    {row.businessUnitName ?? "Umum"} · batch tertua{" "}
-                    {formatDate(row.oldestProductionDate)}
+                    {row.businessUnitName ?? "Umum"} · produksi{" "}
+                    {formatNumber(row.productionQty)} · retur{" "}
+                    {formatNumber(row.returnQty)}
                   </p>
                 </div>
                 <span className="shrink-0 rounded-full bg-leaf-soft px-2.5 py-1 text-xs font-bold text-leaf">

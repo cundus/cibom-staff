@@ -73,6 +73,8 @@ export const GET = withRouteErrors(async function GET(request: Request) {
       businessUnitId,
       productId,
       status,
+      // Retur cabang punya halaman sendiri (`/admin/produksi/stok`).
+      source: "PRODUCTION",
       includeCosts: canViewCosts(auth.user),
       page: parsePage(params.get("page"), 1),
       pageSize: parsePage(params.get("pageSize"), 20),

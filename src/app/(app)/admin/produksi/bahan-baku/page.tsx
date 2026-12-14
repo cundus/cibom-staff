@@ -1,32 +1,35 @@
 import type { Metadata } from "next";
 import { requirePermission } from "@/lib/auth";
-import { hasPermission } from "@/lib/permissions";
+import { hasAnyPermission } from "@/lib/permissions";
 import { listBusinessUnits } from "@/queries/business-units";
+import { listMaterialUnits } from "@/queries/material-units";
 import { listRawMaterials } from "@/queries/raw-materials";
 import { RawMaterialManager } from "./raw-material-manager";
 
 export const metadata: Metadata = {
-  title: "Bahan baku",
+  title: "Data barang",
 };
 
 export default async function RawMaterialsPage() {
   const user = await requirePermission("inventory:view");
-  const canManage = hasPermission(
+  const canEditMaster = hasAnyPermission(
     user.role,
-    "inventory:manage",
+    ["inventory:manage", "inventory:master"],
     user.permissions,
   );
 
-  const [materials, businessUnits] = await Promise.all([
+  const [materials, businessUnits, units] = await Promise.all([
     listRawMaterials(),
     listBusinessUnits(),
+    listMaterialUnits(),
   ]);
 
   return (
     <RawMaterialManager
       initialMaterials={materials}
       businessUnits={businessUnits}
-      canManage={canManage}
+      initialUnits={units}
+      canEditMaster={canEditMaster}
     />
   );
 }

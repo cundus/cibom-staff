@@ -114,6 +114,14 @@ export const rawMaterialCategoryEnum = pgEnum("raw_material_category", [
   "MAIN",
   "CONSUMABLE",
   "PACKAGING",
+  "SEASONING",
+  "OIL",
+]);
+/** Bagian yang boleh mengambil barang: dapur, outlet/gerobak, atau keduanya. */
+export const rawMaterialUsedInEnum = pgEnum("raw_material_used_in", [
+  "KITCHEN",
+  "OUTLET",
+  "BOTH",
 ]);
 /** Jenis mutasi stok bahan baku: belanja, pemakaian produksi, dan koreksi manual. */
 export const rawMaterialMovementTypeEnum = pgEnum("raw_material_movement_type", [
@@ -336,12 +344,40 @@ export const products = pgTable(
  * `conversionFactor` dipakai untuk menampilkan estimasi satuan beli.
  * `businessUnitId` null berarti bahan bersama lintas unit usaha.
  */
+/**
+ * Pilihan satuan barang (kg, gram, bungkus, ...). Barang menyimpan nama
+ * satuannya, jadi satuan hanya bisa ditambah atau dinonaktifkan, tidak diubah.
+ */
+export const materialUnits = pgTable(
+  "material_units",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    isActive: boolean("is_active").notNull().default(true),
+    createdById: uuid("created_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("material_units_name_unique").on(sql`lower(${table.name})`),
+  ],
+);
+
 export const rawMaterials = pgTable(
   "raw_materials",
   {
     id: uuid("id").primaryKey().defaultRandom(),
     name: text("name").notNull(),
     category: rawMaterialCategoryEnum("category").notNull().default("MAIN"),
+    usedIn: rawMaterialUsedInEnum("used_in").notNull().default("KITCHEN"),
+    /**
+     * `false` bila satuan atau isi per satuan beli belum diketahui. Barang
+     * seperti ini belum boleh dibelanjakan, di-opname, atau dipakai resep.
+     */
+    isComplete: boolean("is_complete").notNull().default(true),
     businessUnitId: uuid("business_unit_id").references(
       () => businessUnits.id,
       { onDelete: "restrict" },

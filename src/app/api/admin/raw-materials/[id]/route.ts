@@ -6,7 +6,7 @@ import {
   validationError,
   withRouteErrors,
 } from "@/lib/api";
-import { requireApiPermission } from "@/lib/auth";
+import { requireApiAnyPermission } from "@/lib/auth";
 import { isUuid, rawMaterialUpdateSchema } from "@/lib/validation";
 import { updateRawMaterial } from "@/services/raw-materials";
 
@@ -14,7 +14,10 @@ export const PATCH = withRouteErrors(async function PATCH(
   request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
-  const auth = await requireApiPermission("inventory:manage");
+  const auth = await requireApiAnyPermission([
+    "inventory:manage",
+    "inventory:master",
+  ]);
   if (auth.error) return auth.error;
 
   const { id } = await context.params;

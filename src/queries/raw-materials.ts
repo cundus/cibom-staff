@@ -46,6 +46,8 @@ export async function listRawMaterials(
       id: rawMaterials.id,
       name: rawMaterials.name,
       category: rawMaterials.category,
+      usedIn: rawMaterials.usedIn,
+      isComplete: rawMaterials.isComplete,
       businessUnitId: rawMaterials.businessUnitId,
       businessUnitName: businessUnits.name,
       businessUnitCode: businessUnits.code,
@@ -80,13 +82,15 @@ export type RawMaterialRow = Awaited<
   ReturnType<typeof listRawMaterials>
 >[number];
 
-/** Bahan baku aktif untuk dropdown resep / belanja / produksi. */
+/** Barang aktif yang datanya sudah lengkap untuk dropdown resep / belanja / produksi. */
 export async function listActiveRawMaterials() {
   return db
     .select({
       id: rawMaterials.id,
       name: rawMaterials.name,
       category: rawMaterials.category,
+      usedIn: rawMaterials.usedIn,
+      isComplete: rawMaterials.isComplete,
       businessUnitId: rawMaterials.businessUnitId,
       businessUnitName: businessUnits.name,
       businessUnitCode: businessUnits.code,
@@ -99,7 +103,9 @@ export async function listActiveRawMaterials() {
     })
     .from(rawMaterials)
     .leftJoin(businessUnits, eq(businessUnits.id, rawMaterials.businessUnitId))
-    .where(eq(rawMaterials.isActive, true))
+    .where(
+      and(eq(rawMaterials.isActive, true), eq(rawMaterials.isComplete, true)),
+    )
     .orderBy(asc(rawMaterials.category), asc(rawMaterials.name));
 }
 

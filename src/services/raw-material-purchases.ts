@@ -147,6 +147,7 @@ export async function createRawMaterialPurchase(
         stockQty: rawMaterials.stockQty,
         avgUnitCostCents: rawMaterials.avgUnitCostCents,
         isActive: rawMaterials.isActive,
+        isComplete: rawMaterials.isComplete,
       })
       .from(rawMaterials)
       .where(inArray(rawMaterials.id, materialIds))
@@ -162,6 +163,15 @@ export async function createRawMaterialPurchase(
         "Sebagian bahan baku tidak ditemukan atau sudah nonaktif.",
         400,
         { items: "Periksa kembali bahan yang dipilih" },
+      );
+    }
+
+    const incomplete = materials.find((material) => !material.isComplete);
+    if (incomplete) {
+      throw new ServiceError(
+        `Lengkapi satuan dan isi ${incomplete.name} di Data barang dulu.`,
+        409,
+        { items: `Data ${incomplete.name} belum lengkap` },
       );
     }
 

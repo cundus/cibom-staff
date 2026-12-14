@@ -307,7 +307,7 @@ export function PurchaseManager({
       return;
     }
 
-    toast.success("Belanja bahan berhasil dicatat.");
+    toast.success("Belanja barang berhasil dicatat.");
     setOpen(false);
     refresh();
   }
@@ -318,13 +318,13 @@ export function PurchaseManager({
         <div>
           <div className="mb-1.5 flex items-center gap-2 text-xs font-bold tracking-[0.12em] text-brand uppercase">
             <ReceiptText className="size-3.5" />
-            Inventori dapur
+            Stok
           </div>
           <h1 className="font-display text-[clamp(1.8rem,5vw,2.4rem)] font-extrabold tracking-[-0.03em] text-ink">
-            Belanja bahan
+            Belanja barang
           </h1>
           <p className="mt-1.5 max-w-lg text-sm text-muted-foreground">
-            Catat nota belanja bahan baku; jumlah satuan beli otomatis
+            Catat nota belanja barang; jumlah satuan beli otomatis
             dikonversi ke satuan pakai dan stok diperbarui dengan moving average
             cost.
           </p>
@@ -663,7 +663,7 @@ export function PurchaseManager({
           <EmptyState
             icon={<PackageOpen className="size-5" />}
             title={loading ? "Memuat nota belanja" : "Belum ada nota belanja"}
-            description="Catat belanja bahan agar stok, moving average cost, dan Buku Kas Umum ikut diperbarui."
+            description="Catat belanja barang agar stok, moving average cost, dan Buku Kas Umum ikut diperbarui."
             action={
               canManage ? (
                 <Button size="sm" onClick={openCreate}>
@@ -746,7 +746,7 @@ export function PurchaseManager({
         onClose={() => {
           if (!saving) setOpen(false);
         }}
-        title="Catat belanja bahan"
+        title="Catat belanja barang"
         description="Satu nota bisa berisi beberapa bahan. Total nota otomatis dijumlah dari item."
         size="lg"
         footer={
@@ -899,7 +899,8 @@ export function PurchaseManager({
                 <p className="text-sm font-semibold text-ink">Item belanja</p>
                 <p className="text-xs text-muted-foreground">
                   Masukkan qty dalam satuan beli; konversi ke satuan pakai
-                  dihitung otomatis.
+                  dihitung otomatis. Barang yang belum lengkap di Data barang
+                  tidak muncul di sini.
                 </p>
               </div>
               <Button

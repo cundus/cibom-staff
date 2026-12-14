@@ -39,6 +39,7 @@ const ADMIN_PERMISSIONS_EXPECTED: readonly Permission[] = [
   "production:operate",
   "inventory:view",
   "inventory:manage",
+  "inventory:master",
   "admin:dashboard",
   "reports:view",
   "approvals:manage",
@@ -312,6 +313,27 @@ test("getNavForRole & getMobileNavForRole expose the right menus and mobile nav 
   const productionHrefs = topLevelHrefs("STAFF_PRODUKSI");
   assert.ok(productionHrefs.includes("/produksi"));
   assert.ok(productionHrefs.includes("/admin/produksi/bahan-baku"));
+  assert.ok(productionHrefs.includes("/admin/produksi/stok"));
+  assert.ok(!salesHrefs.includes("/admin/produksi/stok"));
+  assert.ok(productionHrefs.includes("/admin/produksi/stok-barang"));
+  assert.ok(!salesHrefs.includes("/admin/produksi/stok-barang"));
+
+  // Menu Produksi hanya berisi kegiatan produksi; stok punya grup sendiri.
+  const groupHrefs = (id: string) =>
+    getNavForRole("OWNER")
+      .find((group) => group.id === id)
+      ?.items.map((item) => item.href);
+  assert.deepEqual(groupHrefs("produksi"), [
+    "/produksi",
+    "/admin/produksi/resep",
+  ]);
+  assert.deepEqual(groupHrefs("stok"), [
+    "/admin/produksi/stok",
+    "/admin/produksi/stok-barang",
+    "/admin/produksi/pembelian",
+    "/admin/alokasi-stok",
+    "/admin/produksi/kartu-stok",
+  ]);
   assert.ok(!productionHrefs.includes("/shift"));
   assert.ok(!productionHrefs.includes("/admin/keuangan"));
 

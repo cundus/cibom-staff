@@ -10,8 +10,10 @@ import { formatNumber } from "@/lib/format";
 
 export const RAW_MATERIAL_CATEGORIES = [
   "MAIN",
-  "CONSUMABLE",
+  "SEASONING",
+  "OIL",
   "PACKAGING",
+  "CONSUMABLE",
 ] as const;
 
 export type RawMaterialCategory = (typeof RAW_MATERIAL_CATEGORIES)[number];
@@ -20,10 +22,50 @@ export const RAW_MATERIAL_CATEGORY_LABELS: Record<
   RawMaterialCategory,
   string
 > = {
-  MAIN: "Bahan Utama",
-  CONSUMABLE: "Bahan Pendukung",
-  PACKAGING: "Kemasan / Packaging",
+  MAIN: "Bahan Produksi",
+  SEASONING: "Bumbu",
+  OIL: "Minyak",
+  PACKAGING: "Kemasan",
+  CONSUMABLE: "Pendukung Lainnya",
 };
+
+/** Bagian yang boleh mengambil barang. Terpisah dari kategori barang. */
+export const RAW_MATERIAL_USED_IN = ["KITCHEN", "OUTLET", "BOTH"] as const;
+
+export type RawMaterialUsedIn = (typeof RAW_MATERIAL_USED_IN)[number];
+
+export const RAW_MATERIAL_USED_IN_LABELS: Record<RawMaterialUsedIn, string> = {
+  KITCHEN: "Dapur",
+  OUTLET: "Outlet",
+  BOTH: "Dapur & outlet",
+};
+
+/** Satuan beli yang isinya pasti, sehingga petugas tidak perlu mengisinya. */
+const STANDARD_UNIT_CONTENT: Record<string, { usageUnit: string; factor: number }> = {
+  kg: { usageUnit: "gram", factor: 1000 },
+  liter: { usageUnit: "ml", factor: 1000 },
+};
+
+export function standardUnitContent(purchaseUnit: string) {
+  return STANDARD_UNIT_CONTENT[purchaseUnit] ?? null;
+}
+
+/**
+ * Data barang lengkap bila satuan beli, satuan hitung, dan isinya diketahui.
+ * Tanpa ketiganya, stok dan harga per satuan tidak bisa dihitung dengan benar.
+ */
+export function isRawMaterialComplete(input: {
+  purchaseUnit: string;
+  usageUnit: string;
+  conversionFactor: number | null;
+}): boolean {
+  return (
+    input.purchaseUnit.trim() !== "" &&
+    input.usageUnit.trim() !== "" &&
+    input.conversionFactor !== null &&
+    input.conversionFactor > 0
+  );
+}
 
 /** Semua tipe mutasi stok bahan baku (P07 — kartu stok). */
 export const RAW_MATERIAL_MOVEMENT_TYPES = [
@@ -268,7 +310,26 @@ export function generateReturnBatchCode(
   dateKey: string,
   randomSuffix?: string,
 ): string {
-  return `RET-${dateKey.replaceAll("-", "")}-${batchCodeSuffix(randomSuffix)}`;
+  return `${RETURN_BATCH_PREFIX}${dateKey.replaceAll("-", "")}-${batchCodeSuffix(randomSuffix)}`;
+}
+
+/**
+ * Asal stok produk jadi: hasil produksi dapur atau retur sisa layak jual dari
+ * cabang. Keduanya disimpan di `production_batches`, dibedakan oleh awalan kode.
+ */
+export const STOCK_SOURCES = ["PRODUCTION", "RETURN"] as const;
+
+export type StockSource = (typeof STOCK_SOURCES)[number];
+
+/** Awalan kode batch retur; lihat `generateReturnBatchCode`. */
+export const RETURN_BATCH_PREFIX = "RET-";
+
+/** Nama cabang asal dari catatan batch retur, atau `null` bila tidak dikenali. */
+export function returnBranchName(note: string | null | undefined) {
+  const match = /^\[RETUR-SHIFT:[^\]]+\] Retur sisa layak jual dari cabang (.+)$/.exec(
+    note?.trim() ?? "",
+  );
+  return match?.[1] ?? null;
 }
 
 export type FifoBatchInput = {
