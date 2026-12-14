@@ -31,8 +31,10 @@ import {
   RAW_MATERIAL_CATEGORIES,
   RAW_MATERIAL_USED_IN,
   RAW_MATERIAL_USED_IN_LABELS,
+  WEIGHED_UNITS,
   type RawMaterialCategory,
   type RawMaterialUsedIn,
+  isWeighedOnPurchase,
   rawMaterialCategoryLabel,
   standardUnitContent,
 } from "@/lib/inventory";
@@ -50,6 +52,8 @@ type RawMaterialForm = {
   purchaseUnit: string;
   usageUnit: string;
   conversionFactor: string;
+  /** Isi tidak tetap: ditimbang tiap belanja dan dicatat dalam gram. */
+  weighed: boolean;
   isActive: boolean;
 };
 
@@ -92,6 +96,7 @@ const emptyForm: RawMaterialForm = {
   purchaseUnit: "",
   usageUnit: "",
   conversionFactor: "",
+  weighed: false,
   isActive: true,
 };
 
@@ -193,6 +198,7 @@ export function RawMaterialManager({
       conversionFactor: material.isComplete
         ? String(material.conversionFactor)
         : "",
+      weighed: material.isComplete && isWeighedOnPurchase(material),
       isActive: material.isActive,
     });
     setFields({});
@@ -204,6 +210,16 @@ export function RawMaterialManager({
   function unitOptions(current: string) {
     const names = units.filter((unit) => unit.isActive).map((unit) => unit.name);
     return current && !names.includes(current) ? [current, ...names] : names;
+  }
+
+  function chooseContentMode(weighed: boolean) {
+    setForm((current) => ({
+      ...current,
+      weighed,
+      purchaseUnit: weighed ? WEIGHED_UNITS.purchaseUnit : "",
+      usageUnit: WEIGHED_UNITS.usageUnit,
+      conversionFactor: weighed ? String(WEIGHED_UNITS.conversionFactor) : "",
+    }));
   }
 
   /** kg dan liter punya isi pasti, jadi satuan hitung & isinya ikut terisi. */
@@ -496,7 +512,9 @@ export function RawMaterialManager({
                     {RAW_MATERIAL_USED_IN_LABELS[material.usedIn]}
                   </TableCell>
                   <TableCell className="px-3 py-3">
-                    {material.isComplete ? (
+                    {material.isComplete && isWeighedOnPurchase(material) ? (
+                      <span className="text-ink">Ditimbang saat beli (gram)</span>
+                    ) : material.isComplete ? (
                       <span className="text-ink">
                         1 {material.purchaseUnit} ={" "}
                         {formatNumber(material.conversionFactor)}{" "}
@@ -691,78 +709,109 @@ export function RawMaterialManager({
             </Field>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-3">
-            <Field
-              label="Beli per"
-              htmlFor="raw-material-purchase-unit"
-              error={fields.purchaseUnit}
+          <Field
+            label="Isi per satuan beli"
+            htmlFor="raw-material-content-mode"
+            hint={
+              form.weighed
+                ? "Untuk barang yang beratnya selalu berbeda, mis. bawang daun per ikat."
+                : "Untuk barang yang isinya selalu sama, mis. garam 1 bungkus 250 gram."
+            }
+          >
+            <Select
+              id="raw-material-content-mode"
+              value={form.weighed ? "WEIGHED" : "FIXED"}
+              onChange={(event) =>
+                chooseContentMode(event.target.value === "WEIGHED")
+              }
             >
-              <Select
-                id="raw-material-purchase-unit"
-                value={form.purchaseUnit}
-                onChange={(event) => choosePurchaseUnit(event.target.value)}
-              >
-                <option value="">Belum tahu</option>
-                {unitOptions(form.purchaseUnit).map((unit) => (
-                  <option key={unit} value={unit}>
-                    {unit}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            <Field
-              label="Dihitung per"
-              htmlFor="raw-material-usage-unit"
-              error={fields.usageUnit}
-            >
-              <Select
-                id="raw-material-usage-unit"
-                value={form.usageUnit}
-                onChange={(event) =>
-                  setForm((current) => ({
-                    ...current,
-                    usageUnit: event.target.value,
-                  }))
-                }
-              >
-                <option value="">Belum tahu</option>
-                {unitOptions(form.usageUnit).map((unit) => (
-                  <option key={unit} value={unit}>
-                    {unit}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            <Field
-              label="Isi"
-              htmlFor="raw-material-conversion"
-              error={fields.conversionFactor}
-            >
-              <Input
-                id="raw-material-conversion"
-                type="number"
-                inputMode="numeric"
-                min={1}
-                value={form.conversionFactor}
-                onChange={(event) =>
-                  setForm((current) => ({
-                    ...current,
-                    conversionFactor: event.target.value,
-                  }))
-                }
-                placeholder="mis. 250"
-              />
-            </Field>
-          </div>
+              <option value="FIXED">Isi tetap</option>
+              <option value="WEIGHED">Ditimbang saat beli</option>
+            </Select>
+          </Field>
 
-          <p className="rounded-lg bg-[#fffaf3] px-3 py-2 text-xs leading-relaxed text-muted-foreground">
-            {conversionPreview ? (
-              <strong className="text-ink">{conversionPreview}. </strong>
-            ) : (
-              "Contoh: garam dibeli per bungkus, dihitung per gram, isi 250. Kosongkan bila belum tahu. "
-            )}
-            Satuan dan isi terkunci setelah barang punya riwayat stok.
-          </p>
+          {form.weighed ? (
+            <p className="rounded-lg bg-[#fffaf3] px-3 py-2 text-xs leading-relaxed text-muted-foreground">
+              <strong className="text-ink">Stok dihitung per gram. </strong>
+              Saat belanja, isi berat hasil timbangan dan total harganya. Satuan
+              terkunci setelah barang punya riwayat stok.
+            </p>
+          ) : (
+            <>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <Field
+                  label="Beli per"
+                  htmlFor="raw-material-purchase-unit"
+                  error={fields.purchaseUnit}
+                >
+                  <Select
+                    id="raw-material-purchase-unit"
+                    value={form.purchaseUnit}
+                    onChange={(event) => choosePurchaseUnit(event.target.value)}
+                  >
+                    <option value="">Belum tahu</option>
+                    {unitOptions(form.purchaseUnit).map((unit) => (
+                      <option key={unit} value={unit}>
+                        {unit}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field
+                  label="Dihitung per"
+                  htmlFor="raw-material-usage-unit"
+                  error={fields.usageUnit}
+                >
+                  <Select
+                    id="raw-material-usage-unit"
+                    value={form.usageUnit}
+                    onChange={(event) =>
+                      setForm((current) => ({
+                        ...current,
+                        usageUnit: event.target.value,
+                      }))
+                    }
+                  >
+                    <option value="">Belum tahu</option>
+                    {unitOptions(form.usageUnit).map((unit) => (
+                      <option key={unit} value={unit}>
+                        {unit}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field
+                  label="Isi"
+                  htmlFor="raw-material-conversion"
+                  error={fields.conversionFactor}
+                >
+                  <Input
+                    id="raw-material-conversion"
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    value={form.conversionFactor}
+                    onChange={(event) =>
+                      setForm((current) => ({
+                        ...current,
+                        conversionFactor: event.target.value,
+                      }))
+                    }
+                    placeholder="mis. 250"
+                  />
+                </Field>
+              </div>
+
+              <p className="rounded-lg bg-[#fffaf3] px-3 py-2 text-xs leading-relaxed text-muted-foreground">
+                {conversionPreview ? (
+                  <strong className="text-ink">{conversionPreview}. </strong>
+                ) : (
+                  "Contoh: garam dibeli per bungkus, dihitung per gram, isi 250. Kosongkan bila belum tahu. "
+                )}
+                Satuan dan isi terkunci setelah barang punya riwayat stok.
+              </p>
+            </>
+          )}
 
           {editing ? (
             <div className="flex items-center justify-between rounded-xl border border-line bg-[#fffaf3] px-3.5 py-3">

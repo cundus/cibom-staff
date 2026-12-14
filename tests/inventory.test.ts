@@ -17,6 +17,7 @@ import {
   isConsumableExpenseCategoryName,
   isLowStock,
   isRawMaterialComplete,
+  isWeighedOnPurchase,
   movementTypeLabel,
   parseRupiahToCents,
   planFifoDeduction,
@@ -162,6 +163,15 @@ test("rawMaterialSchema menolak konversi/stok/biaya tidak valid", () => {
   assert.equal(materialUnitSchema.safeParse({ name: " " }).success, false);
   assert.deepEqual(standardUnitContent("kg"), { usageUnit: "gram", factor: 1000 });
   assert.equal(standardUnitContent("bungkus"), null);
+  // Barang yang ditimbang saat beli: gram ke gram, dan datanya lengkap.
+  const weighed = { purchaseUnit: "gram", usageUnit: "gram", conversionFactor: 1 };
+  assert.equal(isWeighedOnPurchase(weighed), true);
+  assert.equal(isRawMaterialComplete(weighed), true);
+  assert.equal(isWeighedOnPurchase({ ...weighed, purchaseUnit: "kg", conversionFactor: 1000 }), false);
+  assert.equal(
+    isWeighedOnPurchase({ purchaseUnit: "tabung", usageUnit: "tabung", conversionFactor: 1 }),
+    false,
+  );
   assert.equal(
     rawMaterialSchema.safeParse({ ...base, usedIn: "GUDANG" }).success,
     false,

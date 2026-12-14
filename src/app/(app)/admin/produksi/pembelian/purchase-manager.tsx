@@ -29,6 +29,7 @@ import { apiRequest } from "@/lib/client-api";
 import { cn, formatDate, formatNumber, formatRupiah } from "@/lib/format";
 import {
   formatUnitCostCents,
+  isWeighedOnPurchase,
 } from "@/lib/inventory";
 import type { BusinessUnitOption } from "@/queries/business-units";
 import type { RawMaterialOption } from "@/queries/raw-materials";
@@ -898,8 +899,8 @@ export function PurchaseManager({
               <div>
                 <p className="text-sm font-semibold text-ink">Item belanja</p>
                 <p className="text-xs text-muted-foreground">
-                  Masukkan qty dalam satuan beli; konversi ke satuan pakai
-                  dihitung otomatis. Barang yang belum lengkap di Data barang
+                  Isi jumlah sesuai satuan beli. Barang yang ditimbang diisi
+                  berat hasil timbangannya dalam gram. Barang yang belum lengkap di Data barang
                   tidak muncul di sini.
                 </p>
               </div>
@@ -918,6 +919,8 @@ export function PurchaseManager({
             <div className="space-y-2.5">
               {form.items.map((item, index) => {
                 const preview = previewItem(item);
+                const material = materialById.get(item.rawMaterialId);
+                const weighed = material ? isWeighedOnPurchase(material) : false;
                 const rowError =
                   fields[`items.${index}.rawMaterialId`] ??
                   fields[`items.${index}.purchaseQty`] ??
@@ -960,8 +963,9 @@ export function PurchaseManager({
                                 )
                               }
                             >
-                              {material.name} ({material.purchaseUnit} →{" "}
-                              {material.usageUnit})
+                              {isWeighedOnPurchase(material)
+                                ? `${material.name} (ditimbang, gram)`
+                                : `${material.name} (${material.purchaseUnit} → ${material.usageUnit})`}
                             </option>
                           ))}
                         </Select>
@@ -971,7 +975,11 @@ export function PurchaseManager({
                           htmlFor={`purchase-qty-${item.key}`}
                           className="mb-1 block text-xs font-semibold text-muted-foreground"
                         >
-                          Qty beli
+                          {weighed
+                            ? "Berat (gram)"
+                            : material
+                              ? `Jumlah beli (${material.purchaseUnit})`
+                              : "Jumlah beli"}
                         </label>
                         <Input
                           id={`purchase-qty-${item.key}`}
@@ -984,7 +992,7 @@ export function PurchaseManager({
                               purchaseQty: event.target.value,
                             })
                           }
-                          placeholder="1"
+                          placeholder={weighed ? "mis. 450" : "1"}
                           className="min-h-10 rounded-lg text-xs"
                         />
                       </div>
@@ -1022,17 +1030,22 @@ export function PurchaseManager({
 
                     {preview ? (
                       <p className="mt-2 rounded-lg bg-[#fffaf3] px-2.5 py-1.5 text-xs text-muted-foreground">
-                        Konversi:{" "}
-                        <strong className="text-ink">
-                          {formatNumber(Number(item.purchaseQty) || 0)}{" "}
-                          {preview.material.purchaseUnit}
-                        </strong>{" "}
-                        ={" "}
-                        <strong className="text-ink">
-                          {formatNumber(preview.usageQty)}{" "}
-                          {preview.material.usageUnit}
-                        </strong>{" "}
-                        · estimasi{" "}
+                        {isWeighedOnPurchase(preview.material) ? null : (
+                          <>
+                            Konversi:{" "}
+                            <strong className="text-ink">
+                              {formatNumber(Number(item.purchaseQty) || 0)}{" "}
+                              {preview.material.purchaseUnit}
+                            </strong>{" "}
+                            ={" "}
+                            <strong className="text-ink">
+                              {formatNumber(preview.usageQty)}{" "}
+                              {preview.material.usageUnit}
+                            </strong>{" "}
+                            ·{" "}
+                          </>
+                        )}
+                        Estimasi{" "}
                         <strong className="text-ink">
                           {formatUnitCostCents(preview.unitCostCents)} /{" "}
                           {preview.material.usageUnit}

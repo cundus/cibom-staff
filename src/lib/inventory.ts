@@ -51,6 +51,28 @@ export function standardUnitContent(purchaseUnit: string) {
 }
 
 /**
+ * Barang yang isi per ikat/bungkusnya tidak tetap (mis. bawang daun) dicatat
+ * langsung dalam gram hasil timbangan: satuan beli = satuan hitung, isi 1.
+ */
+export const WEIGHED_UNITS = {
+  purchaseUnit: "gram",
+  usageUnit: "gram",
+  conversionFactor: 1,
+} as const;
+
+export function isWeighedOnPurchase(input: {
+  purchaseUnit: string;
+  usageUnit: string;
+  conversionFactor: number | null;
+}): boolean {
+  return (
+    input.purchaseUnit === WEIGHED_UNITS.purchaseUnit &&
+    input.usageUnit === WEIGHED_UNITS.usageUnit &&
+    input.conversionFactor === WEIGHED_UNITS.conversionFactor
+  );
+}
+
+/**
  * Data barang lengkap bila satuan beli, satuan hitung, dan isinya diketahui.
  * Tanpa ketiganya, stok dan harga per satuan tidak bisa dihitung dengan benar.
  */
