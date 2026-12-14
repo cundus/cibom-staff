@@ -7,6 +7,7 @@ import {
   branches,
   businessUnits,
   expenseCategories,
+  materialUnits,
   products,
   shiftExpenses,
   shiftStock,
@@ -354,6 +355,16 @@ async function main() {
       users
     RESTART IDENTITY CASCADE
   `);
+
+  // TRUNCATE users CASCADE ikut mengosongkan satuan bawaan migrasi 0037.
+  await db
+    .insert(materialUnits)
+    .values(
+      ["kg", "gram", "liter", "ml", "pcs", "lembar", "bungkus", "pak", "dus", "ikat", "tabung"].map(
+        (name) => ({ name }),
+      ),
+    )
+    .onConflictDoNothing();
 
   const adminPassword = await bcrypt.hash("admin123", 10);
   const staffPassword = await bcrypt.hash("staff123", 10);

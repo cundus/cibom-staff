@@ -6,7 +6,11 @@ import {
   businessUnits,
   expenseCategories,
   financeEntries,
+  productRecipeItems,
   products,
+  rawMaterialPurchaseItems,
+  rawMaterialPurchases,
+  rawMaterials,
   shiftExpenses,
   shifts,
   transactionItems,
@@ -126,6 +130,22 @@ function shiftExpenseConditions(
   return clauses;
 }
 
+/**
+ * Barang yang biayanya masuk HPP produk: kategori Bahan Produksi, atau barang
+ * lain yang dipakai di resep. Belanjanya tidak boleh dihitung lagi sebagai
+ * pengeluaran karena sudah mengurangi laba saat produknya terjual.
+ */
+const costedInHpp = sql`(
+  ${rawMaterials.category} = 'MAIN'
+  or exists (
+    select 1 from ${productRecipeItems}
+    where ${productRecipeItems.rawMaterialId} = ${rawMaterials.id}
+  )
+)`;
+
+/** Nama baris biaya untuk belanja yang tidak masuk HPP. */
+export const SUPPORTING_PURCHASE_LABEL = "Belanja barang pendukung";
+
 export type ProfitLossProduct = {
   productKey: string;
   productId: string | null;
@@ -147,7 +167,9 @@ export type ProfitLossExpenseCategory = {
 /**
  * Ringkasan laba rugi kasar: omzet & HPP penjualan, pengeluaran shift yang
  * disetujui, serta pemasukan/pengeluaran umum (buku kas). Transaksi VOID tidak
- * dihitung karena memakai `countedTransaction`.
+ * dihitung karena memakai `countedTransaction`. Belanja bahan produksi dari nota
+ * tidak termasuk pengeluaran umum karena sudah dihitung lewat HPP; arus kas
+ * tetap mencatatnya sebagai uang keluar.
  */
 export async function getProfitLossSummary(filters: FinanceFilters) {
   const salesWhere = and(...salesConditions(filters));
@@ -155,8 +177,15 @@ export async function getProfitLossSummary(filters: FinanceFilters) {
   const entryWhere = and(...entryConditions(filters));
   const approvedExpenseWhere = and(...shiftExpenseConditions(filters, "APPROVED"));
 
-  const [salesAgg, itemAgg, entryAgg, expenseRows, generalCategoryRows, productRows] =
-    await Promise.all([
+  const [
+    salesAgg,
+    itemAgg,
+    entryAgg,
+    purchaseAgg,
+    expenseRows,
+    generalCategoryRows,
+    productRows,
+  ] = await Promise.all([
       db
         .select({
           omzet:
@@ -190,6 +219,27 @@ export async function getProfitLossSummary(filters: FinanceFilters) {
         .where(entryWhere),
       db
         .select({
+          production:
+            sql<number>`coalesce(sum(${rawMaterialPurchaseItems.totalCost}) filter (where ${costedInHpp}), 0)`.mapWith(Number),
+          supporting:
+            sql<number>`coalesce(sum(${rawMaterialPurchaseItems.totalCost}) filter (where not ${costedInHpp}), 0)`.mapWith(Number),
+        })
+        .from(rawMaterialPurchaseItems)
+        .innerJoin(
+          rawMaterialPurchases,
+          eq(rawMaterialPurchases.id, rawMaterialPurchaseItems.purchaseId),
+        )
+        .innerJoin(
+          financeEntries,
+          eq(financeEntries.id, rawMaterialPurchases.financeEntryId),
+        )
+        .innerJoin(
+          rawMaterials,
+          eq(rawMaterials.id, rawMaterialPurchaseItems.rawMaterialId),
+        )
+        .where(entryWhere),
+      db
+        .select({
           categoryName:
             sql<string>`coalesce(${expenseCategories.name}, 'Tanpa kategori')`,
           amount:
@@ -210,7 +260,17 @@ export async function getProfitLossSummary(filters: FinanceFilters) {
             sql<number>`coalesce(sum(${financeEntries.amount}), 0)`.mapWith(Number),
         })
         .from(financeEntries)
-        .where(and(entryWhere, eq(financeEntries.type, "EXPENSE")))
+        .where(
+          and(
+            entryWhere,
+            eq(financeEntries.type, "EXPENSE"),
+            // Nota belanja dirinci terpisah lewat `purchaseAgg`.
+            sql`not exists (
+              select 1 from ${rawMaterialPurchases}
+              where ${rawMaterialPurchases.financeEntryId} = ${financeEntries.id}
+            )`,
+          ),
+        )
         .groupBy(financeEntries.category),
       db
         .select({
@@ -242,7 +302,10 @@ export async function getProfitLossSummary(filters: FinanceFilters) {
   const totalHpp = itemAgg[0]?.totalHpp ?? 0;
   const zeroHppQty = itemAgg[0]?.zeroHppQty ?? 0;
   const zeroHppProductCount = itemAgg[0]?.zeroHppProductCount ?? 0;
-  const generalExpenses = entryAgg[0]?.generalExpenses ?? 0;
+  const productionPurchases = purchaseAgg[0]?.production ?? 0;
+  const supportingPurchases = purchaseAgg[0]?.supporting ?? 0;
+  const generalExpenses =
+    (entryAgg[0]?.generalExpenses ?? 0) - productionPurchases;
   const otherIncome = entryAgg[0]?.otherIncome ?? 0;
   const shiftExpenseTotal = expenseRows.reduce((sum, row) => sum + row.amount, 0);
 
@@ -283,6 +346,9 @@ export async function getProfitLossSummary(filters: FinanceFilters) {
   for (const row of generalCategoryRows) {
     addCategory(row.categoryName, row.amount, "GENERAL");
   }
+  if (supportingPurchases > 0) {
+    addCategory(SUPPORTING_PURCHASE_LABEL, supportingPurchases, "GENERAL");
+  }
 
   const expenseCategoriesList = [...categories.values()].sort(
     (a, b) => b.amount - a.amount,
@@ -299,6 +365,8 @@ export async function getProfitLossSummary(filters: FinanceFilters) {
     zeroHppProductCount,
     shiftExpenses: shiftExpenseTotal,
     generalExpenses,
+    /** Belanja bahan produksi; sudah dihitung lewat HPP, bukan biaya umum. */
+    productionPurchases,
     otherIncome,
     ...metrics,
     products: productSummaries,

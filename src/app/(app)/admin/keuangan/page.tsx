@@ -162,6 +162,27 @@ export default async function ProfitLossPage({
         />
       </section>
 
+      {summary.productionPurchases > 0 ? (
+        <section className="flex items-start gap-3 rounded-2xl border border-line bg-white px-4 py-3 text-sm leading-relaxed text-muted-foreground">
+          <ReceiptText className="mt-0.5 size-4 shrink-0" />
+          <p>
+            Belanja bahan produksi{" "}
+            <strong className="text-ink">
+              {formatRupiah(summary.productionPurchases)}
+            </strong>{" "}
+            tidak masuk total biaya, karena sudah dihitung lewat HPP saat produk
+            terjual. Uang keluarnya tetap tercatat di{" "}
+            <Link
+              href="/admin/keuangan/arus-kas"
+              className="font-semibold underline underline-offset-2 hover:text-ink"
+            >
+              Arus kas
+            </Link>
+            .
+          </p>
+        </section>
+      ) : null}
+
       <section className="card overflow-hidden">
         <div className="flex items-center justify-between gap-2 border-b border-line/80 px-4 py-3.5 sm:px-5">
           <div>

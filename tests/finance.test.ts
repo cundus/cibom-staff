@@ -16,7 +16,12 @@ import { computeProfitLossMetrics } from "../src/queries/finance";
 import {
   getCashflowSummary,
   getProfitLossSummary,
+  SUPPORTING_PURCHASE_LABEL,
 } from "../src/queries/finance";
+import {
+  createRawMaterialPurchase,
+  voidRawMaterialPurchase,
+} from "../src/services/raw-material-purchases";
 
 const base = process.env.TEST_BASE_URL ?? "http://localhost:3000";
 
@@ -427,6 +432,141 @@ test("profit-loss integration: sale, approved expense, finance entry then void",
     await pool.query("DELETE FROM users WHERE id = ANY($1::uuid[])", [
       [adminId, staffId],
     ]);
+    await pool.end();
+  }
+});
+
+test("belanja bahan produksi tidak mengurangi laba dua kali", async (t) => {
+  const databaseUrl = process.env.DATABASE_URL;
+  if (!databaseUrl || new URL(databaseUrl).hostname !== "localhost") {
+    t.skip("Integration test hanya berjalan di database lokal");
+    return;
+  }
+  const pool = new Pool({ connectionString: databaseUrl });
+  try {
+    await pool.query("select 1");
+  } catch {
+    await pool.end();
+    t.skip("PostgreSQL lokal tidak aktif");
+    return;
+  }
+
+  const suffix = randomUUID().slice(0, 8);
+  const unitId = randomUUID();
+  const actorId = randomUUID();
+  const productId = randomUUID();
+  const recipeId = randomUUID();
+  const ids = { main: randomUUID(), pack: randomUUID(), oil: randomUUID() };
+  const today = jakartaDateKey();
+  const filters = { fromKey: today, toKey: today, businessUnitId: unitId };
+  let purchaseId: string | null = null;
+
+  try {
+    await pool.query(
+      "INSERT INTO business_units (id, code, name) VALUES ($1, $2, $3)",
+      [unitId, `T${suffix}`, `Unit Laba ${suffix}`],
+    );
+    await pool.query(
+      `INSERT INTO users (id, name, username, password_hash, role)
+       VALUES ($1, 'Laba Admin', $2, 'unused', 'ADMIN')`,
+      [actorId, `laba_admin_${suffix}`],
+    );
+    for (const [id, name, category] of [
+      [ids.main, "Aci", "MAIN"],
+      [ids.pack, "Plastik", "PACKAGING"],
+      [ids.oil, "Minyak", "OIL"],
+    ]) {
+      await pool.query(
+        `INSERT INTO raw_materials (id, name, category, purchase_unit, usage_unit, conversion_factor)
+         VALUES ($1, $2, $3::raw_material_category, 'kg', 'gram', 1000)`,
+        [id, `${name} ${suffix}`, category],
+      );
+    }
+
+    const purchase = await createRawMaterialPurchase(
+      {
+        purchaseDate: today,
+        businessUnitId: unitId,
+        paymentMethod: "CASH",
+        recordToFinance: true,
+        items: [
+          { rawMaterialId: ids.main, purchaseQty: 1, totalCost: 100_000 },
+          { rawMaterialId: ids.pack, purchaseQty: 1, totalCost: 20_000 },
+          { rawMaterialId: ids.oil, purchaseQty: 1, totalCost: 30_000 },
+        ],
+      },
+      actorId,
+    );
+    purchaseId = purchase.id;
+
+    // Bahan produksi lewat HPP; kemasan & minyak tetap biaya.
+    const summary = await getProfitLossSummary(filters);
+    assert.equal(summary.productionPurchases, 100_000);
+    assert.equal(summary.generalExpenses, 50_000);
+    assert.equal(summary.netProfit, -50_000);
+    assert.deepEqual(summary.expenseCategories, [
+      {
+        categoryName: SUPPORTING_PURCHASE_LABEL,
+        amount: 50_000,
+        source: "GENERAL",
+      },
+    ]);
+
+    // Uang keluar tetap utuh di arus kas.
+    assert.equal((await getCashflowSummary(filters)).generalExpenses, 150_000);
+
+    // Minyak yang dipakai resep ikut HPP, jadi bukan biaya lagi.
+    await pool.query(
+      `INSERT INTO products (id, name, category, sell_price, hpp)
+       VALUES ($1, $2, 'Gorengan', 5000, 3000)`,
+      [productId, `Produk Laba ${suffix}`],
+    );
+    await pool.query(
+      "INSERT INTO product_recipes (id, product_id, batch_yield) VALUES ($1, $2, 10)",
+      [recipeId, productId],
+    );
+    await pool.query(
+      `INSERT INTO product_recipe_items (recipe_id, raw_material_id, qty_required)
+       VALUES ($1, $2, 5)`,
+      [recipeId, ids.oil],
+    );
+    const withRecipe = await getProfitLossSummary(filters);
+    assert.equal(withRecipe.productionPurchases, 130_000);
+    assert.equal(withRecipe.generalExpenses, 20_000);
+
+    // Nota dibatalkan: tidak tersisa di laba maupun arus kas.
+    await voidRawMaterialPurchase(
+      purchase.id,
+      { reason: "Salah input nota belanja" },
+      actorId,
+    );
+    const voided = await getProfitLossSummary(filters);
+    assert.equal(voided.productionPurchases, 0);
+    assert.equal(voided.generalExpenses, 0);
+    assert.deepEqual(voided.expenseCategories, []);
+    assert.equal((await getCashflowSummary(filters)).generalExpenses, 0);
+  } finally {
+    const materialIds = Object.values(ids);
+    await pool.query("DELETE FROM audit_logs WHERE actor_id = $1", [actorId]);
+    await pool.query(
+      "DELETE FROM raw_material_movements WHERE raw_material_id = ANY($1::uuid[])",
+      [materialIds],
+    );
+    if (purchaseId) {
+      await pool.query("DELETE FROM raw_material_purchases WHERE id = $1", [
+        purchaseId,
+      ]);
+    }
+    await pool.query("DELETE FROM finance_entries WHERE business_unit_id = $1", [
+      unitId,
+    ]);
+    await pool.query("DELETE FROM product_recipes WHERE id = $1", [recipeId]);
+    await pool.query("DELETE FROM products WHERE id = $1", [productId]);
+    await pool.query("DELETE FROM raw_materials WHERE id = ANY($1::uuid[])", [
+      materialIds,
+    ]);
+    await pool.query("DELETE FROM users WHERE id = $1", [actorId]);
+    await pool.query("DELETE FROM business_units WHERE id = $1", [unitId]);
     await pool.end();
   }
 });

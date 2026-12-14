@@ -224,6 +224,10 @@ export async function buildFinanceExportCsv(
       csvLine(["Pengeluaran shift (disetujui)", summary.shiftExpenses]),
       csvLine(["Pengeluaran umum", summary.generalExpenses]),
       csvLine(["Total biaya", summary.totalExpenses]),
+      csvLine([
+        "Belanja bahan produksi (tidak termasuk biaya, sudah lewat HPP)",
+        summary.productionPurchases,
+      ]),
       csvLine(["Pemasukan lain", summary.otherIncome]),
       csvLine(["Estimasi laba bersih kasar", summary.netProfit]),
       csvLine(["Margin bersih (%)", summary.netMarginPct.toFixed(1)]),
