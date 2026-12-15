@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   Building2,
   CalendarRange,
@@ -30,13 +31,17 @@ import { cn, formatDate, formatNumber, formatRupiah } from "@/lib/format";
 import {
   formatUnitCostCents,
   isWeighedOnPurchase,
+  parsePurchaseQty,
+  toUsageQty,
 } from "@/lib/inventory";
 import type { BusinessUnitOption } from "@/queries/business-units";
 import type { RawMaterialOption } from "@/queries/raw-materials";
 import type {
+  LastPurchase,
   RawMaterialPurchaseList,
   RawMaterialPurchaseRow,
 } from "@/queries/raw-material-purchases";
+import { priceLabelOf, MaterialPicker } from "./material-picker";
 
 const PAYMENT_LABELS = {
   CASH: "Tunai",
@@ -65,10 +70,10 @@ type PurchaseForm = {
   items: PurchaseItemForm[];
 };
 
-function newItem(): PurchaseItemForm {
+function newItem(rawMaterialId = ""): PurchaseItemForm {
   return {
     key: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
-    rawMaterialId: "",
+    rawMaterialId,
     purchaseQty: "",
     totalCost: 0,
   };
@@ -90,6 +95,7 @@ function emptyForm(today: string): PurchaseForm {
 export function PurchaseManager({
   initialPurchases,
   rawMaterials,
+  lastPurchases,
   businessUnits,
   canManage,
   today,
@@ -97,11 +103,13 @@ export function PurchaseManager({
 }: {
   initialPurchases: RawMaterialPurchaseList;
   rawMaterials: RawMaterialOption[];
+  lastPurchases: LastPurchase[];
   businessUnits: BusinessUnitOption[];
   canManage: boolean;
   today: string;
   defaultFrom: string;
 }) {
+  const router = useRouter();
   const [list, setList] = useState(initialPurchases);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -124,11 +132,18 @@ export function PurchaseManager({
   const [formError, setFormError] = useState<string | null>(null);
   const [form, setForm] = useState<PurchaseForm>(() => emptyForm(today));
 
+  /** `itemKey` null berarti menambah baris baru. */
+  const [picker, setPicker] = useState<{ itemKey: string | null } | null>(null);
+
   const firstLoad = useRef(true);
 
   const materialById = useMemo(
     () => new Map(rawMaterials.map((material) => [material.id, material])),
     [rawMaterials],
+  );
+  const lastByMaterial = useMemo(
+    () => new Map(lastPurchases.map((last) => [last.rawMaterialId, last])),
+    [lastPurchases],
   );
 
   useEffect(() => {
@@ -184,6 +199,8 @@ export function PurchaseManager({
 
   function refresh() {
     setReloadToken((token) => token + 1);
+    // Harga beli terakhir berasal dari server, jadi ikut dimuat ulang.
+    router.refresh();
   }
 
   function resetFilters() {
@@ -215,11 +232,33 @@ export function PurchaseManager({
     }));
   }
 
-  function addItem() {
-    setForm((current) => ({
-      ...current,
-      items: [...current.items, newItem()],
-    }));
+  function pickMaterial(rawMaterialId: string) {
+    const itemKey = picker?.itemKey ?? null;
+    setPicker(null);
+    setForm((current) => {
+      // Tombol "Tambah barang" mengisi baris kosong dulu sebelum menambah baris.
+      const target =
+        current.items.find((item) =>
+          itemKey ? item.key === itemKey : !item.rawMaterialId,
+        ) ?? null;
+      if (!target) {
+        return { ...current, items: [...current.items, newItem(rawMaterialId)] };
+      }
+      if (target.rawMaterialId === rawMaterialId) return current;
+      return {
+        ...current,
+        items: current.items.map((item) =>
+          item.key === target.key
+            ? {
+                ...item,
+                rawMaterialId,
+                // Satuan barang lama bisa berbeda, jadi jumlahnya diisi ulang.
+                purchaseQty: item.rawMaterialId ? "" : item.purchaseQty,
+              }
+            : item,
+        ),
+      };
+    });
   }
 
   function removeItem(key: string) {
@@ -234,18 +273,33 @@ export function PurchaseManager({
 
   function previewItem(item: PurchaseItemForm) {
     const material = materialById.get(item.rawMaterialId);
-    const qty = Number(item.purchaseQty);
-    if (!material || !Number.isFinite(qty) || qty <= 0) return null;
+    const qty = parsePurchaseQty(item.purchaseQty);
+    if (!material || qty === null) return null;
 
-    const usageQty = qty * material.conversionFactor;
-    if (!Number.isFinite(usageQty) || usageQty <= 0) return null;
+    const usageQty = toUsageQty(qty, material.conversionFactor);
+    if (usageQty === null) return null;
 
-    const unitCostCents =
+    // Satuannya sama dengan "Harga terakhir" supaya mudah dibandingkan.
+    const priceLabel =
       item.totalCost > 0
-        ? Math.round((item.totalCost * 100) / usageQty)
-        : 0;
+        ? priceLabelOf(material, { totalCost: item.totalCost, usageQty })
+        : null;
 
-    return { material, usageQty, unitCostCents };
+    return { material, qty, usageQty, priceLabel };
+  }
+
+  /** Pesan bila jumlah sudah diketik tetapi belum bisa dipakai. */
+  function qtyError(item: PurchaseItemForm) {
+    const material = materialById.get(item.rawMaterialId);
+    if (!material || !item.purchaseQty) return null;
+    const qty = parsePurchaseQty(item.purchaseQty);
+    if (qty === null) return "Jumlah belum benar. Contoh: 2 atau 2,5.";
+    if (toUsageQty(qty, material.conversionFactor) === null) {
+      return material.conversionFactor === 1
+        ? `Jumlah ${material.name} harus angka bulat, tanpa koma atau titik.`
+        : `Jumlah ini tidak pas menjadi ${material.usageUnit} utuh.`;
+    }
+    return null;
   }
 
   async function submit(event: React.FormEvent) {
@@ -259,26 +313,21 @@ export function PurchaseManager({
     const chosen = form.items.map((item) => item.rawMaterialId).filter(Boolean);
     if (chosen.length !== form.items.length) {
       setSaving(false);
-      setFormError("Pilih bahan untuk setiap baris item.");
+      setFormError("Pilih barang untuk setiap baris.");
       return;
     }
     if (new Set(chosen).size !== chosen.length) {
       setSaving(false);
       setFormError(
-        "Bahan baku yang sama tidak boleh dipilih dua kali dalam satu nota.",
+        "Barang yang sama tidak boleh dipilih dua kali dalam satu nota.",
       );
       return;
     }
     if (
-      form.items.some(
-        (item) =>
-          !Number.isInteger(Number(item.purchaseQty)) ||
-          Number(item.purchaseQty) < 1 ||
-          item.totalCost < 1,
-      )
+      form.items.some((item) => !previewItem(item) || item.totalCost < 1)
     ) {
       setSaving(false);
-      setFormError("Lengkapi jumlah beli dan total harga setiap item.");
+      setFormError("Lengkapi jumlah beli dan total harga setiap barang.");
       return;
     }
 
@@ -294,7 +343,7 @@ export function PurchaseManager({
         recordToFinance: form.recordToFinance,
         items: form.items.map((item) => ({
           rawMaterialId: item.rawMaterialId,
-          purchaseQty: Number(item.purchaseQty),
+          purchaseQty: parsePurchaseQty(item.purchaseQty),
           totalCost: item.totalCost,
         })),
       },
@@ -745,7 +794,8 @@ export function PurchaseManager({
       <Modal
         open={open}
         onClose={() => {
-          if (!saving) setOpen(false);
+          // Escape saat memilih barang hanya menutup pemilihnya.
+          if (!saving && !picker) setOpen(false);
         }}
         title="Catat belanja barang"
         description="Satu nota bisa berisi beberapa bahan. Total nota otomatis dijumlah dari item."
@@ -895,25 +945,12 @@ export function PurchaseManager({
           />
 
           <div className="space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <p className="text-sm font-semibold text-ink">Item belanja</p>
-                <p className="text-xs text-muted-foreground">
-                  Isi jumlah sesuai satuan beli. Barang yang ditimbang diisi
-                  berat hasil timbangannya dalam gram. Barang yang belum lengkap di Data barang
-                  tidak muncul di sini.
-                </p>
-              </div>
-              <Button
-                type="button"
-                size="sm"
-                variant="secondary"
-                onClick={addItem}
-                className="shrink-0"
-              >
-                <CirclePlus className="size-3.5" />
-                Tambah item
-              </Button>
+            <div>
+              <p className="text-sm font-semibold text-ink">Barang belanja</p>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                Jumlah boleh pakai koma, mis. 2,5 kg. Barang yang ditimbang
+                diisi beratnya dalam gram.
+              </p>
             </div>
 
             <div className="space-y-2.5">
@@ -921,7 +958,9 @@ export function PurchaseManager({
                 const preview = previewItem(item);
                 const material = materialById.get(item.rawMaterialId);
                 const weighed = material ? isWeighedOnPurchase(material) : false;
+                const last = lastByMaterial.get(item.rawMaterialId);
                 const rowError =
+                  qtyError(item) ??
                   fields[`items.${index}.rawMaterialId`] ??
                   fields[`items.${index}.purchaseQty`] ??
                   fields[`items.${index}.totalCost`];
@@ -931,45 +970,53 @@ export function PurchaseManager({
                     key={item.key}
                     className="rounded-xl border border-line bg-white p-3"
                   >
-                    <div className="grid gap-2.5 sm:grid-cols-[minmax(0,1.6fr)_minmax(0,0.8fr)_minmax(0,1fr)_auto]">
-                      <div>
-                        <label
-                          htmlFor={`purchase-material-${item.key}`}
-                          className="mb-1 block text-xs font-semibold text-muted-foreground"
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setPicker({ itemKey: item.key })}
+                        className="flex min-h-11 min-w-0 flex-1 items-center justify-between gap-2 rounded-xl border border-line bg-white px-3.5 py-2 text-left transition hover:border-[#dccbbb]"
+                      >
+                        <span
+                          className={cn(
+                            "min-w-0 text-sm break-words",
+                            material
+                              ? "font-semibold text-ink"
+                              : "text-muted-foreground",
+                          )}
                         >
-                          Bahan
-                        </label>
-                        <Select
-                          id={`purchase-material-${item.key}`}
-                          value={item.rawMaterialId}
-                          onChange={(event) =>
-                            patchItem(item.key, {
-                              rawMaterialId: event.target.value,
-                            })
-                          }
-                          className="min-h-10 rounded-lg text-xs"
-                        >
-                          <option value="">Pilih bahan</option>
-                          {rawMaterials.map((material) => (
-                            <option
-                              key={material.id}
-                              value={material.id}
-                              disabled={
-                                material.id !== item.rawMaterialId &&
-                                form.items.some(
-                                  (other) =>
-                                    other.key !== item.key &&
-                                    other.rawMaterialId === material.id,
-                                )
-                              }
-                            >
-                              {isWeighedOnPurchase(material)
-                                ? `${material.name} (ditimbang, gram)`
-                                : `${material.name} (${material.purchaseUnit} → ${material.usageUnit})`}
-                            </option>
-                          ))}
-                        </Select>
-                      </div>
+                          {material ? material.name : "Pilih barang"}
+                        </span>
+                        <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
+                      </button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="min-h-11 shrink-0 text-berry hover:bg-berry-soft"
+                        disabled={form.items.length <= 1}
+                        onClick={() => removeItem(item.key)}
+                        aria-label={`Hapus ${material?.name ?? "barang"}`}
+                      >
+                        <Trash2 className="size-4" />
+                      </Button>
+                    </div>
+
+                    {material && last ? (
+                      <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+                        Harga terakhir{" "}
+                        <strong className="text-ink">
+                          {priceLabelOf(material, last)}
+                        </strong>{" "}
+                        · {formatDate(last.purchaseDate)}
+                        {last.supplierName ? ` · ${last.supplierName}` : ""}
+                      </p>
+                    ) : material ? (
+                      <p className="mt-2 text-xs text-muted-foreground">
+                        Belum pernah dibeli.
+                      </p>
+                    ) : null}
+
+                    <div className="mt-2.5 grid grid-cols-2 items-end gap-2.5">
                       <div>
                         <label
                           htmlFor={`purchase-qty-${item.key}`}
@@ -978,22 +1025,31 @@ export function PurchaseManager({
                           {weighed
                             ? "Berat (gram)"
                             : material
-                              ? `Jumlah beli (${material.purchaseUnit})`
-                              : "Jumlah beli"}
+                              ? `Jumlah (${material.purchaseUnit})`
+                              : "Jumlah"}
                         </label>
                         <Input
                           id={`purchase-qty-${item.key}`}
-                          type="number"
-                          inputMode="numeric"
-                          min={1}
+                          type="text"
+                          inputMode="decimal"
+                          autoComplete="off"
                           value={item.purchaseQty}
                           onChange={(event) =>
                             patchItem(item.key, {
-                              purchaseQty: event.target.value,
+                              purchaseQty: event.target.value.replace(
+                                /[^\d.,]/g,
+                                "",
+                              ),
                             })
                           }
-                          placeholder={weighed ? "mis. 450" : "1"}
-                          className="min-h-10 rounded-lg text-xs"
+                          placeholder={
+                            weighed
+                              ? "mis. 450"
+                              : material && material.conversionFactor > 1
+                                ? "mis. 2,5"
+                                : "mis. 2"
+                          }
+                          className="min-h-11"
                         />
                       </div>
                       <div>
@@ -1001,7 +1057,7 @@ export function PurchaseManager({
                           htmlFor={`purchase-cost-${item.key}`}
                           className="mb-1 block text-xs font-semibold text-muted-foreground"
                         >
-                          Total harga item
+                          Total harga
                         </label>
                         <MoneyInput
                           id={`purchase-cost-${item.key}`}
@@ -1009,22 +1065,8 @@ export function PurchaseManager({
                           onValueChange={(value) =>
                             patchItem(item.key, { totalCost: value })
                           }
-                          containerClassName="rounded-lg"
-                          inputClassName="min-h-10 text-sm"
+                          inputClassName="sm:min-h-11"
                         />
-                      </div>
-                      <div className="flex items-end">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          className="min-h-10 text-berry hover:bg-berry-soft"
-                          disabled={form.items.length <= 1}
-                          onClick={() => removeItem(item.key)}
-                          aria-label="Hapus item"
-                        >
-                          <Trash2 className="size-4" />
-                        </Button>
                       </div>
                     </div>
 
@@ -1034,7 +1076,7 @@ export function PurchaseManager({
                           <>
                             Konversi:{" "}
                             <strong className="text-ink">
-                              {formatNumber(Number(item.purchaseQty) || 0)}{" "}
+                              {formatNumber(preview.qty)}{" "}
                               {preview.material.purchaseUnit}
                             </strong>{" "}
                             ={" "}
@@ -1045,10 +1087,9 @@ export function PurchaseManager({
                             ·{" "}
                           </>
                         )}
-                        Estimasi{" "}
+                        Harga nota ini{" "}
                         <strong className="text-ink">
-                          {formatUnitCostCents(preview.unitCostCents)} /{" "}
-                          {preview.material.usageUnit}
+                          {preview.priceLabel ?? "belum diisi"}
                         </strong>
                       </p>
                     ) : null}
@@ -1062,6 +1103,15 @@ export function PurchaseManager({
                 );
               })}
             </div>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setPicker({ itemKey: null })}
+              className="w-full"
+            >
+              <CirclePlus className="size-4" />
+              Tambah barang
+            </Button>
             {fields.items ? (
               <p className="text-xs font-semibold text-berry">{fields.items}</p>
             ) : null}
@@ -1098,6 +1148,15 @@ export function PurchaseManager({
           ) : null}
         </form>
       </Modal>
+
+      <MaterialPicker
+        open={picker !== null}
+        onClose={() => setPicker(null)}
+        onPick={pickMaterial}
+        materials={rawMaterials}
+        lastByMaterial={lastByMaterial}
+        usedIds={form.items.map((item) => item.rawMaterialId)}
+      />
     </div>
   );
 }

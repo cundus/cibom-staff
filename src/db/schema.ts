@@ -7,6 +7,7 @@ import {
   integer,
   jsonb,
   pgEnum,
+  numeric,
   pgTable,
   text,
   timestamp,
@@ -1452,8 +1453,12 @@ export const rawMaterialPurchaseItems = pgTable(
     rawMaterialId: uuid("raw_material_id")
       .notNull()
       .references(() => rawMaterials.id, { onDelete: "restrict" }),
-    /** Jumlah dalam satuan beli. */
-    purchaseQty: integer("purchase_qty").notNull(),
+    /** Jumlah dalam satuan beli; boleh desimal, mis. 2,5 kg. */
+    purchaseQty: numeric("purchase_qty", {
+      precision: 12,
+      scale: 3,
+      mode: "number",
+    }).notNull(),
     /** `purchaseQty * conversionFactor` dalam satuan pakai. */
     usageQty: integer("usage_qty").notNull(),
     /** Total harga item dalam rupiah. */

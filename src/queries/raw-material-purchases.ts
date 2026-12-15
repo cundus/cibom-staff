@@ -249,6 +249,36 @@ export async function listRawMaterialPurchases(
   };
 }
 
+/** Harga beli terakhir tiap barang dari nota aktif, sebagai acuan saat belanja. */
+export async function listLastPurchases() {
+  const rows = await db
+    .selectDistinctOn([rawMaterialPurchaseItems.rawMaterialId], {
+      rawMaterialId: rawMaterialPurchaseItems.rawMaterialId,
+      totalCost: rawMaterialPurchaseItems.totalCost,
+      usageQty: rawMaterialPurchaseItems.usageQty,
+      purchaseDate: rawMaterialPurchases.purchaseDate,
+      supplierName: rawMaterialPurchases.supplierName,
+    })
+    .from(rawMaterialPurchaseItems)
+    .innerJoin(
+      rawMaterialPurchases,
+      eq(rawMaterialPurchases.id, rawMaterialPurchaseItems.purchaseId),
+    )
+    .where(eq(rawMaterialPurchases.status, "ACTIVE"))
+    .orderBy(
+      asc(rawMaterialPurchaseItems.rawMaterialId),
+      desc(rawMaterialPurchases.purchaseDate),
+      desc(rawMaterialPurchases.createdAt),
+    );
+
+  return rows.map((row) => ({
+    ...row,
+    purchaseDate: row.purchaseDate.toISOString(),
+  }));
+}
+
+export type LastPurchase = Awaited<ReturnType<typeof listLastPurchases>>[number];
+
 export type RawMaterialPurchaseList = Awaited<
   ReturnType<typeof listRawMaterialPurchases>
 >;

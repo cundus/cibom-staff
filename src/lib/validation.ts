@@ -1173,9 +1173,12 @@ const rawMaterialPurchaseItemSchema = z.object({
   rawMaterialId: z.uuid("Bahan baku tidak valid"),
   purchaseQty: z
     .number()
-    .int("Jumlah beli harus bilangan bulat")
-    .min(1, "Jumlah beli minimal 1")
-    .max(1_000_000, "Jumlah beli terlalu besar"),
+    .positive("Jumlah beli harus lebih dari 0")
+    .max(1_000_000, "Jumlah beli terlalu besar")
+    .refine(
+      (value) => Math.abs(value * 1000 - Math.round(value * 1000)) < 1e-6,
+      "Jumlah beli maksimal 3 angka di belakang koma",
+    ),
   totalCost: z
     .number()
     .int("Total harga harus bilangan bulat")

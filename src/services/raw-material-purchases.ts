@@ -9,7 +9,7 @@ import {
   rawMaterialPurchases,
   rawMaterials,
 } from "@/db/schema";
-import { computeMovingAverageCostCents } from "@/lib/inventory";
+import { computeMovingAverageCostCents, toUsageQty } from "@/lib/inventory";
 import { jakartaDateKey } from "@/lib/format";
 import type {
   rawMaterialPurchaseSchema,
@@ -175,9 +175,18 @@ export async function createRawMaterialPurchase(
       );
     }
 
-    const lines = input.items.map((item) => {
+    const lines = input.items.map((item, index) => {
       const material = byId.get(item.rawMaterialId)!;
-      const usageQty = item.purchaseQty * material.conversionFactor;
+      const usageQty = toUsageQty(item.purchaseQty, material.conversionFactor);
+      if (usageQty === null) {
+        throw new ServiceError(
+          `Jumlah beli ${material.name} harus pas dalam ${material.usageUnit} utuh.`,
+          400,
+          {
+            [`items.${index}.purchaseQty`]: `Hasilnya harus ${material.usageUnit} utuh, tanpa koma`,
+          },
+        );
+      }
       if (!Number.isSafeInteger(usageQty) || usageQty > 2_147_483_647) {
         throw new ServiceError(
           `Jumlah konversi ${material.name} terlalu besar.`,

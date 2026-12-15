@@ -1,0 +1,1 @@
+ALTER TABLE "raw_material_purchase_items" ALTER COLUMN "purchase_qty" SET DATA TYPE numeric(12, 3);

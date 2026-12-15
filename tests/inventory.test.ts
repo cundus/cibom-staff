@@ -18,6 +18,9 @@ import {
   isLowStock,
   isRawMaterialComplete,
   isWeighedOnPurchase,
+  parsePurchaseQty,
+  purchaseUnitPrice,
+  toUsageQty,
   movementTypeLabel,
   parseRupiahToCents,
   planFifoDeduction,
@@ -354,7 +357,7 @@ test("rawMaterialPurchaseSchema menolak item kosong, tanggal palsu, & duplikat",
   assert.equal(
     rawMaterialPurchaseSchema.safeParse({
       ...base,
-      items: [{ ...purchaseItem, purchaseQty: 1.5 }],
+      items: [{ ...purchaseItem, purchaseQty: 1.2345 }],
     }).success,
     false,
   );
@@ -1048,4 +1051,45 @@ test("computeConsumablesBenchmark menangani data kosong & biaya nol", () => {
   assert.equal(free.rows[0].costPerItem, 0);
   assert.equal(free.rows[0].variancePct, 0);
   assert.equal(free.rows[0].isAboveBenchmark, false);
+});
+
+test("parsePurchaseQty menerima koma dan titik, menolak selain itu", () => {
+  assert.equal(parsePurchaseQty("2,5"), 2.5);
+  assert.equal(parsePurchaseQty("2.5"), 2.5);
+  assert.equal(parsePurchaseQty(" 3 "), 3);
+  assert.equal(parsePurchaseQty("0,125"), 0.125);
+  for (const text of ["", "0", "0,0", "2,5,1", "1.000,5", "1,2345", "abc", "-2"]) {
+    assert.equal(parsePurchaseQty(text), null, text);
+  }
+});
+
+test("toUsageQty menghitung desimal tepat dan menolak satuan pecahan", () => {
+  assert.equal(toUsageQty(2.5, 1000), 2500);
+  assert.equal(toUsageQty(1.005, 1000), 1005);
+  assert.equal(toUsageQty(2.3, 1000), 2300);
+  assert.equal(toUsageQty(0.5, 24), 12);
+  assert.equal(toUsageQty(0.5, 1), null);
+  assert.equal(toUsageQty(0.3, 24), null);
+});
+
+test("purchaseUnitPrice: per satuan beli, barang timbangan per kg", () => {
+  const kg = { purchaseUnit: "kg", usageUnit: "gram", conversionFactor: 1000 };
+  assert.deepEqual(
+    purchaseUnitPrice(kg, { totalCost: 87_500, usageQty: 2500 }),
+    { price: 35_000, unit: "kg" },
+  );
+  const weighed = { purchaseUnit: "gram", usageUnit: "gram", conversionFactor: 1 };
+  assert.deepEqual(
+    purchaseUnitPrice(weighed, { totalCost: 18_000, usageQty: 450 }),
+    { price: 40_000, unit: "kg" },
+  );
+});
+
+test("rawMaterialPurchaseSchema menerima jumlah desimal", () => {
+  assert.equal(
+    rawMaterialPurchaseSchema.safeParse({
+      items: [{ ...purchaseItem, purchaseQty: 2.5 }],
+    }).success,
+    true,
+  );
 });

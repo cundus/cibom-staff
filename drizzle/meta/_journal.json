@@ -267,6 +267,13 @@
       "when": 1797250280835,
       "tag": "0037_satuan_barang",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1797256855162,
+      "tag": "0038_jumlah_beli_desimal",
+      "breakpoints": true
     }
   ]
 }

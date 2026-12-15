@@ -73,6 +73,48 @@ export function isWeighedOnPurchase(input: {
 }
 
 /**
+ * Baca jumlah beli yang diketik petugas. Koma dan titik sama-sama dianggap
+ * pemisah desimal (`2,5` dan `2.5`), maksimal 3 angka di belakangnya.
+ */
+export function parsePurchaseQty(text: string): number | null {
+  const value = text.trim().replace(",", ".");
+  if (!/^(\d+(\.\d{0,3})?|\.\d{1,3})$/.test(value)) return null;
+  const qty = Number(value);
+  return Number.isFinite(qty) && qty > 0 ? qty : null;
+}
+
+/**
+ * Jumlah beli menjadi satuan hitung. Stok disimpan bulat, jadi `null` bila
+ * hasilnya pecahan (mis. 0,5 tabung) supaya tidak dibulatkan diam-diam.
+ */
+export function toUsageQty(
+  purchaseQty: number,
+  conversionFactor: number,
+): number | null {
+  const exact = purchaseQty * conversionFactor;
+  const rounded = Math.round(exact);
+  if (!Number.isFinite(exact) || rounded < 1) return null;
+  return Math.abs(exact - rounded) < 1e-6 ? rounded : null;
+}
+
+/** Harga satu satuan beli. Barang timbangan ditampilkan per kg agar mudah dibaca. */
+export function purchaseUnitPrice(
+  material: {
+    purchaseUnit: string;
+    usageUnit: string;
+    conversionFactor: number;
+  },
+  last: { totalCost: number; usageQty: number },
+): { price: number; unit: string } {
+  const weighed = isWeighedOnPurchase(material);
+  const factor = weighed ? 1000 : material.conversionFactor;
+  return {
+    price: Math.round((last.totalCost * factor) / last.usageQty),
+    unit: weighed ? "kg" : material.purchaseUnit,
+  };
+}
+
+/**
  * Data barang lengkap bila satuan beli, satuan hitung, dan isinya diketahui.
  * Tanpa ketiganya, stok dan harga per satuan tidak bisa dihitung dengan benar.
  */

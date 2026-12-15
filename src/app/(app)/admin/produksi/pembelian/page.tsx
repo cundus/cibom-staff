@@ -5,7 +5,10 @@ import { jakartaDateKey } from "@/lib/format";
 import { addDays } from "@/lib/report-filters";
 import { listActiveBusinessUnits } from "@/queries/business-units";
 import { listActiveRawMaterials } from "@/queries/raw-materials";
-import { listRawMaterialPurchases } from "@/queries/raw-material-purchases";
+import {
+  listLastPurchases,
+  listRawMaterialPurchases,
+} from "@/queries/raw-material-purchases";
 import { PurchaseManager } from "./purchase-manager";
 
 export const metadata: Metadata = {
@@ -23,7 +26,12 @@ export default async function RawMaterialPurchasesPage() {
   const today = jakartaDateKey();
   const defaultFrom = addDays(today, -29);
 
-  const [initialPurchases, rawMaterials, businessUnits] = await Promise.all([
+  const [
+    initialPurchases,
+    rawMaterials,
+    lastPurchases,
+    businessUnits,
+  ] = await Promise.all([
     listRawMaterialPurchases({
       fromKey: defaultFrom,
       toKey: today,
@@ -31,6 +39,7 @@ export default async function RawMaterialPurchasesPage() {
       pageSize: 20,
     }),
     listActiveRawMaterials(),
+    listLastPurchases(),
     listActiveBusinessUnits(),
   ]);
 
@@ -38,6 +47,7 @@ export default async function RawMaterialPurchasesPage() {
     <PurchaseManager
       initialPurchases={initialPurchases}
       rawMaterials={rawMaterials}
+      lastPurchases={lastPurchases}
       businessUnits={businessUnits}
       canManage={canManage}
       today={today}
