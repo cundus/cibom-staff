@@ -16,6 +16,8 @@ import {
   branches,
   businessUnits,
   expenseCategories,
+  outletRequestItems,
+  outletRequests,
   rawMaterialMovements,
   rawMaterialPurchaseItems,
   rawMaterialPurchases,
@@ -32,7 +34,10 @@ import {
   isConsumableExpenseCategoryName,
   type ConsumablesBenchmark,
   type RawMaterialMovementType,
+  type StockLocation,
 } from "@/lib/inventory";
+import { getSupplyExpenses } from "./finance";
+import { isChargedOutletRequest, outletItemCost } from "./outlet-requests";
 import { branchUnitCondition } from "./shared";
 
 export type RawMaterialMovementFilters = {
@@ -43,6 +48,8 @@ export type RawMaterialMovementFilters = {
   /** `undefined` = semua unit, `null` = bahan bersama lintas usaha. */
   businessUnitId?: string | null;
   type?: RawMaterialMovementType;
+  /** Kosong berarti gudang dan dapur. */
+  location?: StockLocation;
   page?: number;
   pageSize?: number;
   /** Sertakan biaya per satuan pakai (sen rupiah) — butuh izin HPP. */
@@ -57,6 +64,7 @@ export type RawMaterialMovementRow = {
   usageUnit: string;
   businessUnitName: string | null;
   type: RawMaterialMovementType;
+  location: StockLocation;
   qtyDelta: number;
   balanceAfter: number;
   unitCostCents: number | null;
@@ -113,6 +121,9 @@ export async function listRawMaterialMovements(
   if (filters.type) {
     clauses.push(eq(rawMaterialMovements.type, filters.type));
   }
+  if (filters.location) {
+    clauses.push(eq(rawMaterialMovements.location, filters.location));
+  }
   const where = clauses.length > 0 ? and(...clauses) : undefined;
 
   const [rows, summaryRows] = await Promise.all([
@@ -125,6 +136,7 @@ export async function listRawMaterialMovements(
         usageUnit: rawMaterials.usageUnit,
         businessUnitName: businessUnits.name,
         type: rawMaterialMovements.type,
+        location: rawMaterialMovements.location,
         qtyDelta: rawMaterialMovements.qtyDelta,
         balanceAfter: rawMaterialMovements.balanceAfter,
         unitCostCents: rawMaterialMovements.unitCostCents,
@@ -223,11 +235,15 @@ export type ConsumableExpenseCategory = {
 };
 
 export type ConsumablesReport = {
+  /** Belanja pusat; hanya informasi karena menjadi biaya saat dikirim. */
   centralConsumablesCost: number;
+  /** Barang pendukung yang dikirim ke dapur. */
+  kitchenConsumablesCost: number;
+  /** Pengeluaran shift ditambah kiriman gudang ke cabang. */
   branchConsumablesCost: number;
   totalConsumablesCost: number;
   totalItemsSold: number;
-  /** Biaya consumables gabungan (pusat + cabang) per pcs (rupiah). */
+  /** Biaya consumables gabungan (dapur + cabang) per pcs (rupiah). */
   overallCostPerItem: number;
   /** Rata-rata tertimbang biaya consumables cabang per pcs (rupiah). */
   branchAvgCostPerItem: number;
@@ -246,7 +262,7 @@ export type ConsumablesReport = {
  * Sisi pusat: belanja bahan kategori `CONSUMABLE` + `PACKAGING` yang masih
  * `ACTIVE`. Sisi cabang: pengeluaran shift `APPROVED` yang nama kategorinya
  * cocok {@link isConsumableExpenseCategoryName} (minyak, bumbu, plastik, gas,
- * kemasan, dst.) dibagi pcs terjual (`transaction_items` transaksi
+ * kemasan, dst.) ditambah barang pendukung yang dikirim gudang, dibagi pcs terjual (`transaction_items` transaksi
  * `COMPLETED`). Semua angka rupiah integer.
  *
  * Belanja/bahan bersama lintas unit (`business_unit_id` kosong) tetap dihitung
@@ -357,7 +373,16 @@ export async function getConsumablesReport(
     expenseWhere.push(branchUnitCondition(shifts.branchId, unitId));
   }
 
-  const [salesRows, expenseRows] = await Promise.all([
+  const deliveryWhere: SQL[] = [
+    isChargedOutletRequest,
+    gte(outletRequests.handledAt, from),
+    lte(outletRequests.handledAt, to),
+  ];
+  if (unitId) {
+    deliveryWhere.push(branchUnitCondition(outletRequests.branchId, unitId));
+  }
+
+  const [salesRows, deliveryRows, supplies, expenseRows] = await Promise.all([
     db
       .select({
         branchId: transactions.branchId,
@@ -373,6 +398,23 @@ export async function getConsumablesReport(
       )
       .where(and(...salesWhere))
       .groupBy(transactions.branchId),
+    db
+      .select({
+        branchId: outletRequests.branchId,
+        amount: sql<number>`coalesce(sum(${outletItemCost}), 0)`.mapWith(Number),
+      })
+      .from(outletRequestItems)
+      .innerJoin(
+        outletRequests,
+        eq(outletRequests.id, outletRequestItems.requestId),
+      )
+      .where(and(...deliveryWhere))
+      .groupBy(outletRequests.branchId),
+    getSupplyExpenses({
+      fromKey: filters.fromKey,
+      toKey: filters.toKey,
+      businessUnitId: unitId,
+    }),
     matchedCategoryIds.length === 0
       ? Promise.resolve(
           [] as {
@@ -410,7 +452,9 @@ export async function getConsumablesReport(
     salesRows.map((row) => [row.branchId, row.itemsSold]),
   );
 
-  const consumableByBranch = new Map<string, number>();
+  const consumableByBranch = new Map(
+    deliveryRows.map((row) => [row.branchId, row.amount]),
+  );
   const byCategory = new Map<string, ConsumableExpenseCategory>();
   for (const row of expenseRows) {
     consumableByBranch.set(
@@ -445,8 +489,8 @@ export async function getConsumablesReport(
     0,
   );
   const branchConsumablesCost = benchmark.totalShiftConsumableCost;
-  const totalConsumablesCost =
-    centralConsumablesCost + branchConsumablesCost;
+  // Belanja pusat tidak dijumlahkan: barangnya dihitung saat dikirim.
+  const totalConsumablesCost = supplies.kitchen + branchConsumablesCost;
   const totalItemsSold = benchmark.totalItemsSold;
   const overallCostPerItem =
     totalItemsSold > 0
@@ -455,6 +499,7 @@ export async function getConsumablesReport(
 
   return {
     centralConsumablesCost,
+    kitchenConsumablesCost: supplies.kitchen,
     branchConsumablesCost,
     totalConsumablesCost,
     totalItemsSold,

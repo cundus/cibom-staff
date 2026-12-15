@@ -195,6 +195,13 @@ export function SettlementReviewActions({
             </div>
           ) : null}
 
+          {stockSummary && stockSummary.stockDifferenceQty > 0 ? (
+            <p className="rounded-xl bg-sun-soft px-3.5 py-2.5 text-xs leading-relaxed text-[#8a6107]">
+              Barang lebih {stockSummary.stockDifferenceQty} pcs dari catatan.
+              Hitung ulang barangnya sebelum dikembalikan ke stok.
+            </p>
+          ) : null}
+
           {returnableQty > 0 ? (
             <label
               htmlFor={`settlement-return-${shiftId}`}

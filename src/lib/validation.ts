@@ -3,6 +3,7 @@ import { jakartaDateKey, PRODUCT_CATEGORIES } from "@/lib/format";
 import {
   RAW_MATERIAL_CATEGORIES,
   RAW_MATERIAL_USED_IN,
+  STOCK_LOCATIONS,
 } from "@/lib/inventory";
 import { normalizePhone } from "@/lib/normalize";
 import { DEFAULT_INITIAL_PASSWORD } from "@/lib/password";
@@ -352,6 +353,55 @@ export const masterRequestReviewSchema = z
     }
   });
 
+const outletRequestNote = z.preprocess(
+  (value) =>
+    typeof value === "string" && value.trim() === "" ? undefined : value,
+  z.string().trim().max(300, "Catatan maksimal 300 karakter").optional(),
+);
+
+const outletQty = z
+  .number()
+  .int("Jumlah harus pas dalam satuan hitung")
+  .max(1_000_000_000, "Jumlah terlalu besar");
+
+/** Barang untuk besok; kedua daftar kosong berarti tidak butuh barang. */
+export const outletRequestInputSchema = z.object({
+  products: z
+    .array(
+      z.object({
+        productId: z.uuid("Produk tidak valid"),
+        requestedQty: outletQty
+          .min(1, "Jumlah minimal 1")
+          .max(100_000, "Jumlah terlalu banyak"),
+      }),
+    )
+    .max(100, "Maksimal 100 produk"),
+  materials: z
+    .array(
+      z.object({
+        rawMaterialId: z.uuid("Barang tidak valid"),
+        requestedQty: outletQty.min(1, "Jumlah minimal 1"),
+      }),
+    )
+    .max(100, "Maksimal 100 barang"),
+  note: outletRequestNote,
+});
+
+/** Hasil cek staff atas barang pendukung yang sampai; 0 berarti tidak ada. */
+export const outletDeliveryReceiveSchema = z.object({
+  requestId: z.uuid("Kiriman tidak valid"),
+  note: outletRequestNote,
+  items: z
+    .array(
+      z.object({
+        itemId: z.uuid("Barang tidak valid"),
+        receivedQty: outletQty.min(0, "Jumlah tidak boleh negatif"),
+      }),
+    )
+    .min(1)
+    .max(100),
+});
+
 export const openShiftSchema = z
   .object({
     /**
@@ -396,6 +446,8 @@ export const openShiftSchema = z
       )
       .max(100, "Maksimal 100 produk")
       .optional(),
+    /** Barang pendukung dari gudang yang dicek staff saat buka shift. */
+    deliveries: z.array(outletDeliveryReceiveSchema).max(20).optional(),
   })
   .superRefine((value, context) => {
     if (value.allocationId) return;
@@ -491,7 +543,11 @@ export const closeShiftSchema = z.object({
     )
     .max(100)
     .optional(),
+  /** Penutup shift memastikan barang fisik memang lebih dari catatan. */
+  stockExcessConfirmed: z.boolean().optional(),
   notes: z.string().trim().max(500, "Catatan maksimal 500 karakter").optional(),
+  /** Barang untuk besok; form staff selalu mengisinya. */
+  outletRequest: outletRequestInputSchema.optional(),
 });
 
 const reversalReason = z
@@ -739,7 +795,7 @@ export const expenseCancelSchema = z.object({ reason: reversalReason });
 export const shiftCancelSchema = z.object({ reason: reversalReason });
 
 /** Admin menutup paksa shift yang masih OPEN (AUDIT F05). */
-export const forceCloseShiftSchema = closeShiftSchema.extend({
+export const forceCloseShiftSchema = closeShiftSchema.omit({ outletRequest: true }).extend({
   reason: reversalReason,
 });
 
@@ -1143,6 +1199,9 @@ export const rawMaterialStockSettingsSchema = z.object({
 });
 
 export const rawMaterialAdjustSchema = z.object({
+  location: z
+    .enum(STOCK_LOCATIONS, "Pilih tempat stok yang valid")
+    .default("WAREHOUSE"),
   newStockQty: z
     .number()
     .int("Stok fisik harus bilangan bulat")
@@ -1153,6 +1212,78 @@ export const rawMaterialAdjustSchema = z.object({
     .trim()
     .min(5, "Alasan minimal 5 karakter")
     .max(300, "Alasan maksimal 300 karakter"),
+});
+
+const kitchenRequestNote = z.preprocess(
+  (value) =>
+    typeof value === "string" && value.trim() === "" ? undefined : value,
+  z.string().trim().max(300, "Catatan maksimal 300 karakter").optional(),
+);
+
+/** Permintaan barang dapur ke gudang; jumlah dalam satuan pakai. */
+export const kitchenRequestCreateSchema = z.object({
+  note: kitchenRequestNote,
+  items: z
+    .array(
+      z.object({
+        rawMaterialId: z.uuid("Barang tidak valid"),
+        requestedQty: z
+          .number()
+          .int("Jumlah harus pas dalam satuan hitung")
+          .min(1, "Jumlah minimal 1")
+          .max(1_000_000_000, "Jumlah terlalu besar"),
+      }),
+    )
+    .min(1, "Pilih minimal satu barang")
+    .max(50, "Maksimal 50 barang per permintaan"),
+});
+
+/** Admin mengirim barang; jumlah boleh dikurangi, 0 berarti tidak dikirim. */
+export const kitchenRequestSendSchema = z.object({
+  note: kitchenRequestNote,
+  items: z
+    .array(
+      z.object({
+        rawMaterialId: z.uuid("Barang tidak valid"),
+        sentQty: z
+          .number()
+          .int("Jumlah harus pas dalam satuan hitung")
+          .min(0, "Jumlah tidak boleh negatif")
+          .max(1_000_000_000, "Jumlah terlalu besar"),
+      }),
+    )
+    .min(1, "Pilih minimal satu barang")
+    .max(50, "Maksimal 50 barang per permintaan"),
+});
+
+export const kitchenRequestReasonSchema = z.object({ reason: reversalReason });
+
+/** Permintaan yang dibuat admin untuk satu cabang. */
+export const outletRequestCreateSchema = outletRequestInputSchema.extend({
+  branchId: z.uuid("Pilih cabang yang valid"),
+});
+
+/** Admin mengirim barang; 0 berarti tidak dikirim. */
+export const outletRequestSendSchema = z.object({
+  allocationDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Tanggal tidak valid"),
+  note: outletRequestNote,
+  items: z
+    .array(
+      z.object({
+        itemId: z.uuid("Barang tidak valid"),
+        sentQty: outletQty.min(0, "Jumlah tidak boleh negatif"),
+      }),
+    )
+    .min(1, "Pilih minimal satu barang")
+    .max(200, "Barang terlalu banyak"),
+});
+
+/** Keputusan admin atas selisih barang yang diterima gerobak. */
+export const outletRequestResolveSchema = z.object({
+  decision: z.enum(["FOLLOW_STAFF", "KEEP_SENT"], "Pilih keputusan"),
+  note: outletRequestNote,
 });
 
 /** Supplier nota belanja opsional; string kosong dianggap tidak diisi. */

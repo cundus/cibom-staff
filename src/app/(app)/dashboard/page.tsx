@@ -16,6 +16,7 @@ import {
   TrendingUp,
   Wallet,
 } from "lucide-react";
+import { IncomingDeliveryCard } from "@/components/outlet-delivery-check";
 import { Badge } from "@/components/ui/badge";
 import { buttonClass } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -29,7 +30,12 @@ import {
   greeting,
   shiftDuration,
 } from "@/lib/format";
+import { OUTLET_REQUEST_STATUS } from "@/lib/outlet-requests";
 import { getStaffDashboardData } from "@/queries";
+import {
+  getLatestOutletRequest,
+  listIncomingOutletDeliveries,
+} from "@/queries/outlet-requests";
 
 export const metadata: Metadata = {
   title: "Beranda",
@@ -37,8 +43,17 @@ export const metadata: Metadata = {
 
 export default async function DashboardPage() {
   const user = await requirePermission("shift:operate");
-  const data = await getStaffDashboardData(user.id);
+  const [data, latestRequest] = await Promise.all([
+    getStaffDashboardData(user.id),
+    getLatestOutletRequest(user.id),
+  ]);
   const activeShift = data.activeShift;
+  const deliveries = activeShift
+    ? await listIncomingOutletDeliveries(activeShift.branch.id)
+    : [];
+  const requestStatus = latestRequest
+    ? OUTLET_REQUEST_STATUS[latestRequest.status]
+    : null;
   const firstWord = user.name.split(" ")[0];
   const recent = activeShift?.recentTransactions.slice(0, 5) ?? [];
 
@@ -266,6 +281,28 @@ export default async function DashboardPage() {
           </div>
         </section>
       )}
+
+      {deliveries.map((delivery) => (
+        <IncomingDeliveryCard key={delivery.id} delivery={delivery} />
+      ))}
+
+      {latestRequest && requestStatus && latestRequest.status !== "RECEIVED" ? (
+        <section className="card flex items-center justify-between gap-3 px-4 py-3.5 sm:px-5">
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-ink">
+              Permintaan barang terakhir
+            </p>
+            <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+              {latestRequest.branchName}, untuk{" "}
+              {formatDate(`${latestRequest.neededDate}T12:00:00+07:00`)}
+              {latestRequest.handleNote ? `. ${latestRequest.handleNote}` : ""}
+            </p>
+          </div>
+          <Badge tone={requestStatus.tone} className="shrink-0">
+            {requestStatus.label}
+          </Badge>
+        </section>
+      ) : null}
 
       <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
         <StatCard

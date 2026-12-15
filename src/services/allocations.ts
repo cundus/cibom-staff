@@ -196,102 +196,109 @@ export async function createStockAllocation(
   input: CreateAllocationInput,
   actorId: string,
 ) {
+  return db.transaction((tx) => createStockAllocationTx(tx, input, actorId));
+}
+
+/** {@link createStockAllocation} di dalam transaksi pemanggil. */
+export async function createStockAllocationTx(
+  tx: Transaction,
+  input: CreateAllocationInput,
+  actorId: string,
+) {
   const allocationDate = input.allocationDate ?? jakartaDateKey();
   const branchId = input.branchId ?? null;
   const staffId = input.staffId ?? null;
 
-  return db.transaction(async (tx) => {
-    const target = await assertAllocationTargets(tx, branchId, staffId);
-    const snapshots = await loadProductSnapshots(tx, input.items, target);
+  const target = await assertAllocationTargets(tx, branchId, staffId);
+  const snapshots = await loadProductSnapshots(tx, input.items, target);
 
-    // FIFO non-blocking: stok dapur yang tercatat tetap dipotong walau kurang.
-    const fifoDeductions: {
-      productId: string;
-      productName: string;
-      requestedQty: number;
-      deductions: { batchId: string; qty: number }[];
-      primaryBatchId: string | null;
-      totalDeducted: number;
-      shortfall: number;
-    }[] = [];
-    const items: ((typeof snapshots)[number] & {
-      productionBatchId: string | null;
-    })[] = [];
-    for (const item of snapshots) {
-      const fifo = await deductKitchenStockFifo(
-        tx,
-        item.productId,
-        item.allocatedQty,
-      );
-      fifoDeductions.push({
-        productId: item.productId,
-        productName: item.productName,
-        requestedQty: item.allocatedQty,
-        deductions: fifo.deductions,
-        primaryBatchId: fifo.primaryBatchId,
-        totalDeducted: fifo.totalDeducted,
-        shortfall: fifo.shortfall,
-      });
-      items.push({ ...item, productionBatchId: fifo.primaryBatchId });
-    }
+  // FIFO non-blocking: stok dapur yang tercatat tetap dipotong walau kurang.
+  const fifoDeductions: {
+    productId: string;
+    productName: string;
+    requestedQty: number;
+    deductions: { batchId: string; qty: number }[];
+    primaryBatchId: string | null;
+    totalDeducted: number;
+    shortfall: number;
+  }[] = [];
+  const items: ((typeof snapshots)[number] & {
+    productionBatchId: string | null;
+  })[] = [];
+  for (const item of snapshots) {
+    const fifo = await deductKitchenStockFifo(
+      tx,
+      item.productId,
+      item.allocatedQty,
+    );
+    fifoDeductions.push({
+      productId: item.productId,
+      productName: item.productName,
+      requestedQty: item.allocatedQty,
+      deductions: fifo.deductions,
+      primaryBatchId: fifo.primaryBatchId,
+      totalDeducted: fifo.totalDeducted,
+      shortfall: fifo.shortfall,
+    });
+    items.push({ ...item, productionBatchId: fifo.primaryBatchId });
+  }
 
-    const [allocation] = await tx
-      .insert(stockAllocations)
-      .values({
-        allocationDate,
-        type: "INITIAL",
+  const [allocation] = await tx
+    .insert(stockAllocations)
+    .values({
+      allocationDate,
+      type: "INITIAL",
+      branchId,
+      staffId,
+      status: "PENDING",
+      note: input.note ?? null,
+      createdById: actorId,
+    })
+    .returning({
+      id: stockAllocations.id,
+      allocationDate: stockAllocations.allocationDate,
+      type: stockAllocations.type,
+      status: stockAllocations.status,
+      branchId: stockAllocations.branchId,
+      staffId: stockAllocations.staffId,
+      createdAt: stockAllocations.createdAt,
+    });
+
+  await tx.insert(stockAllocationItems).values(
+    items.map((item) => ({
+      allocationId: allocation.id,
+      ...item,
+    })),
+  );
+
+  await recordAudit(
+    {
+      actorId,
+      action: AUDIT_ACTIONS.ALLOCATION_CREATE,
+      entityType: AUDIT_ENTITY_TYPES.STOCK_ALLOCATION,
+      entityId: allocation.id,
+      reason: input.note?.trim() || DEFAULT_CREATE_REASON,
+      before: {},
+      after: {
+        allocationDate: allocation.allocationDate,
+        type: allocation.type,
+        status: allocation.status,
         branchId,
         staffId,
-        status: "PENDING",
-        note: input.note ?? null,
-        createdById: actorId,
-      })
-      .returning({
-        id: stockAllocations.id,
-        allocationDate: stockAllocations.allocationDate,
-        type: stockAllocations.type,
-        status: stockAllocations.status,
-        branchId: stockAllocations.branchId,
-        staffId: stockAllocations.staffId,
-        createdAt: stockAllocations.createdAt,
-      });
-
-    await tx.insert(stockAllocationItems).values(
-      items.map((item) => ({
-        allocationId: allocation.id,
-        ...item,
-      })),
-    );
-
-    await recordAudit(
-      {
-        actorId,
-        action: AUDIT_ACTIONS.ALLOCATION_CREATE,
-        entityType: AUDIT_ENTITY_TYPES.STOCK_ALLOCATION,
-        entityId: allocation.id,
-        reason: input.note?.trim() || DEFAULT_CREATE_REASON,
-        before: {},
-        after: {
-          allocationDate: allocation.allocationDate,
-          type: allocation.type,
-          status: allocation.status,
-          branchId,
-          staffId,
-          itemCount: items.length,
-          items: auditItems(items),
-          fifoDeductions,
-        },
+        itemCount: items.length,
+        items: auditItems(items),
+        fifoDeductions,
       },
-      tx,
-    );
+    },
+    tx,
+  );
 
-    return {
-      ...allocation,
-      createdAt: allocation.createdAt.toISOString(),
-      itemCount: items.length,
-      items,
-    };
-  });
+  return {
+    ...allocation,
+    createdAt: allocation.createdAt.toISOString(),
+    itemCount: items.length,
+    items,
+  };
 }
 
 /**
@@ -419,107 +426,115 @@ export async function cancelStockAllocation(
   actorId: string,
   input: CancelAllocationInput,
 ) {
+  return db.transaction((tx) => cancelStockAllocationTx(tx, id, actorId, input));
+}
+
+/** {@link cancelStockAllocation} di dalam transaksi pemanggil. */
+export async function cancelStockAllocationTx(
+  tx: Transaction,
+  id: string,
+  actorId: string,
+  input: CancelAllocationInput,
+) {
   const reason = requireReversalReason(input.reason);
 
-  return db.transaction(async (tx) => {
-    const [allocation] = await tx
-      .select()
-      .from(stockAllocations)
-      .where(eq(stockAllocations.id, id))
-      .for("update")
-      .limit(1);
+  const [allocation] = await tx
+    .select()
+    .from(stockAllocations)
+    .where(eq(stockAllocations.id, id))
+    .for("update")
+    .limit(1);
 
-    if (!allocation) {
-      throw new ServiceError("Alokasi stok tidak ditemukan.", 404);
+  if (!allocation) {
+    throw new ServiceError("Alokasi stok tidak ditemukan.", 404);
+  }
+  if (allocation.status !== "PENDING") {
+    throw new ServiceError(
+      "Hanya alokasi yang masih menunggu (PENDING) yang bisa dibatalkan.",
+      409,
+    );
+  }
+
+  const items = await tx
+    .select({
+      productId: stockAllocationItems.productId,
+      productionBatchId: stockAllocationItems.productionBatchId,
+      productName: stockAllocationItems.productName,
+      allocatedQty: stockAllocationItems.allocatedQty,
+    })
+    .from(stockAllocationItems)
+    .where(eq(stockAllocationItems.allocationId, id))
+    .for("update");
+
+  const restoredBatches: {
+    productId: string;
+    productName: string;
+    batchId: string;
+    batchCode: string;
+    restoredQty: number;
+  }[] = [];
+  for (const item of items) {
+    if (!item.productionBatchId) continue;
+    const restored = await restoreKitchenBatchQty(
+      tx,
+      item.productionBatchId,
+      item.allocatedQty,
+    );
+    if (restored) {
+      restoredBatches.push({
+        productId: item.productId,
+        productName: item.productName,
+        batchId: restored.id,
+        batchCode: restored.batchCode,
+        restoredQty: restored.addedQty,
+      });
     }
-    if (allocation.status !== "PENDING") {
-      throw new ServiceError(
-        "Hanya alokasi yang masih menunggu (PENDING) yang bisa dibatalkan.",
-        409,
-      );
-    }
+  }
 
-    const items = await tx
-      .select({
-        productId: stockAllocationItems.productId,
-        productionBatchId: stockAllocationItems.productionBatchId,
-        productName: stockAllocationItems.productName,
-        allocatedQty: stockAllocationItems.allocatedQty,
-      })
-      .from(stockAllocationItems)
-      .where(eq(stockAllocationItems.allocationId, id))
-      .for("update");
+  const cancelledAt = new Date();
+  await tx
+    .update(stockAllocations)
+    .set({
+      status: "CANCELLED",
+      resolveNote: reason,
+      resolvedAt: cancelledAt,
+      resolvedById: actorId,
+      updatedAt: cancelledAt,
+    })
+    .where(eq(stockAllocations.id, id));
 
-    const restoredBatches: {
-      productId: string;
-      productName: string;
-      batchId: string;
-      batchCode: string;
-      restoredQty: number;
-    }[] = [];
-    for (const item of items) {
-      if (!item.productionBatchId) continue;
-      const restored = await restoreKitchenBatchQty(
-        tx,
-        item.productionBatchId,
-        item.allocatedQty,
-      );
-      if (restored) {
-        restoredBatches.push({
-          productId: item.productId,
-          productName: item.productName,
-          batchId: restored.id,
-          batchCode: restored.batchCode,
-          restoredQty: restored.addedQty,
-        });
-      }
-    }
-
-    const cancelledAt = new Date();
-    await tx
-      .update(stockAllocations)
-      .set({
+  await recordAudit(
+    {
+      actorId,
+      action: AUDIT_ACTIONS.ALLOCATION_CANCEL,
+      entityType: AUDIT_ENTITY_TYPES.STOCK_ALLOCATION,
+      entityId: id,
+      reason,
+      before: {
+        status: allocation.status,
+        branchId: allocation.branchId,
+        staffId: allocation.staffId,
+        shiftId: allocation.shiftId,
+        note: allocation.note,
+      },
+      after: {
         status: "CANCELLED",
         resolveNote: reason,
-        resolvedAt: cancelledAt,
+        resolvedAt: cancelledAt.toISOString(),
         resolvedById: actorId,
-        updatedAt: cancelledAt,
-      })
-      .where(eq(stockAllocations.id, id));
-
-    await recordAudit(
-      {
-        actorId,
-        action: AUDIT_ACTIONS.ALLOCATION_CANCEL,
-        entityType: AUDIT_ENTITY_TYPES.STOCK_ALLOCATION,
-        entityId: id,
-        reason,
-        before: {
-          status: allocation.status,
-          branchId: allocation.branchId,
-          staffId: allocation.staffId,
-          shiftId: allocation.shiftId,
-          note: allocation.note,
-        },
-        after: {
-          status: "CANCELLED",
-          resolveNote: reason,
-          resolvedAt: cancelledAt.toISOString(),
-          resolvedById: actorId,
-          fifoRestored: restoredBatches,
-        },
+        fifoRestored: restoredBatches,
       },
-      tx,
-    );
+    },
+    tx,
+  );
 
-    return {
-      id,
-      status: "CANCELLED" as const,
-      resolvedAt: cancelledAt.toISOString(),
-      reason,
-      restoredItems: restoredBatches.length,
-    };
-  });
+  return {
+    id,
+    status: "CANCELLED" as const,
+    resolvedAt: cancelledAt.toISOString(),
+    reason,
+    restoredItems: restoredBatches.length,
+  };
 }
 
 /**

@@ -22,6 +22,12 @@ import {
   Wallet,
 } from "lucide-react";
 import { toast } from "sonner";
+import {
+  EMPTY_DELIVERY_CHECK,
+  OutletDeliveryCheck,
+  readDeliveryCheck,
+  type DeliveryCheck,
+} from "@/components/outlet-delivery-check";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
@@ -35,6 +41,7 @@ import {
   formatRupiah,
 } from "@/lib/format";
 import type { AvailableAllocation } from "@/queries/allocations";
+import type { IncomingOutletDelivery } from "@/queries/outlet-requests";
 import {
   MasterRequestDialog,
   type MasterRequestBusinessUnitOption,
@@ -63,6 +70,8 @@ type OpenShiftFormProps = {
   allocations: AvailableAllocation[];
   /** Unit usaha aktif untuk pilihan pada form pengajuan master. */
   businessUnits: MasterRequestBusinessUnitOption[];
+  /** Barang pendukung dari gudang yang belum dicek, semua cabang. */
+  deliveries: IncomingOutletDelivery[];
   /** Admin/Owner boleh menambah master langsung; staff memakai pengajuan. */
   canManageMaster: boolean;
 };
@@ -194,6 +203,7 @@ export function OpenShiftForm({
   products,
   allocations,
   businessUnits,
+  deliveries,
   canManageMaster,
 }: OpenShiftFormProps) {
   const router = useRouter();
@@ -211,6 +221,9 @@ export function OpenShiftForm({
   const [discrepancyNote, setDiscrepancyNote] = useState("");
   const [manualQty, setManualQty] = useState<Record<string, number>>({});
   const [manualSearch, setManualSearch] = useState("");
+  const [deliveryChecks, setDeliveryChecks] = useState<
+    Record<string, DeliveryCheck>
+  >({});
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
@@ -303,6 +316,28 @@ export function OpenShiftForm({
     );
   }, [manualSearch, manualProducts]);
 
+  const branchDeliveries = deliveries.filter(
+    (delivery) => delivery.branchId === branchId,
+  );
+
+  /** Hasil cek semua kiriman cabang ini; `null` bila masih ada yang salah. */
+  function readDeliveries() {
+    const payloads = [];
+    for (const delivery of branchDeliveries) {
+      const result = readDeliveryCheck(
+        delivery,
+        deliveryChecks[delivery.id] ?? EMPTY_DELIVERY_CHECK,
+      );
+      if (result.error) {
+        setSubmitError(result.error);
+        toast.error(result.error);
+        return null;
+      }
+      if (result.payload) payloads.push(result.payload);
+    }
+    return payloads;
+  }
+
   async function submitAllocation() {
     if (!selected || submitting) return;
     setSubmitError(null);
@@ -311,12 +346,15 @@ export function OpenShiftForm({
       setSubmitError("Pilih cabang tempat shift ini dibuka.");
       return;
     }
+    const checkedDeliveries = readDeliveries();
+    if (!checkedDeliveries) return;
 
     setSubmitting(true);
     const result = await apiRequest<{ shiftId: string }>("/api/shifts", {
       method: "POST",
       json: {
         allocationId: selected.id,
+        deliveries: checkedDeliveries,
         ...(selected.branchId ? {} : { branchId }),
         openingCash,
         discrepancies:
@@ -358,6 +396,8 @@ export function OpenShiftForm({
       setSubmitError("Tambahkan minimal satu produk untuk dijual.");
       return;
     }
+    const checkedDeliveries = readDeliveries();
+    if (!checkedDeliveries) return;
 
     setSubmitting(true);
     const result = await apiRequest<{ shiftId: string }>("/api/shifts", {
@@ -366,6 +406,7 @@ export function OpenShiftForm({
         branchId,
         openingCash,
         items: manualItems,
+        deliveries: checkedDeliveries,
       },
     });
     setSubmitting(false);
@@ -891,6 +932,26 @@ export function OpenShiftForm({
             </section>
           </div>
         )}
+
+        {branchDeliveries.map((delivery) => (
+          <section key={delivery.id} className="card mt-4 p-4 sm:p-5">
+            <h2 className="mb-1 font-display text-base font-bold text-ink">
+              Barang pendukung dari gudang
+            </h2>
+            <OutletDeliveryCheck
+              delivery={delivery}
+              check={deliveryChecks[delivery.id] ?? EMPTY_DELIVERY_CHECK}
+              onChange={(check) => {
+                setDeliveryChecks((current) => ({
+                  ...current,
+                  [delivery.id]: check,
+                }));
+                setSubmitError(null);
+              }}
+              allowLater
+            />
+          </section>
+        ))}
 
         <div className="mt-4">
           <OpeningCashSection

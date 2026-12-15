@@ -1,45 +1,42 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Search } from "lucide-react";
 import { Input } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
-import { cn, formatRupiah } from "@/lib/format";
-import {
-  isWeighedOnPurchase,
-  purchaseUnitPrice,
-  rawMaterialCategoryLabel,
-} from "@/lib/inventory";
-import type { LastPurchase } from "@/queries/raw-material-purchases";
-import type { RawMaterialOption } from "@/queries/raw-materials";
+import { cn } from "@/lib/format";
+import { isWeighedOnPurchase, rawMaterialCategoryLabel } from "@/lib/inventory";
 
-const RECENT_LIMIT = 8;
+export type PickableMaterial = {
+  id: string;
+  name: string;
+  category: string;
+  purchaseUnit: string;
+  usageUnit: string;
+  conversionFactor: number;
+};
 
-/** Mis. `Rp 35.000 / kg`. */
-export function priceLabelOf(
-  material: RawMaterialOption,
-  purchase: Pick<LastPurchase, "totalCost" | "usageQty">,
-) {
-  const { price, unit } = purchaseUnitPrice(material, purchase);
-  return `${formatRupiah(price)} / ${unit}`;
-}
-
-type MaterialPickerProps = {
+type MaterialPickerProps<T extends PickableMaterial> = {
   open: boolean;
   onClose: () => void;
   onPick: (rawMaterialId: string) => void;
-  materials: RawMaterialOption[];
-  lastByMaterial: Map<string, LastPurchase>;
-  /** Barang yang sudah ada di nota ini; tidak bisa dipilih dua kali. */
+  materials: T[];
+  /** Barang yang sudah ada di daftar; tidak bisa dipilih dua kali. */
   usedIds: string[];
+  usedLabel: string;
+  /** Barang yang ditampilkan paling atas sebelum ada kata cari. */
+  pinned?: { label: string; ids: string[] };
+  /** Keterangan di bawah nama dan di sisi kanan tiap barang. */
+  detail?: (material: T) => ReactNode;
+  aside?: (material: T) => ReactNode;
 };
 
-/** Pemilih barang ramah HP: cari nama, atau ketuk dari yang baru dibeli. */
-export function MaterialPicker({
+/** Pemilih barang ramah HP: cari nama, atau ketuk dari daftar per kategori. */
+export function MaterialPicker<T extends PickableMaterial>({
   open,
   onClose,
   ...listProps
-}: MaterialPickerProps) {
+}: MaterialPickerProps<T>) {
   return (
     <Modal open={open} onClose={onClose} title="Pilih barang">
       <PickerList {...listProps} />
@@ -47,17 +44,26 @@ export function MaterialPicker({
   );
 }
 
+function purchaseDetail(material: PickableMaterial) {
+  return isWeighedOnPurchase(material)
+    ? "Ditimbang, isi dalam gram"
+    : `Beli per ${material.purchaseUnit}`;
+}
+
 /** Dipasang hanya saat terbuka, sehingga kata cari selalu mulai kosong. */
-function PickerList({
+function PickerList<T extends PickableMaterial>({
   onPick,
   materials,
-  lastByMaterial,
   usedIds,
-}: Omit<MaterialPickerProps, "open" | "onClose">) {
+  usedLabel,
+  pinned,
+  detail = purchaseDetail,
+  aside,
+}: Omit<MaterialPickerProps<T>, "open" | "onClose">) {
   const [search, setSearch] = useState("");
   const words = search.toLowerCase().split(/\s+/).filter(Boolean);
 
-  const groups: { label: string; items: RawMaterialOption[] }[] = [];
+  const groups: { label: string; items: T[] }[] = [];
   if (words.length > 0) {
     const found = materials.filter((material) => {
       const name = material.name.toLowerCase();
@@ -65,19 +71,14 @@ function PickerList({
     });
     if (found.length > 0) groups.push({ label: "Hasil pencarian", items: found });
   } else {
-    const recent = materials
-      .filter((material) => lastByMaterial.has(material.id))
-      .sort((a, b) =>
-        lastByMaterial
-          .get(b.id)!
-          .purchaseDate.localeCompare(lastByMaterial.get(a.id)!.purchaseDate),
-      )
-      .slice(0, RECENT_LIMIT);
-    if (recent.length > 0) groups.push({ label: "Baru dibeli", items: recent });
-
-    const recentIds = new Set(recent.map((material) => material.id));
+    const pinnedItems = (pinned?.ids ?? []).flatMap(
+      (id) => materials.find((material) => material.id === id) ?? [],
+    );
+    if (pinned && pinnedItems.length > 0) {
+      groups.push({ label: pinned.label, items: pinnedItems });
+    }
     for (const material of materials) {
-      if (recentIds.has(material.id)) continue;
+      if (pinnedItems.includes(material)) continue;
       const label = rawMaterialCategoryLabel(material.category);
       const group = groups.find((entry) => entry.label === label);
       if (group) group.items.push(material);
@@ -109,7 +110,6 @@ function PickerList({
             <ul className="divide-y divide-line/70 overflow-hidden rounded-xl border border-line bg-white">
               {group.items.map((material) => {
                 const used = usedIds.includes(material.id);
-                const last = lastByMaterial.get(material.id);
                 return (
                   <li key={material.id}>
                     <button
@@ -126,17 +126,11 @@ function PickerList({
                           {material.name}
                         </span>
                         <span className="block text-xs text-muted-foreground">
-                          {isWeighedOnPurchase(material)
-                            ? "Ditimbang, isi dalam gram"
-                            : `Beli per ${material.purchaseUnit}`}
+                          {detail(material)}
                         </span>
                       </span>
                       <span className="shrink-0 text-right text-xs text-muted-foreground">
-                        {used
-                          ? "Sudah di nota"
-                          : last
-                            ? priceLabelOf(material, last)
-                            : null}
+                        {used ? usedLabel : aside?.(material)}
                       </span>
                     </button>
                   </li>
@@ -152,7 +146,7 @@ function PickerList({
         ) : null}
         <p className="pb-1 text-xs leading-relaxed text-muted-foreground">
           Tidak menemukan barangnya? Barang yang satuan atau isinya belum
-          lengkap di Data barang belum bisa dibelanjakan.
+          lengkap di Data barang belum bisa dipilih.
         </p>
       </div>
     </div>

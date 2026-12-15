@@ -12,6 +12,7 @@ import {
   Cookie,
   CreditCard,
   Factory,
+  HandPlatter,
   History,
   House,
   KeyRound,
@@ -133,7 +134,16 @@ export const navGroups: NavGroup[] = [
         permission: "production:view",
         mobile: true,
         mobileRoles: ["STAFF_PRODUKSI"],
-        match: (p) => p === "/produksi" || p.startsWith("/produksi/"),
+        match: (p) => p === "/produksi",
+      },
+      {
+        href: "/produksi/permintaan",
+        label: "Minta barang",
+        shortLabel: "Minta",
+        icon: HandPlatter,
+        permission: "production:view",
+        mobile: true,
+        mobileRoles: ["STAFF_PRODUKSI"],
       },
       {
         href: "/admin/produksi/resep",
@@ -144,11 +154,23 @@ export const navGroups: NavGroup[] = [
     ],
   },
 
-  // ---- Stok ----
+  // ---- Gudang ----
   {
     id: "stok",
-    label: "Stok",
+    label: "Gudang",
     items: [
+      {
+        href: "/admin/produksi/permintaan",
+        label: "Permintaan dapur",
+        icon: ClipboardCheck,
+        permission: "inventory:manage",
+      },
+      {
+        href: "/admin/produksi/permintaan-gerobak",
+        label: "Permintaan gerobak",
+        icon: Store,
+        permission: "inventory:manage",
+      },
       {
         href: "/admin/produksi/stok",
         label: "Stok dagangan",

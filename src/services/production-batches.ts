@@ -84,7 +84,7 @@ function batchSnapshot(
 
 /**
  * Catat batch produksi harian dalam satu transaksi atomik: validasi produk,
- * potong stok bahan, tulis kartu stok, simpan batch + rincian bahan, lalu
+ * potong stok bahan di dapur, tulis kartu stok, simpan batch + rincian bahan, lalu
  * perbarui Moving Average HPP produk bila bahan baku dipakai.
  *
  * `qtyRejected` hanya dicatat sebagai informasi kualitas; seluruh biaya bahan
@@ -167,7 +167,7 @@ export async function createProductionBatch(
               id: rawMaterials.id,
               name: rawMaterials.name,
               usageUnit: rawMaterials.usageUnit,
-              stockQty: rawMaterials.stockQty,
+              kitchenStockQty: rawMaterials.kitchenStockQty,
               avgUnitCostCents: rawMaterials.avgUnitCostCents,
               isActive: rawMaterials.isActive,
               isComplete: rawMaterials.isComplete,
@@ -194,11 +194,11 @@ export async function createProductionBatch(
 
     const lines = input.materials.map((item) => {
       const material = materialById.get(item.rawMaterialId)!;
-      if (material.stockQty < item.qtyUsed) {
+      if (material.kitchenStockQty < item.qtyUsed) {
         throw new ServiceError(
-          `Stok ${material.name} tidak cukup. Tersedia ${material.stockQty} ${material.usageUnit}, kebutuhan ${item.qtyUsed} ${material.usageUnit}.`,
+          `Stok dapur ${material.name} tidak cukup. Tersedia ${material.kitchenStockQty} ${material.usageUnit}, kebutuhan ${item.qtyUsed} ${material.usageUnit}.`,
           400,
-          { materials: `Kurangi pemakaian ${material.name} atau catat belanja bahan` },
+          { materials: `Kurangi pemakaian ${material.name} atau minta barang ke gudang` },
         );
       }
 
@@ -220,7 +220,7 @@ export async function createProductionBatch(
         qtyUsed: item.qtyUsed,
         unitCostCents: material.avgUnitCostCents,
         totalCost,
-        newStockQty: material.stockQty - item.qtyUsed,
+        newStockQty: material.kitchenStockQty - item.qtyUsed,
       };
     });
 
@@ -291,12 +291,13 @@ export async function createProductionBatch(
       for (const line of lines) {
         await tx
           .update(rawMaterials)
-          .set({ stockQty: line.newStockQty, updatedAt: new Date() })
+          .set({ kitchenStockQty: line.newStockQty, updatedAt: new Date() })
           .where(eq(rawMaterials.id, line.rawMaterialId));
 
         await tx.insert(rawMaterialMovements).values({
           rawMaterialId: line.rawMaterialId,
           type: "PRODUCTION_USE",
+          location: "KITCHEN",
           qtyDelta: -line.qtyUsed,
           balanceAfter: line.newStockQty,
           unitCostCents: line.unitCostCents,
@@ -525,7 +526,7 @@ export async function voidProductionBatch(
         ? await tx
             .select({
               id: rawMaterials.id,
-              stockQty: rawMaterials.stockQty,
+              kitchenStockQty: rawMaterials.kitchenStockQty,
             })
             .from(rawMaterials)
             .where(inArray(rawMaterials.id, materialIds))
@@ -544,16 +545,17 @@ export async function voidProductionBatch(
           409,
         );
       }
-      const balanceAfter = material.stockQty + item.qtyUsed;
+      const balanceAfter = material.kitchenStockQty + item.qtyUsed;
 
       await tx
         .update(rawMaterials)
-        .set({ stockQty: balanceAfter, updatedAt: new Date() })
+        .set({ kitchenStockQty: balanceAfter, updatedAt: new Date() })
         .where(eq(rawMaterials.id, item.rawMaterialId));
 
       await tx.insert(rawMaterialMovements).values({
         rawMaterialId: item.rawMaterialId,
         type: "PRODUCTION_VOID",
+        location: "KITCHEN",
         qtyDelta: item.qtyUsed,
         balanceAfter,
         unitCostCents: item.unitCostCents,

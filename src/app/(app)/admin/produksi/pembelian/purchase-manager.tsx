@@ -14,11 +14,13 @@ import {
   ReceiptText,
   Search,
   Trash2,
+  TrendingUp,
 } from "lucide-react";
 import { toast } from "sonner";
 import { ProofThumbnail } from "@/components/proof-thumbnail";
 import { ProofUploadInput } from "@/components/proof-upload-input";
 import { ReversalDialog } from "@/components/reversal-dialog";
+import { MaterialPicker } from "@/components/material-picker";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -32,6 +34,8 @@ import {
   formatUnitCostCents,
   isWeighedOnPurchase,
   parsePurchaseQty,
+  purchasePriceRise,
+  purchaseUnitPrice,
   toUsageQty,
 } from "@/lib/inventory";
 import type { BusinessUnitOption } from "@/queries/business-units";
@@ -41,7 +45,9 @@ import type {
   RawMaterialPurchaseList,
   RawMaterialPurchaseRow,
 } from "@/queries/raw-material-purchases";
-import { priceLabelOf, MaterialPicker } from "./material-picker";
+
+/** Jumlah barang "Baru dibeli" di bagian atas pemilih. */
+const RECENT_LIMIT = 8;
 
 const PAYMENT_LABELS = {
   CASH: "Tunai",
@@ -69,6 +75,26 @@ type PurchaseForm = {
   recordToFinance: boolean;
   items: PurchaseItemForm[];
 };
+
+/** Mis. `Rp 35.000 / kg`. */
+function priceLabelOf(
+  material: RawMaterialOption,
+  purchase: Pick<LastPurchase, "totalCost" | "usageQty">,
+) {
+  const { price, unit } = purchaseUnitPrice(material, purchase);
+  return `${formatRupiah(price)} / ${unit}`;
+}
+
+/** Harga pembanding: belanja terakhir, atau harga di sistem bila belum ada. */
+function referencePriceOf(
+  material: RawMaterialOption,
+  last: LastPurchase | undefined,
+): Pick<LastPurchase, "totalCost" | "usageQty"> | null {
+  if (last) return last;
+  return material.avgUnitCostCents > 0
+    ? { totalCost: material.avgUnitCostCents / 100, usageQty: 1 }
+    : null;
+}
 
 function newItem(rawMaterialId = ""): PurchaseItemForm {
   return {
@@ -143,6 +169,15 @@ export function PurchaseManager({
   );
   const lastByMaterial = useMemo(
     () => new Map(lastPurchases.map((last) => [last.rawMaterialId, last])),
+    [lastPurchases],
+  );
+
+  const recentIds = useMemo(
+    () =>
+      [...lastPurchases]
+        .sort((a, b) => b.purchaseDate.localeCompare(a.purchaseDate))
+        .slice(0, RECENT_LIMIT)
+        .map((last) => last.rawMaterialId),
     [lastPurchases],
   );
 
@@ -285,7 +320,21 @@ export function PurchaseManager({
         ? priceLabelOf(material, { totalCost: item.totalCost, usageQty })
         : null;
 
-    return { material, qty, usageQty, priceLabel };
+    const last = lastByMaterial.get(material.id);
+    const reference = referencePriceOf(material, last);
+    const rise =
+      reference && item.totalCost > 0
+        ? purchasePriceRise(
+            material,
+            { totalCost: item.totalCost, usageQty },
+            reference,
+          )
+        : null;
+    const riseLabel = rise
+      ? `${material.name} naik ${formatRupiah(rise.amount)} per ${rise.unit} (${rise.percent}%) dari ${last ? "belanja terakhir" : "harga di sistem"}.`
+      : null;
+
+    return { material, qty, usageQty, priceLabel, riseLabel };
   }
 
   /** Pesan bila jumlah sudah diketik tetapi belum bisa dipakai. */
@@ -368,7 +417,7 @@ export function PurchaseManager({
         <div>
           <div className="mb-1.5 flex items-center gap-2 text-xs font-bold tracking-[0.12em] text-brand uppercase">
             <ReceiptText className="size-3.5" />
-            Stok
+            Gudang
           </div>
           <h1 className="font-display text-[clamp(1.8rem,5vw,2.4rem)] font-extrabold tracking-[-0.03em] text-ink">
             Belanja barang
@@ -959,6 +1008,9 @@ export function PurchaseManager({
                 const material = materialById.get(item.rawMaterialId);
                 const weighed = material ? isWeighedOnPurchase(material) : false;
                 const last = lastByMaterial.get(item.rawMaterialId);
+                const reference = material
+                  ? referencePriceOf(material, last)
+                  : null;
                 const rowError =
                   qtyError(item) ??
                   fields[`items.${index}.rawMaterialId`] ??
@@ -1013,6 +1065,15 @@ export function PurchaseManager({
                     ) : material ? (
                       <p className="mt-2 text-xs text-muted-foreground">
                         Belum pernah dibeli.
+                        {reference ? (
+                          <>
+                            {" "}
+                            Harga di sistem{" "}
+                            <strong className="text-ink">
+                              {priceLabelOf(material, reference)}
+                            </strong>
+                          </>
+                        ) : null}
                       </p>
                     ) : null}
 
@@ -1094,6 +1155,18 @@ export function PurchaseManager({
                       </p>
                     ) : null}
 
+                    {preview?.riseLabel ? (
+                      <p
+                        role="status"
+                        className="mt-1.5 flex items-start gap-1.5 rounded-lg bg-berry-soft px-2.5 py-1.5 text-xs font-semibold text-berry"
+                      >
+                        <TrendingUp className="mt-0.5 size-3.5 shrink-0" />
+                        <span>
+                          {preview.riseLabel} Periksa lagi sebelum menyimpan.
+                        </span>
+                      </p>
+                    ) : null}
+
                     {rowError ? (
                       <p className="mt-1.5 text-xs font-semibold text-berry">
                         {rowError}
@@ -1154,8 +1227,13 @@ export function PurchaseManager({
         onClose={() => setPicker(null)}
         onPick={pickMaterial}
         materials={rawMaterials}
-        lastByMaterial={lastByMaterial}
         usedIds={form.items.map((item) => item.rawMaterialId)}
+        usedLabel="Sudah di nota"
+        pinned={{ label: "Baru dibeli", ids: recentIds }}
+        aside={(material) => {
+          const last = lastByMaterial.get(material.id);
+          return last ? priceLabelOf(material, last) : null;
+        }}
       />
     </div>
   );

@@ -24,7 +24,10 @@ import { apiRequest } from "@/lib/client-api";
 import { cn, formatRupiah } from "@/lib/format";
 import {
   RAW_MATERIAL_CATEGORIES,
+  STOCK_LOCATIONS,
+  STOCK_LOCATION_LABELS,
   type RawMaterialCategory,
+  type StockLocation,
   formatStockQty,
   formatUnitCostCents,
   inventoryValueCents,
@@ -38,6 +41,7 @@ type AdjustResponse = {
   rawMaterial: {
     id: string;
     stockQty: number;
+    kitchenStockQty: number;
     minStockQty: number;
     avgUnitCostCents: number;
   };
@@ -53,6 +57,14 @@ const CATEGORY_TONE: Record<
   PACKAGING: "dark",
   CONSUMABLE: "dark",
 };
+
+function stockAt(material: RawMaterialRow, location: StockLocation) {
+  return location === "KITCHEN" ? material.kitchenStockQty : material.stockQty;
+}
+
+function totalStock(material: RawMaterialRow) {
+  return material.stockQty + material.kitchenStockQty;
+}
 
 function centsToInput(cents: number) {
   const value = cents / 100;
@@ -80,6 +92,8 @@ export function StockManager({
   const [lowStockOnly, setLowStockOnly] = useState(false);
 
   const [adjusting, setAdjusting] = useState<RawMaterialRow | null>(null);
+  const [adjustLocation, setAdjustLocation] =
+    useState<StockLocation>("WAREHOUSE");
   const [adjustQty, setAdjustQty] = useState("");
   const [adjustReason, setAdjustReason] = useState("");
   const [adjustFields, setAdjustFields] = useState<Record<string, string>>({});
@@ -95,7 +109,7 @@ export function StockManager({
 
   // Barang nonaktif tetap tampil selama stoknya masih ada.
   const stocked = materials.filter(
-    (material) => material.isActive || material.stockQty > 0,
+    (material) => material.isActive || totalStock(material) > 0,
   );
   const incompleteCount = materials.filter(
     (material) => material.isActive && !material.isComplete,
@@ -107,7 +121,7 @@ export function StockManager({
   const lowStockCount = stocked.filter(isLow).length;
   const inventoryValue = stocked.reduce(
     (total, material) =>
-      total + inventoryValueCents(material.stockQty, material.avgUnitCostCents),
+      total + inventoryValueCents(totalStock(material), material.avgUnitCostCents),
     0,
   );
 
@@ -168,6 +182,7 @@ export function StockManager({
 
   function openAdjust(material: RawMaterialRow) {
     setAdjusting(material);
+    setAdjustLocation("WAREHOUSE");
     setAdjustQty(String(material.stockQty));
     setAdjustReason("");
     setAdjustFields({});
@@ -187,6 +202,7 @@ export function StockManager({
       {
         method: "POST",
         json: {
+          location: adjustLocation,
           newStockQty: Number.isFinite(newStockQty) ? newStockQty : 0,
           reason: adjustReason,
         },
@@ -208,6 +224,7 @@ export function StockManager({
           ? {
               ...material,
               stockQty: saved.stockQty,
+              kitchenStockQty: saved.kitchenStockQty,
               avgUnitCostCents: saved.avgUnitCostCents,
               updatedAt: new Date().toISOString(),
             }
@@ -222,23 +239,23 @@ export function StockManager({
   return (
     <div className="space-y-5 animate-fade-up sm:space-y-6">
       <PageHeader
-        eyebrow="Stok"
+        eyebrow="Gudang"
         title="Stok barang"
-        description="Sisa dan nilai barang belanjaan: bahan produksi, bumbu, minyak, kemasan, dan pendukung lainnya."
+        description="Sisa barang di gudang dan di dapur. Belanja masuk gudang, lalu dapur mengambilnya lewat permintaan barang."
       />
 
       <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-3">
         <StatCard
           label="Stok menipis"
           value={lowStockCount}
-          hint="Stok ≤ batas minimum"
+          hint="Stok gudang ≤ batas minimum"
           icon={<CircleAlert className="size-4" />}
           accent="sun"
         />
         <StatCard
           label="Nilai persediaan"
           value={formatRupiah(Math.round(inventoryValue / 100))}
-          hint="Estimasi stok × biaya rata-rata"
+          hint="Stok gudang dan dapur × harga rata-rata"
           icon={<Coins className="size-4" />}
           accent="leaf"
         />
@@ -314,11 +331,12 @@ export function StockManager({
         </div>
 
         {filtered.length > 0 ? (
-          <Table className="min-w-[680px] text-sm">
+          <Table className="min-w-[760px] text-sm">
             <TableHeader>
               <TableRow className="bg-[#fffaf3] hover:bg-[#fffaf3]">
                 <TableHead className="px-4 py-3">Nama barang</TableHead>
-                <TableHead className="px-3 py-3">Stok saat ini</TableHead>
+                <TableHead className="px-3 py-3">Di gudang</TableHead>
+                <TableHead className="px-3 py-3">Di dapur</TableHead>
                 <TableHead className="px-3 py-3">Harga rata-rata</TableHead>
                 <TableHead className="px-3 py-3 text-right">Nilai stok</TableHead>
                 {canManage ? (
@@ -386,6 +404,16 @@ export function StockManager({
                     </TableCell>
                     <TableCell className="px-3 py-3 text-ink">
                       {ready
+                        ? formatStockQty(
+                            material.kitchenStockQty,
+                            material.conversionFactor,
+                            material.usageUnit,
+                            material.purchaseUnit,
+                          )
+                        : "—"}
+                    </TableCell>
+                    <TableCell className="px-3 py-3 text-ink">
+                      {ready
                         ? `${formatUnitCostCents(material.avgUnitCostCents)} / ${material.usageUnit}`
                         : "—"}
                     </TableCell>
@@ -393,7 +421,7 @@ export function StockManager({
                       {formatRupiah(
                         Math.round(
                           inventoryValueCents(
-                            material.stockQty,
+                            totalStock(material),
                             material.avgUnitCostCents,
                           ) / 100,
                         ),
@@ -554,13 +582,31 @@ export function StockManager({
             onSubmit={submitAdjust}
             className="space-y-3.5"
           >
+            <Field label="Yang dihitung" htmlFor="raw-material-adjust-location">
+              <Select
+                id="raw-material-adjust-location"
+                value={adjustLocation}
+                onChange={(event) => {
+                  const location = event.target.value as StockLocation;
+                  setAdjustLocation(location);
+                  setAdjustQty(String(stockAt(adjusting, location)));
+                }}
+              >
+                {STOCK_LOCATIONS.map((location) => (
+                  <option key={location} value={location}>
+                    Stok {STOCK_LOCATION_LABELS[location].toLowerCase()}
+                  </option>
+                ))}
+              </Select>
+            </Field>
             <div className="rounded-xl border border-line bg-[#fffaf3] px-3.5 py-3">
               <p className="text-xs font-semibold text-muted-foreground">
-                Stok sistem saat ini
+                Stok {STOCK_LOCATION_LABELS[adjustLocation].toLowerCase()} di
+                sistem
               </p>
               <p className="mt-1 text-base font-bold text-ink">
                 {formatStockQty(
-                  adjusting.stockQty,
+                  stockAt(adjusting, adjustLocation),
                   adjusting.conversionFactor,
                   adjusting.usageUnit,
                   adjusting.purchaseUnit,

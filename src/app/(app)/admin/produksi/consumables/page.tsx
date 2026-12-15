@@ -163,16 +163,16 @@ export default async function ConsumablesReportPage({
 
       <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-5">
         <StatCard
-          label="Consumables pusat"
+          label="Belanja pusat"
           value={formatRupiah(report.centralConsumablesCost)}
-          hint="Belanja bahan pendukung & kemasan (ACTIVE) dari pusat."
+          hint="Menjadi biaya saat barangnya dikirim ke gerobak atau dapur."
           icon={<ShoppingBasket className="size-4" />}
           accent="brand"
         />
         <StatCard
           label="Consumables cabang"
           value={formatRupiah(report.branchConsumablesCost)}
-          hint="Pengeluaran shift APPROVED dengan kategori pendukung/kemasan."
+          hint="Kiriman gudang ditambah pengeluaran shift yang disetujui."
           icon={<Wallet className="size-4" />}
           accent="sun"
         />
@@ -186,14 +186,14 @@ export default async function ConsumablesReportPage({
         <StatCard
           label="Rata-rata / pcs gabungan"
           value={formatRupiah(report.overallCostPerItem)}
-          hint="(Pusat + cabang) ÷ total pcs terjual seluruh cabang."
+          hint={`(Dapur ${formatRupiah(report.kitchenConsumablesCost)} + cabang) ÷ total pcs terjual.`}
           icon={<Coins className="size-4" />}
           accent="dark"
         />
         <StatCard
           label="Rata-rata / pcs cabang"
           value={formatRupiah(report.branchAvgCostPerItem)}
-          hint="Rata-rata tertimbang biaya consumables shift per pcs."
+          hint="Rata-rata tertimbang biaya consumables cabang per pcs."
           icon={<Coins className="size-4" />}
           accent="neutral"
         />

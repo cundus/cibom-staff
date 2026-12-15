@@ -97,6 +97,20 @@ export function toUsageQty(
   return Math.abs(exact - rounded) < 1e-6 ? rounded : null;
 }
 
+/**
+ * Pilih satuan yang enak dibaca untuk jumlah satuan hitung: satuan beli (mis.
+ * 2,5 kg) bila pas dalam 3 angka di belakang koma, selain itu satuan hitung.
+ */
+export function splitUsageQty(
+  usageQty: number,
+  conversionFactor: number,
+): { qty: number; inPurchaseUnit: boolean } {
+  const qty = Math.round((usageQty / conversionFactor) * 1000) / 1000;
+  return usageQty === 0 || toUsageQty(qty, conversionFactor) === usageQty
+    ? { qty, inPurchaseUnit: true }
+    : { qty: usageQty, inPurchaseUnit: false };
+}
+
 /** Harga satu satuan beli. Barang timbangan ditampilkan per kg agar mudah dibaca. */
 export function purchaseUnitPrice(
   material: {
@@ -112,6 +126,22 @@ export function purchaseUnitPrice(
     price: Math.round((last.totalCost * factor) / last.usageQty),
     unit: weighed ? "kg" : material.purchaseUnit,
   };
+}
+
+/** Kenaikan harga dibanding acuan; `null` bila tidak naik atau di bawah 1%. */
+export function purchasePriceRise(
+  material: Parameters<typeof purchaseUnitPrice>[0],
+  current: { totalCost: number; usageQty: number },
+  reference: { totalCost: number; usageQty: number },
+): { amount: number; percent: number; unit: string } | null {
+  const now = purchaseUnitPrice(material, current);
+  const before = purchaseUnitPrice(material, reference);
+  if (before.price <= 0) return null;
+  const amount = now.price - before.price;
+  const ratio = (amount / before.price) * 100;
+  return ratio >= 1
+    ? { amount, percent: Math.round(ratio), unit: now.unit }
+    : null;
 }
 
 /**
@@ -131,6 +161,59 @@ export function isRawMaterialComplete(input: {
   );
 }
 
+type OutletUnitInput = {
+  category: string;
+  purchaseUnit: string;
+  usageUnit: string;
+  conversionFactor: number;
+};
+
+/**
+ * Satuan kirim ke gerobak: bumbu dan barang timbangan per 100 gram, barang lain
+ * per satuan beli (liter, pak, tabung). `factor` = isi dalam satuan hitung.
+ */
+export function outletUnit(material: OutletUnitInput): {
+  label: string;
+  factor: number;
+} {
+  const perHundredGram =
+    material.usageUnit === "gram" &&
+    (material.category === "SEASONING" || isWeighedOnPurchase(material));
+  return perHundredGram
+    ? { label: "× 100 gram", factor: 100 }
+    : { label: material.purchaseUnit, factor: material.conversionFactor };
+}
+
+/** Jumlah kiriman gerobak yang mudah dibaca, mis. `300 gram` atau `2 pak`. */
+export function formatOutletQty(
+  usageQty: number,
+  material: OutletUnitInput,
+): string {
+  const { label, factor } = outletUnit(material);
+  const { qty, inPurchaseUnit } = splitUsageQty(usageQty, factor);
+  return label.startsWith("×") || !inPurchaseUnit
+    ? `${formatNumber(usageQty)} ${material.usageUnit}`
+    : `${formatDecimal(qty)} ${label}`;
+}
+
+/** Baca jumlah yang diketik dalam satuan kirim; 0 diterima, `null` bila salah. */
+export function parseOutletQty(text: string, factor: number): number | null {
+  if (/^0+([.,]0*)?$/.test(text.trim())) return 0;
+  const qty = parsePurchaseQty(text);
+  return qty === null ? null : toUsageQty(qty, factor);
+}
+
+/**
+ * Isi awal kolom jumlah dalam satuan kirim, mis. 250 gram → `2,5`. Sisa yang
+ * tidak pas ditulis (mis. 100 dari 448 pcs) dibulatkan ke bawah.
+ */
+export function outletQtyText(usageQty: number, factor: number): string {
+  const { qty, inPurchaseUnit } = splitUsageQty(usageQty, factor);
+  return inPurchaseUnit
+    ? String(qty).replace(".", ",")
+    : String(Math.floor(usageQty / factor));
+}
+
 /** Semua tipe mutasi stok bahan baku (P07 — kartu stok). */
 export const RAW_MATERIAL_MOVEMENT_TYPES = [
   "PURCHASE",
@@ -138,6 +221,10 @@ export const RAW_MATERIAL_MOVEMENT_TYPES = [
   "PRODUCTION_USE",
   "PRODUCTION_VOID",
   "ADJUSTMENT",
+  "TRANSFER",
+  "TRANSFER_VOID",
+  "OUTLET_SEND",
+  "OUTLET_VOID",
 ] as const;
 
 export type RawMaterialMovementType =
@@ -149,6 +236,20 @@ export const MOVEMENT_TYPE_LABELS: Record<RawMaterialMovementType, string> = {
   PRODUCTION_USE: "Pakai produksi",
   PRODUCTION_VOID: "Batal produksi",
   ADJUSTMENT: "Stock opname",
+  TRANSFER: "Gudang ke dapur",
+  TRANSFER_VOID: "Batal kirim ke dapur",
+  OUTLET_SEND: "Gudang ke gerobak",
+  OUTLET_VOID: "Kembali dari gerobak",
+};
+
+/** Tempat stok barang disimpan. */
+export const STOCK_LOCATIONS = ["WAREHOUSE", "KITCHEN"] as const;
+
+export type StockLocation = (typeof STOCK_LOCATIONS)[number];
+
+export const STOCK_LOCATION_LABELS: Record<StockLocation, string> = {
+  WAREHOUSE: "Gudang",
+  KITCHEN: "Dapur",
 };
 
 /** Label tipe mutasi yang ramah dibaca; nilai tak dikenal dikembalikan apa adanya. */
@@ -249,6 +350,41 @@ export function computeMovingAverageCostCents(
   if (totalQty <= 0) return 0;
 
   return Math.round((currentQty * currentCost + incomingCost) / totalQty);
+}
+
+/** Kejadian yang membentuk harga rata-rata, urut dari yang paling lama. */
+export type CostHistoryEvent =
+  | { kind: "PURCHASE"; purchaseId: string; qty: number; totalCostCents: number }
+  | { kind: "PRICE_SET"; avgUnitCostCents: number }
+  | { kind: "STOCK"; qtyDelta: number };
+
+/**
+ * Hitung ulang harga rata-rata dari riwayat. Nota di `excludedPurchaseIds`
+ * dianggap tidak pernah ada, sedangkan harga yang diatur manual tetap berlaku.
+ */
+export function replayAverageCostCents(
+  start: { stockQty: number; avgUnitCostCents: number },
+  events: CostHistoryEvent[],
+  excludedPurchaseIds: ReadonlySet<string>,
+): number {
+  let qty = start.stockQty;
+  let avg = start.avgUnitCostCents;
+  for (const event of events) {
+    if (event.kind === "PRICE_SET") {
+      avg = event.avgUnitCostCents;
+    } else if (event.kind === "STOCK") {
+      qty += event.qtyDelta;
+    } else if (!excludedPurchaseIds.has(event.purchaseId)) {
+      avg = computeMovingAverageCostCents(
+        qty,
+        avg,
+        event.qty,
+        event.totalCostCents,
+      );
+      qty += event.qty;
+    }
+  }
+  return avg;
 }
 
 export type RecipeCostItem = {

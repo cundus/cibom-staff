@@ -372,6 +372,11 @@ export default async function ShiftDetailPage({
               shiftId={shift.id}
               staffName={shift.staff.name}
               expectedCash={shift.expectedCash ?? 0}
+              stock={shift.stock.map(({ id, productName, remaining }) => ({
+                id,
+                productName,
+                remaining,
+              }))}
             />
           ) : null}
         </div>

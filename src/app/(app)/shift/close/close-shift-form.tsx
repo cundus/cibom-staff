@@ -7,15 +7,24 @@ import {
   Boxes,
   CircleAlert,
   LockKeyhole,
+  PackageOpen,
   Scale,
   Wallet,
 } from "lucide-react";
 import { toast } from "sonner";
+import {
+  EMPTY_OUTLET_REQUEST,
+  OutletRequestFields,
+  toOutletRequestInput,
+  type OutletRequestProduct,
+} from "@/components/outlet-request-fields";
+import { StockExcessConfirm } from "@/components/stock-excess-confirm";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/field";
 import { MoneyInput } from "@/components/ui/money-input";
 import { apiRequest } from "@/lib/client-api";
 import { cn, formatRupiah } from "@/lib/format";
+import type { OutletMaterial } from "@/queries/outlet-requests";
 
 type StockCountItem = {
   id: string;
@@ -30,17 +39,27 @@ export function CloseShiftForm({
   shiftId,
   expectedCash,
   stock,
+  outletRequest,
 }: {
   shiftId: string;
   expectedCash: number;
   stock: StockCountItem[];
+  /** Barang yang bisa diminta; kosong bila gudang sudah mengirimnya. */
+  outletRequest: {
+    products: OutletRequestProduct[];
+    materials: OutletMaterial[];
+  } | null;
 }) {
   const router = useRouter();
   const [closingCash, setClosingCash] = useState(0);
   const [cashTouched, setCashTouched] = useState(false);
   const [counts, setCounts] = useState<Record<string, string>>({});
   const [waste, setWaste] = useState<Record<string, string>>({});
+  const [revealed, setRevealed] = useState<Record<string, boolean>>({});
+  const [excessConfirmed, setExcessConfirmed] = useState(false);
   const [notes, setNotes] = useState("");
+  const [needsGoods, setNeedsGoods] = useState<boolean | null>(null);
+  const [goods, setGoods] = useState(EMPTY_OUTLET_REQUEST);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -65,6 +84,7 @@ export function CloseShiftForm({
       !wasteValid || !rawWaste || rawWaste.trim() === ""
         ? 0
         : Number(rawWaste.trim());
+    const isRevealed = value !== null && Boolean(revealed[item.id]);
     const expectedRemaining =
       item.openingStock + item.restockedQty - item.soldQty;
     return {
@@ -72,6 +92,7 @@ export function CloseShiftForm({
       value,
       wasteValue,
       wasteValid,
+      isRevealed,
       expectedRemaining,
       diff:
         value !== null ? value + wasteValue - expectedRemaining : null,
@@ -80,22 +101,20 @@ export function CloseShiftForm({
   const allStockCounted = parsedCounts.every((item) => item.value !== null);
   const wasteInvalid = parsedCounts.some((item) => !item.wasteValid);
   const hasWaste = parsedCounts.some((item) => item.wasteValue > 0);
-  const stockVarianceItems = parsedCounts.filter(
-    (item) => item.diff !== null && item.diff !== 0,
+  // Item yang returnya belum diisi tetap dicek lewat angka rusaknya.
+  const excessItems = parsedCounts.filter(
+    (item) => (item.value ?? 0) + item.wasteValue > item.expectedRemaining,
+  );
+  const shortItems = parsedCounts.filter(
+    (item) => item.isRevealed && item.diff !== null && item.diff < 0,
   );
 
-  function fillRecordedStock() {
-    const next: Record<string, string> = {};
-    const nextWaste: Record<string, string> = {};
-    for (const item of stock) {
-      next[item.id] = String(
-        item.openingStock + item.restockedQty - item.soldQty,
-      );
-      nextWaste[item.id] = "0";
-    }
-    setCounts(next);
-    setWaste(nextWaste);
-    setError(null);
+  /**
+   * Sisa sistem baru tampil setelah hitungan fisik diisi, supaya staff tidak
+   * menyalin angkanya. Jeda singkat mencegah tombol bergeser saat ditekan.
+   */
+  function revealItem(id: string) {
+    setTimeout(() => setRevealed((prev) => ({ ...prev, [id]: true })), 200);
   }
 
   async function handleSubmit(event: React.FormEvent) {
@@ -112,8 +131,41 @@ export function CloseShiftForm({
       setError("Jumlah waste harus bilangan bulat 0 atau lebih.");
       return;
     }
+    if (excessItems.length > 0 && !excessConfirmed) {
+      setRevealed((prev) => ({
+        ...prev,
+        ...Object.fromEntries(excessItems.map((item) => [item.id, true])),
+      }));
+      setError(
+        `${excessItems[0].productName} lebih dari sisa sistem. Hitung ulang, lalu centang konfirmasi bila memang lebih.`,
+      );
+      return;
+    }
+    if (excessItems.length > 0 && !notes.trim()) {
+      setError("Tulis catatan shift untuk menjelaskan barang yang lebih.");
+      return;
+    }
     if (hasWaste && !notes.trim()) {
       setError("Tulis catatan shift untuk menjelaskan barang rusak/waste.");
+      return;
+    }
+    if (outletRequest && needsGoods === null) {
+      setError("Jawab dulu apakah butuh barang untuk besok.");
+      return;
+    }
+    const goodsInput = outletRequest
+      ? toOutletRequestInput(
+          needsGoods ? goods : EMPTY_OUTLET_REQUEST,
+          outletRequest.products,
+          outletRequest.materials,
+        )
+      : undefined;
+    if (
+      needsGoods &&
+      goodsInput &&
+      goodsInput.products.length + goodsInput.materials.length === 0
+    ) {
+      setError("Isi jumlah barang untuk besok, atau pilih Tidak butuh barang.");
       return;
     }
 
@@ -135,7 +187,9 @@ export function CloseShiftForm({
           physicalStock: item.value!,
           wasteQty: item.wasteValue,
         })),
+        stockExcessConfirmed: excessItems.length > 0 ? true : undefined,
         notes: notes.trim() || undefined,
+        outletRequest: goodsInput,
       },
     });
 
@@ -263,19 +317,13 @@ export function CloseShiftForm({
         </div>
 
         <div className="rounded-2xl border border-line bg-[#fffaf3] p-3.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="flex items-center gap-1.5 text-sm font-bold text-ink">
-              <Boxes className="size-4 text-brand" />
-              Hitung retur & waste <span className="text-brand">*</span>
-            </span>
-            <button
-              type="button"
-              onClick={fillRecordedStock}
-              className="min-h-9 text-xs font-semibold text-brand hover:underline"
-            >
-              Sesuai catatan
-            </button>
-          </div>
+          <p className="flex items-center gap-1.5 text-sm font-bold text-ink">
+            <Boxes className="size-4 text-brand" />
+            Hitung retur & waste <span className="text-brand">*</span>
+          </p>
+          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+            Hitung barang yang tersisa di gerobak. Isi 0 bila habis.
+          </p>
           <div className="mt-2.5 max-h-[320px] space-y-2 overflow-y-auto pr-1">
             {parsedCounts.map((item) => (
               <div
@@ -288,21 +336,18 @@ export function CloseShiftForm({
                       {item.productName}
                     </p>
                     <p className="text-xs leading-relaxed text-muted-foreground">
-                      Sisa sistem {item.expectedRemaining} pcs · {item.openingStock} awal
-                      {item.restockedQty > 0 ? ` + ${item.restockedQty} restock` : ""} −{" "}
-                      {item.soldQty} terjual
+                      {item.isRevealed
+                        ? `Sisa sistem ${item.expectedRemaining} pcs · ${item.openingStock} awal${
+                            item.restockedQty > 0
+                              ? ` + ${item.restockedQty} restock`
+                              : ""
+                          } − ${item.soldQty} terjual`
+                        : "Sisa sistem tampil setelah diisi"}
                     </p>
                   </div>
-                  {item.diff !== null && item.diff !== 0 ? (
-                    <span
-                      className={cn(
-                        "shrink-0 rounded-full px-2 py-0.5 text-xs font-bold",
-                        item.diff < 0
-                          ? "bg-berry-soft text-berry"
-                          : "bg-sun-soft text-[#8a6107]",
-                      )}
-                    >
-                      {item.diff > 0 ? `+${item.diff}` : item.diff}
+                  {item.isRevealed && item.diff !== null && item.diff < 0 ? (
+                    <span className="shrink-0 rounded-full bg-sun-soft px-2 py-0.5 text-xs font-bold text-[#8a6107]">
+                      Kurang {-item.diff}
                     </span>
                   ) : null}
                 </div>
@@ -318,12 +363,14 @@ export function CloseShiftForm({
                       max={100000}
                       value={counts[item.id] ?? ""}
                       onChange={(event) => {
+                        setExcessConfirmed(false);
                         setCounts((prev) => ({
                           ...prev,
                           [item.id]: event.target.value,
                         }));
                         setError(null);
                       }}
+                      onBlur={() => revealItem(item.id)}
                       placeholder="Fisik"
                       aria-label={`Retur layak jual ${item.productName}`}
                       className="h-11 rounded-lg px-2 text-right text-base sm:text-sm"
@@ -340,6 +387,7 @@ export function CloseShiftForm({
                       max={100000}
                       value={waste[item.id] ?? ""}
                       onChange={(event) => {
+                        setExcessConfirmed(false);
                         setWaste((prev) => ({
                           ...prev,
                           [item.id]: event.target.value,
@@ -352,16 +400,98 @@ export function CloseShiftForm({
                     />
                   </label>
                 </div>
+                {item.isRevealed && item.diff !== null && item.diff > 0 ? (
+                  <p
+                    role="alert"
+                    className="mt-2 text-xs leading-relaxed font-semibold text-berry"
+                  >
+                    Retur + rusak {item.expectedRemaining + item.diff} pcs, lebih
+                    dari sisa {item.expectedRemaining} pcs.
+                  </p>
+                ) : null}
               </div>
             ))}
           </div>
-          {stockVarianceItems.length > 0 ? (
-            <p className="mt-2 text-xs text-[#8a6107]">
-              Selisih stok pada {stockVarianceItems.length} produk. Rumusnya
-              (retur + waste) − sisa sistem; tulis catatan shift bila ada
-              barang rusak.
+          <StockExcessConfirm
+            items={excessItems
+              .filter((item) => item.isRevealed)
+              .map((item) => ({
+                id: item.id,
+                productName: item.productName,
+                excess: item.diff ?? 0,
+              }))}
+            checked={excessConfirmed}
+            onChange={(checked) => {
+              setExcessConfirmed(checked);
+              setError(null);
+            }}
+          />
+          {shortItems.length > 0 ? (
+            <p className="mt-2 text-xs leading-relaxed text-[#8a6107]">
+              {shortItems.length} produk kurang dari sisa sistem. Shift tetap
+              bisa ditutup dan selisihnya dilaporkan ke kantor. Tulis alasannya
+              di catatan shift bila tahu.
             </p>
           ) : null}
+        </div>
+
+        <div className="rounded-2xl border border-line bg-[#fffaf3] p-3.5">
+          <p className="flex items-center gap-1.5 text-sm font-bold text-ink">
+            <PackageOpen className="size-4 text-brand" />
+            Barang untuk besok
+            {outletRequest ? <span className="text-brand">*</span> : null}
+          </p>
+          {outletRequest ? (
+            <>
+              <div
+                role="radiogroup"
+                aria-label="Butuh barang untuk besok"
+                className="mt-2.5 grid grid-cols-2 gap-2"
+              >
+                {[
+                  { value: true, label: "Minta barang" },
+                  { value: false, label: "Tidak butuh barang" },
+                ].map((option) => (
+                  <button
+                    key={option.label}
+                    type="button"
+                    role="radio"
+                    aria-checked={needsGoods === option.value}
+                    onClick={() => {
+                      setNeedsGoods(option.value);
+                      setError(null);
+                    }}
+                    className={cn(
+                      "min-h-11 rounded-xl border px-2 text-sm font-semibold transition",
+                      needsGoods === option.value
+                        ? "border-brand bg-brand-soft text-brand-dark"
+                        : "border-line bg-white text-[#776454] hover:border-[#d8c5b4]",
+                    )}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+              {needsGoods ? (
+                <div className="mt-3">
+                  <OutletRequestFields
+                    products={outletRequest.products}
+                    materials={outletRequest.materials}
+                    value={goods}
+                    onChange={(next) => {
+                      setGoods(next);
+                      setError(null);
+                    }}
+                  />
+                </div>
+              ) : null}
+            </>
+          ) : (
+            <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+              Permintaan dari shift ini sudah dikirim gudang, jadi tidak perlu
+              diisi lagi.
+            </p>
+          )}
         </div>
 
         <Field

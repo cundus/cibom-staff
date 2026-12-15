@@ -428,8 +428,8 @@ export type ProductionFormMaterial = {
   usageUnit: string;
   purchaseUnit: string;
   conversionFactor: number;
+  /** Stok yang sudah ada di dapur, bukan stok gudang. */
   stockQty: number;
-  minStockQty: number;
 };
 
 /**
@@ -459,8 +459,7 @@ export async function getProductionFormOptions() {
         usageUnit: rawMaterials.usageUnit,
         purchaseUnit: rawMaterials.purchaseUnit,
         conversionFactor: rawMaterials.conversionFactor,
-        stockQty: rawMaterials.stockQty,
-        minStockQty: rawMaterials.minStockQty,
+        stockQty: rawMaterials.kitchenStockQty,
       })
       .from(rawMaterials)
       .where(

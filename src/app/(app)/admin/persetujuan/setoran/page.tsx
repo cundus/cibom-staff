@@ -145,6 +145,11 @@ function baseColumns(status: "PENDING" | "VERIFIED"): DataTableColumn<Row>[] {
               ) : null}
             </p>
           ) : null}
+          {row.notes ? (
+            <p className="mt-0.5 text-xs break-words text-muted-foreground">
+              Catatan shift: {row.notes}
+            </p>
+          ) : null}
           {row.settlementNote ? (
             <p className="mt-0.5 text-xs text-muted-foreground italic">
               “{row.settlementNote}”

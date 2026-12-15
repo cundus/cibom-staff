@@ -48,6 +48,8 @@ import {
   MOVEMENT_TYPE_LABELS,
   movementTypeLabel,
   RAW_MATERIAL_MOVEMENT_TYPES,
+  STOCK_LOCATIONS,
+  STOCK_LOCATION_LABELS,
   type RawMaterialMovementType,
 } from "@/lib/inventory";
 import { hasPermission } from "@/lib/permissions";
@@ -67,6 +69,8 @@ const REFERENCE_TYPE_LABELS: Record<string, string> = {
   PURCHASE: "Belanja",
   PRODUCTION_BATCH: "Produksi",
   MANUAL_ADJUSTMENT: "Opname",
+  KITCHEN_REQUEST: "Permintaan dapur",
+  OUTLET_REQUEST: "Permintaan gerobak",
 };
 
 const MOVEMENT_TONE: Record<
@@ -78,6 +82,10 @@ const MOVEMENT_TONE: Record<
   PRODUCTION_USE: "warning",
   PRODUCTION_VOID: "success",
   ADJUSTMENT: "neutral",
+  TRANSFER: "neutral",
+  TRANSFER_VOID: "danger",
+  OUTLET_SEND: "warning",
+  OUTLET_VOID: "danger",
 };
 
 function firstValue(value: string | string[] | undefined) {
@@ -108,6 +116,8 @@ export default async function RawMaterialStockCardPage({
 
   const rawType = firstValue(params.type);
   const type = RAW_MATERIAL_MOVEMENT_TYPES.find((item) => item === rawType);
+  const rawLocation = firstValue(params.location);
+  const location = STOCK_LOCATIONS.find((item) => item === rawLocation);
   const rawMaterialIdParam = firstValue(params.rawMaterialId);
   const rawMaterialId = isUuid(rawMaterialIdParam)
     ? rawMaterialIdParam
@@ -127,6 +137,7 @@ export default async function RawMaterialStockCardPage({
       rawMaterialId,
       businessUnitId: filters.businessUnitId,
       type,
+      location,
       page: state.page,
       pageSize: state.pageSize,
       includeCosts: canViewCosts,
@@ -146,9 +157,9 @@ export default async function RawMaterialStockCardPage({
   return (
     <div className="space-y-5 animate-fade-up sm:space-y-6">
       <PageHeader
-        eyebrow="Stok"
+        eyebrow="Gudang"
         title="Kartu stok bahan"
-        description="Riwayat seluruh pergerakan stok bahan baku — belanja masuk, pemakaian produksi, pembatalan, dan stock opname — beserta saldo setelah tiap mutasi."
+        description="Riwayat seluruh pergerakan stok bahan baku — belanja masuk, kiriman ke dapur dan gerobak, pemakaian produksi, pembatalan, dan stock opname — beserta saldo di tempatnya setelah tiap mutasi."
       />
 
       <div className="grid gap-2.5 sm:grid-cols-3 sm:gap-3">
@@ -179,7 +190,7 @@ export default async function RawMaterialStockCardPage({
         <form
           method="get"
           action={PATHNAME}
-          className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-5"
+          className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-6"
         >
           <div>
             <label
@@ -275,7 +286,28 @@ export default async function RawMaterialStockCardPage({
               ))}
             </Select>
           </div>
-          <div className="flex items-end gap-2 sm:col-span-2 lg:col-span-5">
+          <div>
+            <label
+              htmlFor="location"
+              className="mb-1 block text-xs font-semibold text-muted-foreground"
+            >
+              Tempat
+            </label>
+            <Select
+              id="location"
+              name="location"
+              defaultValue={location ?? ""}
+              className="min-h-10 rounded-lg text-xs"
+            >
+              <option value="">Gudang dan dapur</option>
+              {STOCK_LOCATIONS.map((item) => (
+                <option key={item} value={item}>
+                  {STOCK_LOCATION_LABELS[item]}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div className="flex items-end gap-2 sm:col-span-2 lg:col-span-6">
             <button
               type="submit"
               className={buttonClass({ size: "md", className: "px-4" })}
@@ -320,6 +352,7 @@ export default async function RawMaterialStockCardPage({
                   <TableHead className="hidden px-3 py-3 md:table-cell">
                     Unit usaha
                   </TableHead>
+                  <TableHead className="px-3 py-3">Tempat</TableHead>
                   <TableHead className="px-3 py-3">Tipe</TableHead>
                   <TableHead className="px-3 py-3 text-right">Masuk / keluar</TableHead>
                   <TableHead className="px-3 py-3 text-right">Saldo</TableHead>
@@ -359,6 +392,9 @@ export default async function RawMaterialStockCardPage({
                       </TableCell>
                       <TableCell className="hidden px-3 py-3 text-xs text-muted-foreground md:table-cell">
                         {movement.businessUnitName ?? "Umum / semua usaha"}
+                      </TableCell>
+                      <TableCell className="px-3 py-3 text-xs text-muted-foreground">
+                        {STOCK_LOCATION_LABELS[movement.location]}
                       </TableCell>
                       <TableCell className="px-3 py-3">
                         <Badge

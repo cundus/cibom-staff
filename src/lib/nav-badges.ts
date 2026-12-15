@@ -10,6 +10,8 @@ export const NAV_BADGE_HREFS = {
   settlements: "/admin/persetujuan/setoran",
   masterRequests: "/admin/persetujuan/master",
   allocations: "/admin/alokasi-stok",
+  kitchenRequests: "/admin/produksi/permintaan",
+  outletRequests: "/admin/produksi/permintaan-gerobak",
   staffRegistrations: "/admin/staff",
 } as const;
 

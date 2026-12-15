@@ -19,7 +19,10 @@ import {
   isRawMaterialComplete,
   isWeighedOnPurchase,
   parsePurchaseQty,
+  purchasePriceRise,
   purchaseUnitPrice,
+  replayAverageCostCents,
+  splitUsageQty,
   toUsageQty,
   movementTypeLabel,
   parseRupiahToCents,
@@ -269,6 +272,42 @@ test("computeMovingAverageCostCents menghitung rata-rata tertimbang", () => {
 
   // Qty masuk tidak valid: biaya lama dipertahankan.
   assert.equal(computeMovingAverageCostCents(500, 1750, 0, 0), 1750);
+});
+
+test("replayAverageCostCents mengabaikan nota yang dibatalkan", () => {
+  const start = { stockQty: 100, avgUnitCostCents: 1000 };
+  const events = [
+    { kind: "PURCHASE", purchaseId: "a", qty: 100, totalCostCents: 1_000_000 },
+    { kind: "STOCK", qtyDelta: -100 },
+    { kind: "PURCHASE", purchaseId: "b", qty: 100, totalCostCents: 300_000 },
+  ] as const;
+  assert.equal(replayAverageCostCents(start, [...events], new Set()), 4250);
+  assert.equal(replayAverageCostCents(start, [...events], new Set(["a"])), 3000);
+  // Harga yang diatur manual sesudahnya tetap berlaku.
+  assert.equal(
+    replayAverageCostCents(
+      start,
+      [...events, { kind: "PRICE_SET", avgUnitCostCents: 1234 }],
+      new Set(["a"]),
+    ),
+    1234,
+  );
+});
+
+test("purchasePriceRise hanya memberi tahu saat harga naik", () => {
+  const pak = { purchaseUnit: "pak", usageUnit: "lembar", conversionFactor: 84 };
+  const last = { totalCost: 15_000, usageQty: 84 };
+  assert.deepEqual(
+    purchasePriceRise(pak, { totalCost: 34_000, usageQty: 168 }, last),
+    { amount: 2000, percent: 13, unit: "pak" },
+  );
+  for (const totalCost of [15_000, 14_000, 15_100]) {
+    assert.equal(purchasePriceRise(pak, { totalCost, usageQty: 84 }, last), null);
+  }
+  assert.equal(
+    purchasePriceRise(pak, last, { totalCost: 0, usageQty: 1 }),
+    null,
+  );
 });
 
 test("parseRupiahToCents menerima desimal Indonesia dan titik ribuan", () => {
@@ -1092,4 +1131,12 @@ test("rawMaterialPurchaseSchema menerima jumlah desimal", () => {
     }).success,
     true,
   );
+});
+
+test("splitUsageQty memilih satuan beli hanya bila nilainya tepat", () => {
+  assert.deepEqual(splitUsageQty(2500, 1000), { qty: 2.5, inPurchaseUnit: true });
+  assert.deepEqual(splitUsageQty(125, 250), { qty: 0.5, inPurchaseUnit: true });
+  assert.deepEqual(splitUsageQty(0, 1000), { qty: 0, inPurchaseUnit: true });
+  // 100 gram minyak tidak bisa ditulis tepat dalam liter (isi 950 gram).
+  assert.deepEqual(splitUsageQty(100, 950), { qty: 100, inPurchaseUnit: false });
 });

@@ -140,6 +140,17 @@ test("staff can be deactivated with an open shift, and admin can force-close it"
     );
     assert.equal(stillOpen.status, "OPEN", "shift stays open after deactivation");
 
+    const excessive = await forceClose(
+      shiftId,
+      {
+        closingCash: 110_000,
+        stockCounts: [{ shiftStockId: stockId, physicalStock: 1_000 }],
+        reason,
+      },
+      admin,
+    );
+    assert.equal(excessive.status, 400, "retur melebihi sisa ditolak");
+
     const response = await forceClose(
       shiftId,
       {

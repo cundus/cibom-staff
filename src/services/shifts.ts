@@ -35,6 +35,11 @@ import { getShiftTotals, lockOpenShift } from "@/queries/shifts";
 import { AUDIT_ACTIONS, AUDIT_ENTITY_TYPES, recordAudit, requireReversalReason } from "./audit";
 import { assertProductsAllowedForBusinessUnit } from "./business-unit-products";
 import { isUniqueViolation, ServiceError } from "./errors";
+import {
+  completeProductOnlyDelivery,
+  receiveOutletDeliveryTx,
+  recordShiftOutletRequest,
+} from "./outlet-requests";
 
 type OpenShiftInput = z.infer<typeof openShiftSchema>;
 type CloseShiftInput = z.infer<typeof closeShiftSchema>;
@@ -48,6 +53,20 @@ type SettlementReopenInput = z.infer<typeof settlementReopenSchema>;
 const ALREADY_OPEN =
   "Kamu masih punya shift yang berjalan. Tutup dulu sebelum membuka shift baru.";
 
+type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/** Catat hasil cek barang pendukung yang dikirim bersama buka shift. */
+async function receiveDeliveries(
+  tx: Transaction,
+  branchId: string,
+  input: OpenShiftInput,
+  staffId: string,
+) {
+  for (const delivery of input.deliveries ?? []) {
+    await receiveOutletDeliveryTx(tx, branchId, delivery, staffId);
+  }
+}
+
 /**
  * Buka shift dari paket alokasi admin (H03). Baris alokasi dikunci supaya
  * tidak bisa dipakai dua staff sekaligus. Stok aktif SELALU memakai angka
@@ -55,7 +74,7 @@ const ALREADY_OPEN =
  * `reportedQty` sampai admin menyetujuinya.
  */
 async function openShiftFromAllocation(
-  tx: DbExecutor,
+  tx: Transaction,
   staffId: string,
   input: OpenShiftInput,
   allocationId: string,
@@ -237,6 +256,8 @@ async function openShiftFromAllocation(
       updatedAt: receivedAt,
     })
     .where(eq(stockAllocations.id, allocationId));
+  await completeProductOnlyDelivery(tx, allocationId, staffId);
+  await receiveDeliveries(tx, branchId, input, staffId);
 
   return shift.id;
 }
@@ -380,6 +401,7 @@ export async function openShift(staffId: string, input: OpenShiftInput) {
         },
         tx,
       );
+      await receiveDeliveries(tx, branchId, input, staffId);
 
       return shift.id;
     });
@@ -435,6 +457,62 @@ async function cancelPendingRestocksForShift(
 }
 
 /**
+ * Simpan hitungan fisik saat tutup shift. Kurang dari sisa boleh (tercatat
+ * sebagai selisih). Lebih dari sisa biasanya salah ketik, jadi hanya diterima
+ * bila dikonfirmasi dan ada catatannya; kantor memeriksanya di setoran.
+ */
+async function saveStockCounts(
+  tx: Transaction,
+  stock: {
+    id: string;
+    productName: string;
+    openingStock: number;
+    restockedQty: number;
+    soldQty: number;
+  }[],
+  input: Pick<
+    CloseShiftInput,
+    "stockCounts" | "stockExcessConfirmed" | "notes"
+  >,
+) {
+  const counts = input.stockCounts ?? [];
+  const stockById = new Map(stock.map((row) => [row.id, row]));
+  const seenIds = new Set<string>();
+  for (const item of counts) {
+    const row = stockById.get(item.shiftStockId);
+    if (!row || seenIds.has(item.shiftStockId)) {
+      throw new ServiceError("Daftar stok fisik tidak sesuai dengan shift ini.", 400);
+    }
+    seenIds.add(item.shiftStockId);
+    const remaining = row.openingStock + row.restockedQty - row.soldQty;
+    if (item.physicalStock + item.wasteQty > remaining) {
+      if (!input.stockExcessConfirmed) {
+        throw new ServiceError(
+          `Retur + rusak ${row.productName} lebih dari sisa ${remaining} pcs. Hitung ulang, lalu konfirmasi bila memang lebih.`,
+          400,
+        );
+      }
+      if (!input.notes?.trim()) {
+        throw new ServiceError(
+          "Tulis catatan shift untuk menjelaskan barang yang lebih.",
+          400,
+          { notes: "Wajib diisi bila barang lebih" },
+        );
+      }
+    }
+  }
+  if (seenIds.size !== stock.length) {
+    throw new ServiceError("Lengkapi hitung fisik untuk semua produk di shift ini.", 400);
+  }
+  for (const item of counts) {
+    await tx
+      .update(shiftStock)
+      .set({ physicalStock: item.physicalStock, wasteQty: item.wasteQty })
+      .where(eq(shiftStock.id, item.shiftStockId));
+  }
+}
+
+/**
  * Tutup shift: hitung ulang total dari transaksi & pengeluaran di bawah kunci
  * shift, simpan snapshot, dan hitung selisih kas fisik vs kas seharusnya.
  */
@@ -474,29 +552,16 @@ export async function closeShift(
 
     if (input.stockCounts && input.stockCounts.length > 0) {
       const existingStock = await tx
-        .select({ id: shiftStock.id })
+        .select({
+          id: shiftStock.id,
+          productName: shiftStock.productName,
+          openingStock: shiftStock.openingStock,
+          restockedQty: shiftStock.restockedQty,
+          soldQty: shiftStock.soldQty,
+        })
         .from(shiftStock)
         .where(eq(shiftStock.shiftId, shiftId));
-      const validIds = new Set(existingStock.map((s) => s.id));
-      const seenIds = new Set<string>();
-      for (const item of input.stockCounts) {
-        if (!validIds.has(item.shiftStockId) || seenIds.has(item.shiftStockId)) {
-          throw new ServiceError("Daftar stok fisik tidak sesuai dengan shift ini.", 400);
-        }
-        seenIds.add(item.shiftStockId);
-      }
-      if (seenIds.size !== existingStock.length) {
-        throw new ServiceError("Lengkapi hitung fisik untuk semua produk di shift ini.", 400);
-      }
-      for (const item of input.stockCounts) {
-        await tx
-          .update(shiftStock)
-          .set({
-            physicalStock: item.physicalStock,
-            wasteQty: item.wasteQty,
-          })
-          .where(eq(shiftStock.id, item.shiftStockId));
-      }
+      await saveStockCounts(tx, existingStock, input);
     }
 
     const [updated] = await tx
@@ -528,6 +593,9 @@ export async function closeShift(
       staffId,
       "Otomatis dibatalkan karena shift sudah ditutup.",
     );
+    if (input.outletRequest) {
+      await recordShiftOutletRequest(tx, shift, input.outletRequest, staffId);
+    }
 
     return {
       shiftId,
@@ -722,26 +790,7 @@ export async function forceCloseShift(
       .where(eq(shiftStock.shiftId, shiftId));
 
     if (input.stockCounts && input.stockCounts.length > 0) {
-      const validIds = new Set(stockBefore.map((s) => s.id));
-      const seenIds = new Set<string>();
-      for (const item of input.stockCounts) {
-        if (!validIds.has(item.shiftStockId) || seenIds.has(item.shiftStockId)) {
-          throw new ServiceError("Daftar stok fisik tidak sesuai dengan shift ini.", 400);
-        }
-        seenIds.add(item.shiftStockId);
-      }
-      if (seenIds.size !== stockBefore.length) {
-        throw new ServiceError("Lengkapi hitung fisik untuk semua produk di shift ini.", 400);
-      }
-      for (const item of input.stockCounts) {
-        await tx
-          .update(shiftStock)
-          .set({
-            physicalStock: item.physicalStock,
-            wasteQty: item.wasteQty,
-          })
-          .where(eq(shiftStock.id, item.shiftStockId));
-      }
+      await saveStockCounts(tx, stockBefore, input);
     }
 
     const closedAt = new Date();

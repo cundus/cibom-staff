@@ -624,6 +624,7 @@ function LiveShiftCard({
             shiftId={shift.id}
             staffName={shift.staffName}
             expectedCash={shift.expectedCash}
+            stock={shift.stock}
             triggerLabel="Tutup Paksa"
             triggerClassName="w-full sm:w-auto"
           />

@@ -1,7 +1,8 @@
-import { asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import type { z } from "zod";
 import { db, type DbExecutor } from "@/db";
 import {
+  auditLogs,
   businessUnits,
   financeEntries,
   rawMaterialMovements,
@@ -9,7 +10,12 @@ import {
   rawMaterialPurchases,
   rawMaterials,
 } from "@/db/schema";
-import { computeMovingAverageCostCents, toUsageQty } from "@/lib/inventory";
+import {
+  computeMovingAverageCostCents,
+  replayAverageCostCents,
+  toUsageQty,
+  type CostHistoryEvent,
+} from "@/lib/inventory";
 import { jakartaDateKey } from "@/lib/format";
 import type {
   rawMaterialPurchaseSchema,
@@ -51,6 +57,9 @@ function purchaseSnapshot(
     usageQty: number;
     totalCost: number;
     unitCostCents: number;
+    /** Harga rata-rata sebelum nota; dibaca lagi saat nota dibatalkan. */
+    previousAvgUnitCostCents?: number;
+    newAvgUnitCostCents?: number;
   }[],
 ) {
   return {
@@ -117,6 +126,151 @@ async function validateBusinessUnit(
 }
 
 /**
+ * Harga rata-rata setelah sebuah nota dibatalkan, dihitung ulang dari riwayat
+ * seolah nota itu tidak pernah ada. Mengembalikan harga sekarang bila riwayat
+ * tidak lengkap atau tidak cocok dengan harga yang tersimpan.
+ */
+async function averageCostWithoutPurchase(
+  tx: DbExecutor,
+  purchaseId: string,
+  material: {
+    id: string;
+    stockQty: number;
+    kitchenStockQty: number;
+    avgUnitCostCents: number;
+  },
+): Promise<number> {
+  const current = material.avgUnitCostCents;
+  const purchases = await tx
+    .select({
+      purchaseId: rawMaterialPurchases.id,
+      status: rawMaterialPurchases.status,
+      createdAt: rawMaterialPurchases.createdAt,
+      usageQty: rawMaterialPurchaseItems.usageQty,
+      totalCost: rawMaterialPurchaseItems.totalCost,
+    })
+    .from(rawMaterialPurchaseItems)
+    .innerJoin(
+      rawMaterialPurchases,
+      eq(rawMaterialPurchases.id, rawMaterialPurchaseItems.purchaseId),
+    )
+    .where(eq(rawMaterialPurchaseItems.rawMaterialId, material.id))
+    .orderBy(asc(rawMaterialPurchases.createdAt));
+  const first = purchases[0];
+  if (!first) return current;
+
+  const [firstLog] = await tx
+    .select({ after: auditLogs.after })
+    .from(auditLogs)
+    .where(
+      and(
+        eq(auditLogs.entityType, AUDIT_ENTITY_TYPES.RAW_MATERIAL_PURCHASE),
+        eq(auditLogs.entityId, first.purchaseId),
+        eq(auditLogs.action, AUDIT_ACTIONS.RAW_MATERIAL_PURCHASE_CREATE),
+      ),
+    )
+    .limit(1);
+  const firstItems = (
+    firstLog?.after as
+      | { items?: { rawMaterialId: string; previousAvgUnitCostCents?: number }[] }
+      | undefined
+  )?.items;
+  const startAvg = firstItems?.find(
+    (item) => item.rawMaterialId === material.id,
+  )?.previousAvgUnitCostCents;
+  if (typeof startAvg !== "number") return current;
+
+  const movements = await tx
+    .select({
+      type: rawMaterialMovements.type,
+      qtyDelta: rawMaterialMovements.qtyDelta,
+      createdAt: rawMaterialMovements.createdAt,
+    })
+    .from(rawMaterialMovements)
+    .where(eq(rawMaterialMovements.rawMaterialId, material.id));
+  const priceLogs = await tx
+    .select({
+      before: auditLogs.before,
+      after: auditLogs.after,
+      createdAt: auditLogs.createdAt,
+    })
+    .from(auditLogs)
+    .where(
+      and(
+        eq(auditLogs.entityType, AUDIT_ENTITY_TYPES.RAW_MATERIAL),
+        eq(auditLogs.entityId, material.id),
+        eq(auditLogs.action, AUDIT_ACTIONS.RAW_MATERIAL_UPDATE),
+      ),
+    );
+
+  const timeline: { at: number; event: CostHistoryEvent }[] = purchases.map(
+    (row) => ({
+      at: row.createdAt.getTime(),
+      event: {
+        kind: "PURCHASE",
+        purchaseId: row.purchaseId,
+        qty: row.usageQty,
+        totalCostCents: row.totalCost * 100,
+      },
+    }),
+  );
+  for (const row of movements) {
+    // Masuk dan batalnya belanja sudah diwakili nota di atas.
+    if (row.type === "PURCHASE" || row.type === "PURCHASE_VOID") continue;
+    timeline.push({
+      at: row.createdAt.getTime(),
+      event: { kind: "STOCK", qtyDelta: row.qtyDelta },
+    });
+  }
+  for (const row of priceLogs) {
+    const before = (row.before as { avgUnitCostCents?: number } | null)
+      ?.avgUnitCostCents;
+    const after = (row.after as { avgUnitCostCents?: number } | null)
+      ?.avgUnitCostCents;
+    if (
+      typeof after !== "number" ||
+      after === before ||
+      row.createdAt < first.createdAt
+    ) {
+      continue;
+    }
+    timeline.push({
+      at: row.createdAt.getTime(),
+      event: { kind: "PRICE_SET", avgUnitCostCents: after },
+    });
+  }
+  timeline.sort((a, b) => a.at - b.at);
+  const events = timeline.map((row) => row.event);
+
+  // Nota yang sedang dibatalkan masih ACTIVE dan stoknya belum dikurangi.
+  const voidedIds = new Set(
+    purchases
+      .filter((row) => row.status === "VOID")
+      .map((row) => row.purchaseId),
+  );
+  const recordedQty = events.reduce((total, event) => {
+    if (event.kind === "STOCK") return total + event.qtyDelta;
+    if (event.kind === "PURCHASE" && !voidedIds.has(event.purchaseId)) {
+      return total + event.qty;
+    }
+    return total;
+  }, 0);
+  const start = {
+    stockQty: material.stockQty + material.kitchenStockQty - recordedQty,
+    avgUnitCostCents: startAvg,
+  };
+
+  if (replayAverageCostCents(start, events, voidedIds) !== current) {
+    return current;
+  }
+  return replayAverageCostCents(
+    start,
+    events,
+    new Set([...voidedIds, purchaseId]),
+  );
+}
+
+/**
  * Catat nota belanja bahan: tambah stok, perbarui moving average cost, tulis
  * kartu stok, dan opsional sinkronkan pengeluaran ke Buku Kas Umum.
  */
@@ -145,6 +299,7 @@ export async function createRawMaterialPurchase(
         usageUnit: rawMaterials.usageUnit,
         conversionFactor: rawMaterials.conversionFactor,
         stockQty: rawMaterials.stockQty,
+        kitchenStockQty: rawMaterials.kitchenStockQty,
         avgUnitCostCents: rawMaterials.avgUnitCostCents,
         isActive: rawMaterials.isActive,
         isComplete: rawMaterials.isComplete,
@@ -216,8 +371,10 @@ export async function createRawMaterialPurchase(
         totalCost: item.totalCost,
         unitCostCents,
         newStockQty,
+        previousAvgUnitCostCents: material.avgUnitCostCents,
+        // Satu harga rata-rata berlaku untuk stok gudang dan dapur.
         newAvgUnitCostCents: computeMovingAverageCostCents(
-          material.stockQty,
+          material.stockQty + material.kitchenStockQty,
           material.avgUnitCostCents,
           usageQty,
           totalCostCents,
@@ -345,7 +502,8 @@ export async function createRawMaterialPurchase(
 }
 
 /**
- * Batalkan nota belanja (ACTIVE → VOID): balikkan stok bahan dalam urutan
+ * Batalkan nota belanja (ACTIVE → VOID): balikkan stok dan harga rata-rata
+ * bahan dalam urutan
  * penguncian yang sama, tolak bila bahan sudah terpakai produksi, dan void
  * catatan Buku Kas yang terhubung agar laporan tetap sinkron.
  */
@@ -392,6 +550,8 @@ export async function voidRawMaterialPurchase(
               id: rawMaterials.id,
               name: rawMaterials.name,
               stockQty: rawMaterials.stockQty,
+              kitchenStockQty: rawMaterials.kitchenStockQty,
+              avgUnitCostCents: rawMaterials.avgUnitCostCents,
             })
             .from(rawMaterials)
             .where(inArray(rawMaterials.id, materialIds))
@@ -411,22 +571,40 @@ export async function voidRawMaterialPurchase(
         (item) => materialById.get(item.rawMaterialId)?.name ?? "bahan baku",
       );
       throw new ServiceError(
-        `Stok ${[...new Set(names)].join(", ")} tidak cukup untuk membatalkan nota karena bahan sudah terpakai produksi.`,
+        `Stok ${[...new Set(names)].join(", ")} di gudang tidak cukup untuk membatalkan nota karena barangnya sudah dikirim atau terpakai.`,
         409,
         {
           reason:
-            "Catat koreksi pemakaian produksi atau stock opname terlebih dahulu.",
+            "Batalkan dulu kiriman ke dapur atau gerobak, atau koreksi lewat stock opname.",
         },
       );
     }
 
+    const revertedItems: ((typeof items)[number] & {
+      previousAvgUnitCostCents: number;
+      newAvgUnitCostCents: number;
+    })[] = [];
     for (const item of items) {
       const material = materialById.get(item.rawMaterialId)!;
       const balanceAfter = material.stockQty - item.usageQty;
+      const avgUnitCostCents = await averageCostWithoutPurchase(
+        tx,
+        id,
+        material,
+      );
+      revertedItems.push({
+        ...item,
+        previousAvgUnitCostCents: material.avgUnitCostCents,
+        newAvgUnitCostCents: avgUnitCostCents,
+      });
 
       await tx
         .update(rawMaterials)
-        .set({ stockQty: balanceAfter, updatedAt: new Date() })
+        .set({
+          stockQty: balanceAfter,
+          avgUnitCostCents,
+          updatedAt: new Date(),
+        })
         .where(eq(rawMaterials.id, item.rawMaterialId));
 
       await tx.insert(rawMaterialMovements).values({
@@ -500,7 +678,7 @@ export async function voidRawMaterialPurchase(
         entityId: id,
         reason: voidReason,
         before: purchaseSnapshot(purchase, items),
-        after: purchaseSnapshot(voided, items),
+        after: purchaseSnapshot(voided, revertedItems),
       },
       tx,
     );

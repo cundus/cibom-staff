@@ -803,7 +803,7 @@ export function AllocationsManager({
   return (
     <div className="space-y-5 animate-fade-up sm:space-y-6">
       <PageHeader
-        eyebrow="Stok"
+        eyebrow="Gudang"
         title="Alokasi stok harian"
         description="Siapkan paket stok untuk staff sebelum shift dibuka. Isi cabang dan/atau staff, lalu bagikan qty produk untuk hari ini."
         actions={

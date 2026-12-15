@@ -54,6 +54,18 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   PRODUCT_RECIPE_UPSERT: "Simpan resep produk",
   PRODUCTION_BATCH_CREATE: "Catat batch produksi",
   PRODUCTION_BATCH_VOID: "Batalkan batch produksi",
+  KITCHEN_REQUEST_CREATE: "Dapur minta barang",
+  KITCHEN_REQUEST_CANCEL: "Batalkan permintaan dapur",
+  KITCHEN_REQUEST_REJECT: "Tolak permintaan dapur",
+  KITCHEN_REQUEST_SEND: "Kirim barang ke dapur",
+  KITCHEN_REQUEST_VOID: "Batalkan kiriman ke dapur",
+  OUTLET_REQUEST_CREATE: "Gerobak minta barang",
+  OUTLET_REQUEST_CANCEL: "Ganti permintaan gerobak",
+  OUTLET_REQUEST_REJECT: "Tolak permintaan gerobak",
+  OUTLET_REQUEST_SEND: "Kirim barang ke gerobak",
+  OUTLET_REQUEST_RECEIVE: "Gerobak terima barang",
+  OUTLET_REQUEST_RESOLVE: "Selesaikan selisih kiriman",
+  OUTLET_REQUEST_VOID: "Batalkan kiriman ke gerobak",
 };
 
 export const AUDIT_ENTITY_LABELS: Record<string, string> = {
@@ -77,6 +89,8 @@ export const AUDIT_ENTITY_LABELS: Record<string, string> = {
   RAW_MATERIAL_PURCHASE: "Belanja bahan",
   PRODUCT_RECIPE: "Resep produk",
   PRODUCTION_BATCH: "Batch produksi",
+  KITCHEN_REQUEST: "Permintaan dapur",
+  OUTLET_REQUEST: "Permintaan gerobak",
 };
 
 export const AUDIT_PAGE_SIZES = [20, 50, 100] as const;

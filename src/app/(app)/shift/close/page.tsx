@@ -21,7 +21,16 @@ import {
   formatTime,
   shiftDuration,
 } from "@/lib/format";
-import { getActiveShift } from "@/queries";
+import {
+  getActiveShift,
+  getBranchOptions,
+  getProductOptions,
+} from "@/queries";
+import { filterProductsForBusinessUnit } from "@/lib/business-units";
+import {
+  hasSentOutletRequest,
+  listOutletMaterials,
+} from "@/queries/outlet-requests";
 import { CloseShiftForm } from "./close-shift-form";
 
 export const metadata: Metadata = {
@@ -32,6 +41,14 @@ export default async function CloseShiftPage() {
   const user = await requirePermission("shift:operate");
   const shift = await getActiveShift(user.id);
   if (!shift) redirect("/shift");
+  const [alreadySent, branches, products, materials] = await Promise.all([
+    hasSentOutletRequest(shift.id),
+    getBranchOptions(),
+    getProductOptions(),
+    listOutletMaterials(),
+  ]);
+  const unitId = branches.find((branch) => branch.id === shift.branch.id)
+    ?.businessUnitId;
 
   return (
     <div className="min-h-dvh">
@@ -177,7 +194,7 @@ export default async function CloseShiftPage() {
               <div className="flex items-center justify-between border-b border-line/80 px-4 py-3.5 sm:px-5">
                 <div>
                   <h2 className="font-display text-base font-bold text-ink">
-                    Stok akhir hari ini
+                    Barang terjual hari ini
                   </h2>
                   <p className="mt-0.5 text-xs text-muted-foreground">
                     {shift.stock.length} produk di shift ini
@@ -186,10 +203,10 @@ export default async function CloseShiftPage() {
                 <Badge tone="neutral">
                   <Cookie className="size-3" />
                   {shift.stock.reduce(
-                    (sum, item) => sum + item.remaining,
+                    (sum, item) => sum + item.soldQty,
                     0,
                   )}{" "}
-                  sisa
+                  terjual
                 </Badge>
               </div>
               <div className="max-h-[300px] divide-y divide-line/70 overflow-y-auto">
@@ -202,20 +219,10 @@ export default async function CloseShiftPage() {
                       <p className="truncate text-sm font-semibold text-ink">
                         {item.productName}
                       </p>
-                      <p className="mt-0.5 text-xs text-muted-foreground">
-                        {item.openingStock} awal
-                        {item.restockedQty > 0
-                          ? ` + ${item.restockedQty} restock`
-                          : ""}{" "}
-                        · {item.soldQty} terjual
-                      </p>
                     </div>
-                    <div className="shrink-0 text-right">
-                      <p className="text-sm font-bold text-ink">
-                        {item.remaining} pcs
-                      </p>
-                      <p className="text-xs text-muted-foreground">tersisa</p>
-                    </div>
+                    <p className="shrink-0 text-sm font-bold text-ink">
+                      {item.soldQty} pcs
+                    </p>
                   </div>
                 ))}
               </div>
@@ -232,6 +239,20 @@ export default async function CloseShiftPage() {
             <div className="lg:sticky lg:top-24">
               <CloseShiftForm
                 shiftId={shift.id}
+                outletRequest={
+                  alreadySent
+                    ? null
+                    : {
+                        products: filterProductsForBusinessUnit(
+                          products,
+                          unitId,
+                        ).map(({ id, name }) => ({ id, name })),
+                        materials: filterProductsForBusinessUnit(
+                          materials,
+                          unitId,
+                        ),
+                      }
+                }
                 expectedCash={shift.expectedCash}
                 stock={shift.stock.map((item) => ({
                   id: item.id,

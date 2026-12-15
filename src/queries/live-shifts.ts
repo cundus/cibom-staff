@@ -1,4 +1,4 @@
-import { and, asc, eq, lte, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   branches,
@@ -58,6 +58,8 @@ export type LiveOpenShift = {
   lowStockCount: number;
   outOfStockCount: number;
   lowStockProducts: LiveShiftStockAlert[];
+  /** Semua produk shift; dipakai form tutup paksa untuk menghitung sisa. */
+  stock: { id: string; productName: string; remaining: number }[];
   /** Ada anomali yang perlu perhatian admin (fallback, selisih, atau koreksi bayar). */
   hasAnomaly: boolean;
 };
@@ -77,8 +79,8 @@ function attentionScore(shift: LiveOpenShift) {
  * Seluruh shift `OPEN` beserta omzet berjalan, antrian restock, pengeluaran,
  * dan kesehatan stoknya untuk halaman Live Shift Berjalan (H09).
  *
- * Dua query saja: satu agregat per shift, lalu satu query ringan untuk daftar
- * produk menipis/habis yang dikelompokkan di memori. Hasil diurutkan agar shift
+ * Dua query saja: satu agregat per shift, lalu satu query ringan untuk sisa
+ * stok per produk yang dikelompokkan di memori. Hasil diurutkan agar shift
  * yang butuh perhatian admin (stok habis, request restock, anomali) tampil dulu.
  */
 export async function getLiveOpenShifts(
@@ -88,16 +90,7 @@ export async function getLiveOpenShifts(
   if (businessUnitId) {
     shiftClauses.push(branchUnitCondition(shifts.branchId, businessUnitId));
   }
-  const lowStockClauses = [
-    eq(shifts.status, "OPEN"),
-    lte(stockRemaining, LIVE_LOW_STOCK_THRESHOLD),
-  ];
-  if (businessUnitId) {
-    lowStockClauses.push(
-      branchUnitCondition(shifts.branchId, businessUnitId),
-    );
-  }
-  const [rows, lowStockRows] = await Promise.all([
+  const [rows, stockRows] = await Promise.all([
     db
       .select({
         id: shifts.id,
@@ -203,18 +196,29 @@ export async function getLiveOpenShifts(
       .orderBy(asc(shifts.openedAt)),
     db
       .select({
+        id: shiftStock.id,
         shiftId: shiftStock.shiftId,
         productName: shiftStock.productName,
         remaining: stockRemaining.mapWith(Number),
       })
       .from(shiftStock)
       .innerJoin(shifts, eq(shifts.id, shiftStock.shiftId))
-      .where(and(...lowStockClauses))
+      .where(and(...shiftClauses))
       .orderBy(asc(stockRemaining), asc(shiftStock.productName)),
   ]);
 
   const alertsByShift = new Map<string, LiveShiftStockAlert[]>();
-  for (const row of lowStockRows) {
+  const stockByShift = new Map<string, LiveOpenShift["stock"]>();
+  for (const row of stockRows) {
+    const stock = stockByShift.get(row.shiftId) ?? [];
+    stock.push({
+      id: row.id,
+      productName: row.productName,
+      remaining: row.remaining,
+    });
+    stockByShift.set(row.shiftId, stock);
+
+    if (row.remaining > LIVE_LOW_STOCK_THRESHOLD) continue;
     const list = alertsByShift.get(row.shiftId) ?? [];
     if (list.length >= LIVE_LOW_STOCK_PREVIEW_LIMIT) continue;
     list.push({ productName: row.productName, remaining: row.remaining });
@@ -239,6 +243,7 @@ export async function getLiveOpenShifts(
           row.approvedExpensesTotal,
         hasAnomaly,
         lowStockProducts: alertsByShift.get(row.id) ?? [],
+        stock: stockByShift.get(row.id) ?? [],
       };
     })
     .sort(

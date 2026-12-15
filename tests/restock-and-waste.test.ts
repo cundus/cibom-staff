@@ -472,6 +472,22 @@ test("restock 2 arah, oversell guard, selisih terima, dan retur/waste tutup shif
     assert.equal(afterResolve.restocked_qty, 7);
     assert.equal(afterResolve.sold_qty, 14);
 
+    // Retur + waste melebihi sisa 3 ditolak selama belum dikonfirmasi.
+    const excessive = await request(`/api/shifts/${shiftId}/close`, {
+      method: "POST",
+      cookie: staffCookie,
+      body: {
+        closingCash: 105_000,
+        stockCounts: [
+          { shiftStockId: stockA, physicalStock: 3, wasteQty: 1 },
+          { shiftStockId: stockB, physicalStock: 0, wasteQty: 0 },
+        ],
+        notes: "1 pcs A rusak saat tutup shift",
+      },
+    });
+    assert.equal(excessive.status, 400, JSON.stringify(excessive.body));
+    assert.match(excessive.body.error, /lebih dari sisa 3 pcs/);
+
     // Tutup shift: A sisa sistem 3, retur 2 + waste 1 → selisih 0.
     const closed = await request(`/api/shifts/${shiftId}/close`, {
       method: "POST",

@@ -4,8 +4,9 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { LockKeyhole, ShieldAlert, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
+import { StockExcessConfirm } from "@/components/stock-excess-confirm";
 import { Button } from "@/components/ui/button";
-import { Field, Textarea } from "@/components/ui/field";
+import { Field, Input, Textarea } from "@/components/ui/field";
 import { MoneyInput } from "@/components/ui/money-input";
 import { Modal } from "@/components/ui/modal";
 import { REVERSAL_REASON_MIN } from "@/components/reversal-dialog";
@@ -15,7 +16,8 @@ import { cn, formatRupiah } from "@/lib/format";
 /**
  * Tutup paksa shift yang masih OPEN oleh admin (AUDIT F05), mis. staff
  * berhenti mendadak atau tidak bisa mengakses akunnya. Admin mengisi kas fisik
- * dan stok dihitung, lalu shift masuk antrian verifikasi setoran.
+ * dan sisa barang, lalu shift masuk antrian verifikasi setoran. Sisa barang
+ * boleh dikosongkan bila gerobaknya belum kembali ("belum dihitung").
  *
  * Dipakai di detail shift dan kartu Live Shift Berjalan (H09).
  */
@@ -23,12 +25,14 @@ export function ForceCloseShiftDialog({
   shiftId,
   staffName,
   expectedCash,
+  stock,
   triggerLabel = "Tutup paksa shift",
   triggerClassName,
 }: {
   shiftId: string;
   staffName: string;
   expectedCash: number;
+  stock: { id: string; productName: string; remaining: number }[];
   triggerLabel?: string;
   triggerClassName?: string;
 }) {
@@ -36,14 +40,61 @@ export function ForceCloseShiftDialog({
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [closingCash, setClosingCash] = useState(expectedCash);
+  const [counts, setCounts] = useState<
+    Record<string, { returned?: string; waste?: string }>
+  >({});
+  const [excessConfirmed, setExcessConfirmed] = useState(false);
   const [notes, setNotes] = useState("");
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const difference = closingCash - expectedCash;
 
+  const rows = stock.map((item) => {
+    const returned = counts[item.id]?.returned ?? "";
+    const waste = counts[item.id]?.waste ?? "";
+    return {
+      ...item,
+      returned,
+      waste,
+      diff: Number(returned) + Number(waste) - item.remaining,
+    };
+  });
+  const excessRows = rows.filter((row) => row.returned && row.diff > 0);
+  const isCounting = rows.some((row) => row.returned || row.waste);
+
+  function setCount(id: string, field: "returned" | "waste", text: string) {
+    setExcessConfirmed(false);
+    setCounts((current) => ({
+      ...current,
+      [id]: { ...current[id], [field]: text.replace(/\D/g, "") },
+    }));
+    setError(null);
+  }
+
+  /** Pesan bila hitungan barang belum benar; `null` bila sudah boleh disimpan. */
+  function countError() {
+    if (!isCounting) return null;
+    const missing = rows.find((row) => !row.returned);
+    if (missing) {
+      return `Isi retur ${missing.productName} (0 bila habis), atau kosongkan semua bila barang belum dihitung.`;
+    }
+    if (excessRows.length > 0 && !excessConfirmed) {
+      return `${excessRows[0].productName} lebih dari sisa. Hitung ulang, lalu centang konfirmasi bila memang lebih.`;
+    }
+    if (excessRows.length > 0 && !notes.trim()) {
+      return "Tulis catatan shift untuk menjelaskan barang yang lebih.";
+    }
+    if (rows.some((row) => Number(row.waste) > 0) && !notes.trim()) {
+      return "Tulis catatan shift untuk menjelaskan barang rusak.";
+    }
+    return null;
+  }
+
   function openModal() {
     setClosingCash(expectedCash);
+    setCounts({});
+    setExcessConfirmed(false);
     setNotes("");
     setReason("");
     setError(null);
@@ -52,6 +103,11 @@ export function ForceCloseShiftDialog({
 
   async function submit() {
     if (saving) return;
+    const invalidCount = countError();
+    if (invalidCount) {
+      setError(invalidCount);
+      return;
+    }
     const trimmed = reason.trim();
     if (trimmed.length < REVERSAL_REASON_MIN) {
       setError(`Tulis alasan minimal ${REVERSAL_REASON_MIN} karakter.`);
@@ -64,6 +120,14 @@ export function ForceCloseShiftDialog({
       method: "POST",
       json: {
         closingCash,
+        stockCounts: isCounting
+          ? rows.map((row) => ({
+              shiftStockId: row.id,
+              physicalStock: Number(row.returned),
+              wasteQty: Number(row.waste),
+            }))
+          : undefined,
+        stockExcessConfirmed: excessRows.length > 0 ? true : undefined,
         notes: notes.trim() || undefined,
         reason: trimmed,
       },
@@ -184,6 +248,88 @@ export function ForceCloseShiftDialog({
               {formatRupiah(difference)}
             </span>
           </div>
+
+          {rows.length > 0 ? (
+            <section>
+              <h3 className="text-sm font-bold text-ink">Sisa barang</h3>
+              <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+                Hitung barang yang kembali. Kosongkan semua bila gerobaknya
+                belum kembali; shift ditandai belum dihitung dan sisanya tidak
+                masuk stok.
+              </p>
+              <ul className="mt-2 space-y-2">
+                {rows.map((row) => (
+                  <li
+                    key={row.id}
+                    className="rounded-xl border border-line bg-white p-2.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold break-words text-ink">
+                          {row.productName}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          Sisa seharusnya {row.remaining} pcs
+                        </p>
+                      </div>
+                      {row.returned && row.diff !== 0 ? (
+                        <span
+                          className={cn(
+                            "shrink-0 rounded-full px-2 py-0.5 text-xs font-bold",
+                            row.diff > 0
+                              ? "bg-berry-soft text-berry"
+                              : "bg-sun-soft text-[#8a6107]",
+                          )}
+                        >
+                          {row.diff > 0
+                            ? `Lebih ${row.diff}`
+                            : `Kurang ${-row.diff}`}
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="mt-2 grid grid-cols-2 gap-2">
+                      {(
+                        [
+                          ["returned", "Retur (masih bagus)"],
+                          ["waste", "Rusak"],
+                        ] as const
+                      ).map(([field, label]) => (
+                        <label key={field} className="block">
+                          <span className="mb-1 block text-xs font-semibold text-muted-foreground">
+                            {label}
+                          </span>
+                          <Input
+                            type="text"
+                            inputMode="numeric"
+                            autoComplete="off"
+                            maxLength={5}
+                            value={row[field]}
+                            onChange={(event) =>
+                              setCount(row.id, field, event.target.value)
+                            }
+                            aria-label={`${label} ${row.productName}`}
+                            className="h-11 px-2 text-right"
+                          />
+                        </label>
+                      ))}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              <StockExcessConfirm
+                items={excessRows.map((row) => ({
+                  id: row.id,
+                  productName: row.productName,
+                  excess: row.diff,
+                }))}
+                checked={excessConfirmed}
+                onChange={(checked) => {
+                  setExcessConfirmed(checked);
+                  setError(null);
+                }}
+              />
+            </section>
+          ) : null}
 
           <Field
             label="Catatan shift"

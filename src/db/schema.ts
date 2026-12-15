@@ -131,6 +131,37 @@ export const rawMaterialMovementTypeEnum = pgEnum("raw_material_movement_type", 
   "PRODUCTION_USE",
   "PRODUCTION_VOID",
   "ADJUSTMENT",
+  "TRANSFER",
+  "TRANSFER_VOID",
+  "OUTLET_SEND",
+  "OUTLET_VOID",
+]);
+/** Tempat stok barang disimpan. Belanja masuk gudang, produksi memakai stok dapur. */
+export const stockLocationEnum = pgEnum("stock_location", [
+  "WAREHOUSE",
+  "KITCHEN",
+]);
+/** Permintaan dapur ke gudang. `VOID` berarti kiriman dibatalkan dan stok dikembalikan. */
+export const kitchenRequestStatusEnum = pgEnum("kitchen_request_status", [
+  "PENDING",
+  "SENT",
+  "REJECTED",
+  "CANCELLED",
+  "VOID",
+]);
+/**
+ * Permintaan barang cabang untuk hari berikutnya. `NOT_NEEDED` mencatat jawaban
+ * "tidak butuh barang", `DISCREPANCY` menunggu keputusan admin atas selisih terima.
+ */
+export const outletRequestStatusEnum = pgEnum("outlet_request_status", [
+  "NOT_NEEDED",
+  "PENDING",
+  "SENT",
+  "DISCREPANCY",
+  "RECEIVED",
+  "REJECTED",
+  "CANCELLED",
+  "VOID",
 ]);
 /** Nota belanja bahan mengikuti pola reversal: ACTIVE → VOID (tanpa hard-delete). */
 export const purchaseStatusEnum = pgEnum("purchase_status", ["ACTIVE", "VOID"]);
@@ -389,8 +420,10 @@ export const rawMaterials = pgTable(
     usageUnit: text("usage_unit").notNull(),
     /** Jumlah satuan pakai per 1 satuan beli, mis. 1000 untuk 1 kg = 1000 gram. */
     conversionFactor: integer("conversion_factor").notNull().default(1),
-    /** Stok fisik dalam satuan pakai. */
+    /** Stok gudang dalam satuan pakai. */
     stockQty: integer("stock_qty").notNull().default(0),
+    /** Stok yang sudah diserahkan ke dapur, dalam satuan pakai. */
+    kitchenStockQty: integer("kitchen_stock_qty").notNull().default(0),
     /** Ambang peringatan stok menipis dalam satuan pakai. */
     minStockQty: integer("min_stock_qty").notNull().default(0),
     /** Biaya rata-rata per 1 satuan pakai dalam sen rupiah (`100 = Rp 1`). */
@@ -415,6 +448,10 @@ export const rawMaterials = pgTable(
       sql`${table.conversionFactor} > 0`,
     ),
     check("raw_materials_stock_non_negative", sql`${table.stockQty} >= 0`),
+    check(
+      "raw_materials_kitchen_stock_non_negative",
+      sql`${table.kitchenStockQty} >= 0`,
+    ),
     check(
       "raw_materials_min_stock_non_negative",
       sql`${table.minStockQty} >= 0`,
@@ -1490,7 +1527,7 @@ export const rawMaterialPurchaseItems = pgTable(
 
 /**
  * Buku besar mutasi stok bahan baku. Setiap perubahan `raw_materials.stock_qty`
- * wajib menghasilkan satu baris di sini agar kartu stok bisa direkonstruksi.
+ * (gudang) atau `kitchen_stock_qty` (dapur) wajib menghasilkan satu baris di sini agar kartu stok bisa direkonstruksi.
  */
 export const rawMaterialMovements = pgTable(
   "raw_material_movements",
@@ -1500,9 +1537,10 @@ export const rawMaterialMovements = pgTable(
       .notNull()
       .references(() => rawMaterials.id, { onDelete: "restrict" }),
     type: rawMaterialMovementTypeEnum("type").notNull(),
+    location: stockLocationEnum("location").notNull().default("WAREHOUSE"),
     /** Positif menambah stok, negatif mengurangi; tidak boleh nol. */
     qtyDelta: integer("qty_delta").notNull(),
-    /** Saldo satuan pakai setelah mutasi ini. */
+    /** Saldo di `location` setelah mutasi ini, dalam satuan pakai. */
     balanceAfter: integer("balance_after").notNull(),
     /** Biaya per satuan pakai saat mutasi (sen rupiah). */
     unitCostCents: integer("unit_cost_cents").notNull().default(0),
@@ -1616,3 +1654,167 @@ export type ProductRecipeItem = typeof productRecipeItems.$inferSelect;
 export type ProductionBatch = typeof productionBatches.$inferSelect;
 export type ProductionBatchMaterial =
   typeof productionBatchMaterials.$inferSelect;
+
+/** Permintaan barang dari dapur ke gudang; stok pindah saat admin mengirim. */
+export const kitchenRequests = pgTable(
+  "kitchen_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    status: kitchenRequestStatusEnum("status").notNull().default("PENDING"),
+    note: text("note"),
+    requestedById: uuid("requested_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    /** Admin yang mengirim/menolak, atau peminta yang membatalkan. */
+    handledById: uuid("handled_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    handledAt: timestamp("handled_at", { withTimezone: true }),
+    /** Alasan penolakan, pembatalan, atau catatan pengiriman. */
+    handleNote: text("handle_note"),
+  },
+  (table) => [
+    index("kitchen_requests_status_created_idx").on(
+      table.status,
+      table.createdAt,
+    ),
+  ],
+);
+
+export const kitchenRequestItems = pgTable(
+  "kitchen_request_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    requestId: uuid("request_id")
+      .notNull()
+      .references(() => kitchenRequests.id, { onDelete: "cascade" }),
+    rawMaterialId: uuid("raw_material_id")
+      .notNull()
+      .references(() => rawMaterials.id, { onDelete: "restrict" }),
+    /** Jumlah diminta dalam satuan pakai. */
+    requestedQty: integer("requested_qty").notNull(),
+    /** Jumlah yang benar-benar dikirim; `null` selama belum dikirim. */
+    sentQty: integer("sent_qty"),
+  },
+  (table) => [
+    uniqueIndex("kitchen_request_items_request_material_unique").on(
+      table.requestId,
+      table.rawMaterialId,
+    ),
+    index("kitchen_request_items_material_idx").on(table.rawMaterialId),
+    check(
+      "kitchen_request_items_requested_positive",
+      sql`${table.requestedQty} > 0`,
+    ),
+    check(
+      "kitchen_request_items_sent_non_negative",
+      sql`${table.sentQty} is null or ${table.sentQty} >= 0`,
+    ),
+  ],
+);
+
+/**
+ * Permintaan barang cabang ke gudang, diisi staff saat tutup shift. Dagangan
+ * dikirim lewat `stock_allocations`; barang pendukung keluar dari stok gudang
+ * dan menjadi biaya cabang pada `handled_at`.
+ */
+export const outletRequests = pgTable(
+  "outlet_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    branchId: uuid("branch_id")
+      .notNull()
+      .references(() => branches.id, { onDelete: "restrict" }),
+    /** Shift yang ditutup saat meminta; kosong bila dibuat admin. */
+    shiftId: uuid("shift_id").references(() => shifts.id, {
+      onDelete: "set null",
+    }),
+    /** Tanggal barang dibutuhkan, `YYYY-MM-DD` (Asia/Jakarta). */
+    neededDate: text("needed_date").notNull(),
+    status: outletRequestStatusEnum("status").notNull().default("PENDING"),
+    note: text("note"),
+    requestedById: uuid("requested_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    /** Waktu dan pelaku kirim, tolak, atau batal. */
+    handledById: uuid("handled_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    handledAt: timestamp("handled_at", { withTimezone: true }),
+    handleNote: text("handle_note"),
+    /** Paket dagangan yang dibuat saat permintaan dikirim. */
+    allocationId: uuid("allocation_id").references(() => stockAllocations.id, {
+      onDelete: "set null",
+    }),
+    receivedById: uuid("received_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    receivedAt: timestamp("received_at", { withTimezone: true }),
+    receiveNote: text("receive_note"),
+    resolvedById: uuid("resolved_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    resolveNote: text("resolve_note"),
+  },
+  (table) => [
+    index("outlet_requests_status_created_idx").on(
+      table.status,
+      table.createdAt,
+    ),
+    index("outlet_requests_branch_status_idx").on(table.branchId, table.status),
+    index("outlet_requests_shift_idx").on(table.shiftId),
+    index("outlet_requests_allocation_idx").on(table.allocationId),
+  ],
+);
+
+/** Satu baris berisi dagangan (pcs) atau barang pendukung (satuan pakai). */
+export const outletRequestItems = pgTable(
+  "outlet_request_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    requestId: uuid("request_id")
+      .notNull()
+      .references(() => outletRequests.id, { onDelete: "cascade" }),
+    productId: uuid("product_id").references(() => products.id, {
+      onDelete: "restrict",
+    }),
+    rawMaterialId: uuid("raw_material_id").references(() => rawMaterials.id, {
+      onDelete: "restrict",
+    }),
+    requestedQty: integer("requested_qty").notNull(),
+    sentQty: integer("sent_qty"),
+    /** Hitungan staff saat menerima barang pendukung. */
+    receivedQty: integer("received_qty"),
+    /** Jumlah yang dibebankan ke cabang setelah barang dicek. */
+    finalQty: integer("final_qty"),
+    /** Biaya per satuan pakai saat dikirim (sen rupiah); 0 untuk dagangan. */
+    unitCostCents: integer("unit_cost_cents").notNull().default(0),
+  },
+  (table) => [
+    uniqueIndex("outlet_request_items_request_product_unique").on(
+      table.requestId,
+      table.productId,
+    ),
+    uniqueIndex("outlet_request_items_request_material_unique").on(
+      table.requestId,
+      table.rawMaterialId,
+    ),
+    index("outlet_request_items_product_idx").on(table.productId),
+    index("outlet_request_items_material_idx").on(table.rawMaterialId),
+    check(
+      "outlet_request_items_one_kind",
+      sql`(${table.productId} is null) <> (${table.rawMaterialId} is null)`,
+    ),
+    check(
+      "outlet_request_items_qty_valid",
+      sql`${table.requestedQty} > 0 and coalesce(${table.sentQty}, 0) >= 0 and coalesce(${table.receivedQty}, 0) >= 0 and coalesce(${table.finalQty}, 0) >= 0 and ${table.unitCostCents} >= 0`,
+    ),
+  ],
+);

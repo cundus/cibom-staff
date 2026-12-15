@@ -143,7 +143,7 @@ export default async function ProfitLossPage({
           value={formatRupiah(summary.totalExpenses)}
           icon={<Wallet className="size-4" />}
           accent="sun"
-          hint={`Shift disetujui ${formatRupiah(summary.shiftExpenses)} · umum ${formatRupiah(summary.generalExpenses)}.`}
+          hint={`Shift disetujui ${formatRupiah(summary.shiftExpenses)} · umum ${formatRupiah(summary.generalExpenses)} · barang pendukung ${formatRupiah(summary.supplyExpenses)}.`}
         />
         <StatCard
           label="Pemasukan lain"
@@ -162,16 +162,17 @@ export default async function ProfitLossPage({
         />
       </section>
 
-      {summary.productionPurchases > 0 ? (
+      {summary.stockPurchases > 0 ? (
         <section className="flex items-start gap-3 rounded-2xl border border-line bg-white px-4 py-3 text-sm leading-relaxed text-muted-foreground">
           <ReceiptText className="mt-0.5 size-4 shrink-0" />
           <p>
-            Belanja bahan produksi{" "}
+            Belanja barang{" "}
             <strong className="text-ink">
-              {formatRupiah(summary.productionPurchases)}
+              {formatRupiah(summary.stockPurchases)}
             </strong>{" "}
-            tidak masuk total biaya, karena sudah dihitung lewat HPP saat produk
-            terjual. Uang keluarnya tetap tercatat di{" "}
+            tidak masuk total biaya karena masih menjadi stok. Bahan produksi
+            dihitung lewat HPP saat produk terjual, barang pendukung dihitung
+            saat dikirim ke gerobak atau dapur. Uang keluarnya tetap tercatat di{" "}
             <Link
               href="/admin/keuangan/arus-kas"
               className="font-semibold underline underline-offset-2 hover:text-ink"

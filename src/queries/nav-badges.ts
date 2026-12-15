@@ -1,7 +1,9 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
+  kitchenRequests,
   masterRequests,
+  outletRequests,
   restockRequests,
   shiftExpenses,
   shifts,
@@ -14,7 +16,7 @@ import { NAV_BADGE_HREFS } from "@/lib/nav-badges";
 
 /**
  * Jumlah item yang menunggu aksi Admin/Owner untuk setiap menu persetujuan,
- * alokasi stok, dan verifikasi pendaftaran staff. Query hanya dijalankan bila
+ * alokasi stok, permintaan dapur dan gerobak, dan verifikasi pendaftaran staff. Query hanya dijalankan bila
  * user punya permission terkait; role lain langsung mendapat `{}` tanpa
  * menyentuh database.
  *
@@ -35,9 +37,14 @@ export async function getPendingNavBadges(
     "users:manage_staff",
     permissions,
   );
-  if (!canManageApprovals && !canManageStaff) return {};
+  const canManageInventory = hasPermission(
+    role,
+    "inventory:manage",
+    permissions,
+  );
+  if (!canManageApprovals && !canManageStaff && !canManageInventory) return {};
 
-  const [approvals, pendingRegistrations] = await Promise.all([
+  const [approvals, pendingRegistrations, pendingKitchenRequests, openOutletRequests] = await Promise.all([
     canManageApprovals
       ? Promise.all([
           db
@@ -83,6 +90,18 @@ export async function getPendingNavBadges(
           .from(staffRegistrations)
           .where(eq(staffRegistrations.status, "PENDING"))
       : Promise.resolve(null),
+    canManageInventory
+      ? db
+          .select({ value: sql<number>`count(*)`.mapWith(Number) })
+          .from(kitchenRequests)
+          .where(eq(kitchenRequests.status, "PENDING"))
+      : Promise.resolve(null),
+    canManageInventory
+      ? db
+          .select({ value: sql<number>`count(*)`.mapWith(Number) })
+          .from(outletRequests)
+          .where(inArray(outletRequests.status, ["PENDING", "DISCREPANCY"]))
+      : Promise.resolve(null),
   ]);
 
   const countOf = (rows: { value: number }[] | null) => rows?.[0]?.value ?? 0;
@@ -112,6 +131,8 @@ export async function getPendingNavBadges(
     );
   }
 
+  put(NAV_BADGE_HREFS.kitchenRequests, countOf(pendingKitchenRequests));
+  put(NAV_BADGE_HREFS.outletRequests, countOf(openOutletRequests));
   put(NAV_BADGE_HREFS.staffRegistrations, countOf(pendingRegistrations));
 
   return badges;

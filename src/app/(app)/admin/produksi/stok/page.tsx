@@ -131,7 +131,7 @@ export default async function ProductStockPage({
   return (
     <div className="space-y-5 animate-fade-up sm:space-y-6">
       <PageHeader
-        eyebrow="Stok"
+        eyebrow="Gudang"
         title="Stok dagangan"
         description="Produk jadi di dapur yang siap dikirim ke cabang, dipisahkan antara hasil produksi dan retur sisa jualan."
       />

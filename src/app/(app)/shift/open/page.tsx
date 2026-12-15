@@ -10,6 +10,7 @@ import {
   getProductOptions,
 } from "@/queries";
 import { listActiveBusinessUnits } from "@/queries/business-units";
+import { listIncomingOutletDeliveries } from "@/queries/outlet-requests";
 import { OpenShiftForm } from "./open-shift-form";
 
 export const metadata: Metadata = {
@@ -22,11 +23,18 @@ export default async function OpenShiftPage() {
   if (activeShift) redirect("/shift/pos");
 
   const today = jakartaDateKey();
-  const [branches, products, allocations, businessUnits] = await Promise.all([
+  const [
+    branches,
+    products,
+    allocations,
+    businessUnits,
+    deliveries,
+  ] = await Promise.all([
     getBranchOptions(),
     getProductOptions(),
     getAvailableAllocationsForStaff(user.id, today),
     listActiveBusinessUnits(),
+    listIncomingOutletDeliveries(),
   ]);
 
   return (
@@ -35,6 +43,7 @@ export default async function OpenShiftPage() {
       products={products}
       allocations={allocations}
       businessUnits={businessUnits}
+      deliveries={deliveries}
       canManageMaster={hasPermission(
         user.role,
         "master:manage",

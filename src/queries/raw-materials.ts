@@ -55,6 +55,7 @@ export async function listRawMaterials(
       usageUnit: rawMaterials.usageUnit,
       conversionFactor: rawMaterials.conversionFactor,
       stockQty: rawMaterials.stockQty,
+      kitchenStockQty: rawMaterials.kitchenStockQty,
       minStockQty: rawMaterials.minStockQty,
       avgUnitCostCents: rawMaterials.avgUnitCostCents,
       isActive: rawMaterials.isActive,
@@ -98,6 +99,7 @@ export async function listActiveRawMaterials() {
       usageUnit: rawMaterials.usageUnit,
       conversionFactor: rawMaterials.conversionFactor,
       stockQty: rawMaterials.stockQty,
+      kitchenStockQty: rawMaterials.kitchenStockQty,
       minStockQty: rawMaterials.minStockQty,
       avgUnitCostCents: rawMaterials.avgUnitCostCents,
     })

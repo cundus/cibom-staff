@@ -279,7 +279,7 @@ export function ProductionWorkspace({
       if (shortage) {
         const material = materialById.get(shortage.rawMaterialId);
         setFormError(
-          `Stok ${material?.name ?? "bahan"} tidak cukup. Kurangi pemakaian atau catat belanja bahan terlebih dahulu.`,
+          `Stok dapur ${material?.name ?? "bahan"} tidak cukup. Kurangi pemakaian atau minta barang ke gudang dulu.`,
         );
         return;
       }
@@ -984,7 +984,7 @@ export function ProductionWorkspace({
                               {material.name}
                             </p>
                             <p className="mt-0.5 text-xs text-muted-foreground">
-                              Stok tersedia{" "}
+                              Stok di dapur{" "}
                               <strong className="text-ink">
                                 {formatNumber(material.stockQty)}{" "}
                                 {material.usageUnit}
@@ -1017,8 +1017,7 @@ export function ProductionWorkspace({
                         {insufficient ? (
                           <p className="mt-2 flex items-start gap-1.5 rounded-lg bg-berry-soft px-2.5 py-1.5 text-xs font-semibold text-berry">
                             <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
-                            Stok tidak cukup. Kurangi pemakaian atau catat belanja
-                            bahan.
+                            Stok dapur tidak cukup. Minta barang ke gudang dulu.
                           </p>
                         ) : null}
                       </div>
