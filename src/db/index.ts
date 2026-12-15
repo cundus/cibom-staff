@@ -8,6 +8,16 @@ if (!connectionString) {
   throw new Error("DATABASE_URL is not set");
 }
 
+/**
+ * Aplikasi memakai jalur pooled (PgBouncer) Prisma Postgres. Jalur langsung
+ * hanya menerima sekitar 45 sambungan dan penuh saat banyak fungsi Vercel
+ * aktif. Migrasi dan skrip tetap memakai jalur langsung dari DATABASE_URL.
+ */
+const poolUrl = new URL(connectionString);
+if (poolUrl.hostname === "db.prisma.io") {
+  poolUrl.hostname = "pooled.db.prisma.io";
+}
+
 const globalForDb = globalThis as unknown as {
   cibomPool: Pool | undefined;
 };
@@ -15,9 +25,10 @@ const globalForDb = globalThis as unknown as {
 const pool =
   globalForDb.cibomPool ??
   new Pool({
-    connectionString,
-    max: 10,
-    idleTimeoutMillis: 30_000,
+    connectionString: poolUrl.href,
+    max: 5,
+    idleTimeoutMillis: 5_000,
+    connectionTimeoutMillis: 15_000,
   });
 
 if (process.env.NODE_ENV !== "production") {
