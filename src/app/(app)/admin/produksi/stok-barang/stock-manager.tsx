@@ -62,6 +62,12 @@ function stockAt(material: RawMaterialRow, location: StockLocation) {
   return location === "KITCHEN" ? material.kitchenStockQty : material.stockQty;
 }
 
+/** Angka awal stock opname; stok minus dikosongkan supaya dihitung dulu. */
+function countedQty(material: RawMaterialRow, location: StockLocation) {
+  const qty = stockAt(material, location);
+  return qty < 0 ? "" : String(qty);
+}
+
 function totalStock(material: RawMaterialRow) {
   return material.stockQty + material.kitchenStockQty;
 }
@@ -109,7 +115,10 @@ export function StockManager({
 
   // Barang nonaktif tetap tampil selama stoknya masih ada.
   const stocked = materials.filter(
-    (material) => material.isActive || totalStock(material) > 0,
+    (material) =>
+      material.isActive ||
+      material.stockQty !== 0 ||
+      material.kitchenStockQty !== 0,
   );
   const incompleteCount = materials.filter(
     (material) => material.isActive && !material.isComplete,
@@ -183,7 +192,7 @@ export function StockManager({
   function openAdjust(material: RawMaterialRow) {
     setAdjusting(material);
     setAdjustLocation("WAREHOUSE");
-    setAdjustQty(String(material.stockQty));
+    setAdjustQty(countedQty(material, "WAREHOUSE"));
     setAdjustReason("");
     setAdjustFields({});
     setAdjustError(null);
@@ -397,7 +406,11 @@ export function StockManager({
                             tone={empty ? "danger" : "warning"}
                             className="px-1.5 py-0.5 text-xs"
                           >
-                            {empty ? "Stok habis" : "Stok menipis"}
+                            {material.stockQty < 0
+                              ? "Minus, perlu dihitung"
+                              : empty
+                                ? "Stok habis"
+                                : "Stok menipis"}
                           </Badge>
                         ) : null}
                       </div>
@@ -589,7 +602,7 @@ export function StockManager({
                 onChange={(event) => {
                   const location = event.target.value as StockLocation;
                   setAdjustLocation(location);
-                  setAdjustQty(String(stockAt(adjusting, location)));
+                  setAdjustQty(countedQty(adjusting, location));
                 }}
               >
                 {STOCK_LOCATIONS.map((location) => (
@@ -626,6 +639,7 @@ export function StockManager({
                 type="number"
                 inputMode="numeric"
                 min={0}
+                required
                 value={adjustQty}
                 onChange={(event) => setAdjustQty(event.target.value)}
                 autoFocus

@@ -14,7 +14,6 @@ import {
 } from "@/db/schema";
 import { isProductAllowedForBusinessUnit } from "@/lib/business-units";
 import { jakartaDateKey } from "@/lib/format";
-import { formatOutletQty } from "@/lib/inventory";
 import { addDays } from "@/lib/report-filters";
 import type {
   outletDeliveryReceiveSchema,
@@ -106,7 +105,10 @@ type LockedMaterial = NonNullable<
   ReturnType<Awaited<ReturnType<typeof lockMaterials>>["get"]>
 >;
 
-/** Ubah stok gudang beserta kartu stoknya; `qtyDelta` negatif berarti keluar. */
+/**
+ * Ubah stok gudang beserta kartu stoknya; `qtyDelta` negatif berarti keluar.
+ * Saldo boleh minus bila barangnya ada tetapi belum dicatat.
+ */
 async function moveWarehouseStock(
   tx: Transaction,
   input: {
@@ -121,12 +123,6 @@ async function moveWarehouseStock(
   const { material, qtyDelta } = input;
   if (qtyDelta === 0) return;
   const balanceAfter = material.stockQty + qtyDelta;
-  if (balanceAfter < 0) {
-    throw new ServiceError(
-      `Stok gudang ${material.name} tidak cukup. Tersedia ${formatOutletQty(material.stockQty, material)}, dibutuhkan ${formatOutletQty(-qtyDelta, material)}.`,
-      409,
-    );
-  }
   await tx
     .update(rawMaterials)
     .set({ stockQty: balanceAfter, updatedAt: new Date() })

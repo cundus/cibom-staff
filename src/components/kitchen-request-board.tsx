@@ -382,8 +382,8 @@ function CreateRequestModal({
                   </div>
                   {qty !== null && qty > material.stockQty ? (
                     <p className="mt-2 text-xs font-semibold text-[#8a6107]">
-                      Melebihi stok gudang. Permintaan tetap bisa dikirim, tetapi
-                      gudang perlu belanja dulu.
+                      Melebihi stok gudang yang tercatat. Permintaan tetap bisa
+                      dikirim.
                     </p>
                   ) : null}
                 </div>
@@ -436,7 +436,7 @@ function CreateRequestModal({
   );
 }
 
-/** Form gudang: jumlah awal = permintaan, dibatasi stok gudang. */
+/** Form gudang: jumlah awal = permintaan, boleh melebihi stok tercatat. */
 function SendRequestModal({
   request,
   onClose,
@@ -450,7 +450,7 @@ function SendRequestModal({
     Object.fromEntries(
       request.items.map((item) => [
         item.rawMaterialId,
-        toQtyInput(Math.min(item.requestedQty, item.warehouseQty), item),
+        toQtyInput(item.requestedQty, item),
       ]),
     ),
   );
@@ -466,10 +466,6 @@ function SendRequestModal({
       const sentQty = readQty(values[item.rawMaterialId], item);
       if (sentQty === null) {
         setError(`Jumlah ${item.name} belum benar. Isi 0 bila tidak dikirim.`);
-        return;
-      }
-      if (sentQty > item.warehouseQty) {
-        setError(`Stok gudang ${item.name} tidak cukup.`);
         return;
       }
       items.push({ rawMaterialId: item.rawMaterialId, sentQty });
@@ -520,37 +516,42 @@ function SendRequestModal({
       }
     >
       <form id="kitchen-send-form" onSubmit={submit} className="space-y-3">
-        {request.items.map((item) => (
-          <div
-            key={item.rawMaterialId}
-            className="rounded-xl border border-line bg-white p-3"
-          >
-            <p className="text-sm font-semibold break-words text-ink">
-              {item.name}
-            </p>
-            <p className="mt-0.5 mb-2 text-xs leading-relaxed text-muted-foreground">
-              Diminta {stockLabel(item.requestedQty, item)} · Di gudang{" "}
-              {stockLabel(item.warehouseQty, item)}
-            </p>
-            <QtyField
-              id={`send-qty-${item.rawMaterialId}`}
-              label="Dikirim"
-              units={item}
-              value={values[item.rawMaterialId]}
-              onChange={(value) =>
-                setValues((current) => ({
-                  ...current,
-                  [item.rawMaterialId]: value,
-                }))
-              }
-            />
-            {item.warehouseQty < item.requestedQty ? (
-              <p className="mt-2 text-xs font-semibold text-[#8a6107]">
-                Stok gudang kurang dari permintaan.
+        {request.items.map((item) => {
+          const remaining =
+            item.warehouseQty - (readQty(values[item.rawMaterialId], item) ?? 0);
+          return (
+            <div
+              key={item.rawMaterialId}
+              className="rounded-xl border border-line bg-white p-3"
+            >
+              <p className="text-sm font-semibold break-words text-ink">
+                {item.name}
               </p>
-            ) : null}
-          </div>
-        ))}
+              <p className="mt-0.5 mb-2 text-xs leading-relaxed text-muted-foreground">
+                Diminta {stockLabel(item.requestedQty, item)} · Di gudang{" "}
+                {stockLabel(item.warehouseQty, item)}
+              </p>
+              <QtyField
+                id={`send-qty-${item.rawMaterialId}`}
+                label="Dikirim"
+                units={item}
+                value={values[item.rawMaterialId]}
+                onChange={(value) =>
+                  setValues((current) => ({
+                    ...current,
+                    [item.rawMaterialId]: value,
+                  }))
+                }
+              />
+              {remaining < 0 ? (
+                <p className="mt-2 text-xs font-semibold text-[#8a6107]">
+                  Melebihi stok gudang yang tercatat. Tetap bisa dikirim bila
+                  barangnya ada; stok menjadi {stockLabel(remaining, item)}.
+                </p>
+              ) : null}
+            </div>
+          );
+        })}
         <Field label="Catatan" htmlFor="send-note" optional>
           <Textarea
             id="send-note"

@@ -106,7 +106,9 @@ export function splitUsageQty(
   conversionFactor: number,
 ): { qty: number; inPurchaseUnit: boolean } {
   const qty = Math.round((usageQty / conversionFactor) * 1000) / 1000;
-  return usageQty === 0 || toUsageQty(qty, conversionFactor) === usageQty
+  // Stok gudang bisa minus, jadi kecocokan satuan dicek tanpa tandanya.
+  return usageQty === 0 ||
+    toUsageQty(Math.abs(qty), conversionFactor) === Math.abs(usageQty)
     ? { qty, inPurchaseUnit: true }
     : { qty: usageQty, inPurchaseUnit: false };
 }
@@ -298,7 +300,7 @@ export function formatStockQty(
   const qty = Number(stockQty ?? 0);
   const factor = Number(conversionFactor ?? 1);
   const usage = `${formatNumber(qty)} ${usageUnit}`;
-  if (!Number.isFinite(factor) || factor <= 1 || qty <= 0) return usage;
+  if (!Number.isFinite(factor) || factor <= 1 || qty === 0) return usage;
   return `${usage} (${formatDecimal(qty / factor)} ${purchaseUnit})`;
 }
 

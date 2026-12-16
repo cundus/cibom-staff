@@ -192,7 +192,10 @@ export async function createKitchenRequest(
   });
 }
 
-/** Admin mengirim barang: stok gudang turun dan stok dapur naik. */
+/**
+ * Admin mengirim barang: stok gudang turun dan stok dapur naik. Stok gudang
+ * boleh menjadi minus bila barangnya ada tetapi belum dicatat.
+ */
 export async function sendKitchenRequest(
   id: string,
   input: SendInput,
@@ -230,12 +233,6 @@ export async function sendKitchenRequest(
     for (const item of items) {
       const material = byId.get(item.rawMaterialId)!;
       const sentQty = sentById.get(item.rawMaterialId)!;
-      if (sentQty > material.stockQty) {
-        throw new ServiceError(
-          `Stok gudang ${material.name} tidak cukup. Tersedia ${material.stockQty} ${material.usageUnit}, akan dikirim ${sentQty} ${material.usageUnit}.`,
-          409,
-        );
-      }
       if (material.kitchenStockQty + sentQty > PG_INT_MAX) {
         throw new ServiceError(
           `Stok dapur ${material.name} akan melebihi batas sistem.`,

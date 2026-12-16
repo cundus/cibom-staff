@@ -302,6 +302,13 @@
       "when": 1797392766840,
       "tag": "0042_data_karyawan",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1797393819014,
+      "tag": "0043_stok_gudang_boleh_minus",
+      "breakpoints": true
     }
   ]
 }

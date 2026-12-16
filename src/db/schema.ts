@@ -495,6 +495,7 @@ export const rawMaterials = pgTable(
     /** Jumlah satuan pakai per 1 satuan beli, mis. 1000 untuk 1 kg = 1000 gram. */
     conversionFactor: integer("conversion_factor").notNull().default(1),
     /** Stok gudang dalam satuan pakai. */
+    /** Boleh minus: gudang tetap bisa mengirim sebelum stoknya dicatat. */
     stockQty: integer("stock_qty").notNull().default(0),
     /** Stok yang sudah diserahkan ke dapur, dalam satuan pakai. */
     kitchenStockQty: integer("kitchen_stock_qty").notNull().default(0),
@@ -521,7 +522,6 @@ export const rawMaterials = pgTable(
       "raw_materials_conversion_factor_positive",
       sql`${table.conversionFactor} > 0`,
     ),
-    check("raw_materials_stock_non_negative", sql`${table.stockQty} >= 0`),
     check(
       "raw_materials_kitchen_stock_non_negative",
       sql`${table.kitchenStockQty} >= 0`,
@@ -1690,7 +1690,7 @@ export const rawMaterialMovements = pgTable(
     check("raw_material_movements_qty_delta_non_zero", sql`${table.qtyDelta} <> 0`),
     check(
       "raw_material_movements_balance_non_negative",
-      sql`${table.balanceAfter} >= 0`,
+      sql`${table.location} = 'WAREHOUSE' or ${table.balanceAfter} >= 0`,
     ),
     check(
       "raw_material_movements_unit_cost_non_negative",

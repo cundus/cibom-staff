@@ -98,8 +98,7 @@ test("permintaan dapur memindahkan stok gudang ke dapur", async (t) => {
     assert.deepEqual(await stock(), [5000, 0, 2000]);
     await assert.rejects(produce(100), /Stok dapur .* tidak cukup/);
 
-    // Kiriman tidak boleh melebihi stok gudang atau kosong semua.
-    await assert.rejects(send(first.id, 5001), /tidak cukup/);
+    // Kiriman tidak boleh kosong semua.
     await assert.rejects(send(first.id, 0), /Semua jumlahnya 0/);
 
     await send(first.id, 2000);
@@ -170,6 +169,35 @@ test("permintaan dapur memindahkan stok gudang ke dapur", async (t) => {
         .reduce((total, row) => total + row.qtyDelta, 0);
     assert.equal(5000 + sum("WAREHOUSE"), 9000);
     assert.equal(sum("KITCHEN"), 1300);
+
+    // Gudang tetap bisa mengirim walau stok tercatat kurang; saldonya minus.
+    const third = await request(10_000);
+    await send(third.id, 10_000);
+    assert.deepEqual(await stock(), [-1000, 11_300, 3000]);
+    await service.voidKitchenRequest(third.id, "Salah jumlah kirim", actor.id);
+    assert.deepEqual(await stock(), [9000, 1300, 3000]);
+
+    // Belanja menutup minus, lalu stock opname memakai hitungan fisik.
+    const fourth = await request(10_000);
+    await send(fourth.id, 10_000);
+    await createRawMaterialPurchase(
+      {
+        paymentMethod: "CASH",
+        recordToFinance: false,
+        items: [{ rawMaterialId: aci.id, purchaseQty: 5, totalCost: 150_000 }],
+      } as Parameters<typeof createRawMaterialPurchase>[0],
+      actor.id,
+    );
+    assert.deepEqual(await stock(), [4000, 11_300, 3000]);
+    const fifth = await request(6000);
+    await send(fifth.id, 6000);
+    assert.deepEqual(await stock(), [-2000, 17_300, 3000]);
+    await adjustRawMaterialStock(
+      aci.id,
+      { location: "WAREHOUSE", newStockQty: 0, reason: "Hitung ulang gudang" },
+      actor.id,
+    );
+    assert.deepEqual(await stock(), [0, 17_300, 3000]);
   } finally {
     await db
       .delete(kitchenRequests)

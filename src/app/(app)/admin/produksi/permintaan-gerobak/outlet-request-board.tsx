@@ -219,12 +219,7 @@ function SendModal({
     Object.fromEntries(
       request.items.map((item) => [
         item.id,
-        outletQtyText(
-          item.productId
-            ? item.requestedQty
-            : Math.min(item.requestedQty, item.warehouseQty ?? 0),
-          outletUnit(item).factor,
-        ),
+        outletQtyText(item.requestedQty, outletUnit(item).factor),
       ]),
     ),
   );
@@ -249,10 +244,6 @@ function SendModal({
       const sentQty = qtyOf(item);
       if (sentQty === null) {
         setError(`Jumlah ${item.name} belum benar. Isi 0 bila tidak dikirim.`);
-        return;
-      }
-      if (!item.productId && sentQty > (item.warehouseQty ?? 0)) {
-        setError(`Stok gudang ${item.name} tidak cukup.`);
         return;
       }
       items.push({ itemId: item.id, sentQty });
@@ -354,8 +345,12 @@ function SendModal({
                   barangnya memang ada.
                 </Warning>
               ) : null}
-              {!item.productId && available < item.requestedQty ? (
-                <Warning>Stok gudang kurang dari permintaan.</Warning>
+              {!item.productId && (qty ?? 0) > available ? (
+                <Warning>
+                  Melebihi stok gudang yang tercatat. Tetap bisa dikirim bila
+                  barangnya ada; stok menjadi{" "}
+                  {formatOutletQty(available - (qty ?? 0), item)}.
+                </Warning>
               ) : null}
               {!item.hasCost ? (
                 <Warning>

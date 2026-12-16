@@ -32,6 +32,8 @@ test("satuan kirim gerobak: bumbu per 100 gram, lainnya per satuan beli", () => 
   assert.equal(formatOutletQty(300, bumbu), "300 gram");
   assert.equal(formatOutletQty(896, tusuk), "2 pak");
   assert.equal(formatOutletQty(100, tusuk), "100 pcs");
+  assert.equal(formatOutletQty(-896, tusuk), "-2 pak");
+  assert.equal(formatOutletQty(-100, tusuk), "-100 pcs");
   assert.equal(outletQtyText(250, 100), "2,5");
   // Sisa yang tidak pas dalam pak dibulatkan ke bawah agar bisa disimpan.
   assert.equal(outletQtyText(500, 448), "1");
@@ -250,11 +252,6 @@ test("permintaan gerobak dari tutup shift sampai barang diterima", async (t) => 
     assert.deepEqual(await stock(), [1000, 896]);
     assert.equal(await supplies(), 0);
 
-    // Kiriman melebihi stok gagal seluruhnya, termasuk paket dagangannya.
-    await assert.rejects(
-      send(request, { [product.id]: 20, [balado.id]: 1100 }),
-      /Stok gudang .* tidak cukup/,
-    );
     const allocations = () =>
       db
         .select()
@@ -296,6 +293,27 @@ test("permintaan gerobak dari tutup shift sampai barang diterima", async (t) => 
     assert.deepEqual(await stock(), [1000, 896]);
     assert.equal(await supplies(), 0);
     assert.equal((await allocations())[0].status, "CANCELLED");
+
+    // Stok tercatat kurang tidak menghalangi kiriman; saldonya menjadi minus.
+    await service.createOutletRequest(
+      {
+        branchId: branch.id,
+        products: [],
+        materials: [{ rawMaterialId: balado.id, requestedQty: 1100 }],
+      },
+      admin.id,
+    );
+    const overStock = await latest();
+    await send(overStock, { [balado.id]: 1100 });
+    assert.deepEqual(await stock(), [-100, 896]);
+    assert.equal(await supplies(), 55_000);
+    await service.voidOutletRequest(
+      overStock.id,
+      "Salah jumlah kirim",
+      admin.id,
+    );
+    assert.deepEqual(await stock(), [1000, 896]);
+    assert.equal(await supplies(), 0);
 
     // Admin membuat permintaan sendiri, lalu staff menerima saat buka shift.
     await service.createOutletRequest({ branchId: branch.id, ...ask }, admin.id);

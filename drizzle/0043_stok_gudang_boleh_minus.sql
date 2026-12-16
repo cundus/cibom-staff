@@ -1,0 +1,3 @@
+ALTER TABLE "raw_material_movements" DROP CONSTRAINT "raw_material_movements_balance_non_negative";--> statement-breakpoint
+ALTER TABLE "raw_materials" DROP CONSTRAINT "raw_materials_stock_non_negative";--> statement-breakpoint
+ALTER TABLE "raw_material_movements" ADD CONSTRAINT "raw_material_movements_balance_non_negative" CHECK ("raw_material_movements"."location" = 'WAREHOUSE' or "raw_material_movements"."balance_after" >= 0);
