@@ -39,6 +39,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   ALLOCATION_CREATE: "Buat alokasi stok",
   ALLOCATION_OVERRIDE: "Override alokasi stok",
   ALLOCATION_RESOLVE: "Selesaikan selisih alokasi",
+  ALLOCATION_CORRECT: "Koreksi alokasi stok",
   ALLOCATION_CANCEL: "Batalkan alokasi stok",
   ALLOCATION_FALLBACK: "Buka shift tanpa alokasi",
   RESTOCK_REQUEST_CREATE: "Minta restock",

@@ -9,11 +9,13 @@ import {
   shifts,
   stockAllocationItems,
   stockAllocations,
+  transactionItems,
   users,
 } from "@/db/schema";
 import { jakartaDateKey } from "@/lib/format";
 import type {
   stockAllocationCancelSchema,
+  stockAllocationCorrectSchema,
   stockAllocationCreateSchema,
   stockAllocationOverrideSchema,
   stockAllocationResolveSchema,
@@ -38,6 +40,7 @@ type CreateAllocationInput = z.infer<typeof stockAllocationCreateSchema>;
 type OverrideAllocationInput = z.infer<typeof stockAllocationOverrideSchema>;
 type CancelAllocationInput = z.infer<typeof stockAllocationCancelSchema>;
 type ResolveAllocationInput = z.infer<typeof stockAllocationResolveSchema>;
+type CorrectAllocationInput = z.infer<typeof stockAllocationCorrectSchema>;
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -746,6 +749,587 @@ export async function resolveAllocationDiscrepancy(
         productName: change.item.productName,
         approvedQty: change.newQty,
         totalQty: change.newOpeningStock + change.newRestockedQty,
+      })),
+    };
+  });
+}
+
+/**
+ * Koreksi alokasi stok yang sudah diterima (`RECEIVED` atau `RESOLVED`).
+ * Menyesuaikan `stock_allocation_items.approvedQty`, `shift_stock` pada shift
+ * terkait, serta stok dapur (`production_batches`) bila alokasi terhubung batch.
+ */
+export async function correctStockAllocation(
+  allocationId: string,
+  input: CorrectAllocationInput,
+  actorId: string,
+) {
+  const reason = requireReversalReason(input.reason);
+
+  return db.transaction(async (tx) => {
+    const [allocation] = await tx
+      .select()
+      .from(stockAllocations)
+      .where(eq(stockAllocations.id, allocationId))
+      .for("update")
+      .limit(1);
+
+    if (!allocation) {
+      throw new ServiceError("Alokasi stok tidak ditemukan.", 404);
+    }
+    if (allocation.status !== "RECEIVED" && allocation.status !== "RESOLVED") {
+      throw new ServiceError(
+        "Hanya alokasi yang sudah diterima (RECEIVED/RESOLVED) yang bisa dikoreksi.",
+        409,
+      );
+    }
+    if (!allocation.shiftId) {
+      throw new ServiceError(
+        "Alokasi belum terhubung ke shift sehingga tidak bisa dikoreksi.",
+        409,
+      );
+    }
+
+    const [shift] = await tx
+      .select({
+        id: shifts.id,
+        branchId: shifts.branchId,
+        status: shifts.status,
+      })
+      .from(shifts)
+      .where(eq(shifts.id, allocation.shiftId))
+      .for("update")
+      .limit(1);
+
+    if (!shift) {
+      throw new ServiceError("Shift terkait alokasi ini tidak ditemukan.", 409);
+    }
+    if (shift.status === "CANCELLED") {
+      throw new ServiceError(
+        "Alokasi pada shift yang sudah dibatalkan tidak bisa dikoreksi.",
+        409,
+      );
+    }
+
+    const seenProductIds = new Set<string>();
+    for (const item of input.items) {
+      if (seenProductIds.has(item.productId)) {
+        throw new ServiceError("Ada produk yang dipilih lebih dari sekali.", 400, {
+          items: "Gabungkan jumlah produk yang sama",
+        });
+      }
+      seenProductIds.add(item.productId);
+    }
+
+    const existingItems = await tx
+      .select()
+      .from(stockAllocationItems)
+      .where(eq(stockAllocationItems.allocationId, allocationId))
+      .for("update");
+
+    const stockRows = await tx
+      .select({
+        id: shiftStock.id,
+        productId: shiftStock.productId,
+        productName: shiftStock.productName,
+        openingStock: shiftStock.openingStock,
+        restockedQty: shiftStock.restockedQty,
+        soldQty: shiftStock.soldQty,
+        wasteQty: shiftStock.wasteQty,
+        physicalStock: shiftStock.physicalStock,
+        sortOrder: shiftStock.sortOrder,
+      })
+      .from(shiftStock)
+      .where(eq(shiftStock.shiftId, allocation.shiftId))
+      .for("update");
+
+    const [branch] = await tx
+      .select({
+        id: branches.id,
+        businessUnitId: branches.businessUnitId,
+        businessUnitName: businessUnits.name,
+      })
+      .from(branches)
+      .innerJoin(businessUnits, eq(businessUnits.id, branches.businessUnitId))
+      .where(eq(branches.id, shift.branchId))
+      .limit(1);
+
+    const target: AllocationTargetUnit = branch
+      ? {
+          businessUnitId: branch.businessUnitId,
+          businessUnitName: branch.businessUnitName,
+        }
+      : { businessUnitId: null, businessUnitName: null };
+
+    const existingByProduct = new Map(
+      existingItems.map((item) => [item.productId, item]),
+    );
+    const desiredQtyByProduct = new Map(
+      input.items.map((item) => [item.productId, item.qty]),
+    );
+
+    const newProductIds = input.items
+      .filter((item) => !existingByProduct.has(item.productId) && item.qty > 0)
+      .map((item) => item.productId);
+
+    type NewProductSnapshot = {
+      productId: string;
+      productName: string;
+      category: string;
+      unitPrice: number;
+      unitHpp: number;
+    };
+    const newProductById = new Map<string, NewProductSnapshot>();
+
+    if (newProductIds.length > 0) {
+      const productRows = await tx
+        .select({
+          id: products.id,
+          name: products.name,
+          category: products.category,
+          sellPrice: products.sellPrice,
+          hpp: products.hpp,
+          businessUnitId: products.businessUnitId,
+          businessUnitName: businessUnits.name,
+        })
+        .from(products)
+        .leftJoin(businessUnits, eq(businessUnits.id, products.businessUnitId))
+        .where(
+          and(inArray(products.id, newProductIds), eq(products.isActive, true)),
+        );
+
+      if (productRows.length !== newProductIds.length) {
+        throw new ServiceError(
+          "Beberapa produk tidak tersedia lagi. Muat ulang halaman lalu coba lagi.",
+          400,
+        );
+      }
+
+      assertProductsAllowedForBusinessUnit(
+        productRows.map((product) => ({
+          productId: product.id,
+          productName: product.name,
+          businessUnitId: product.businessUnitId,
+          businessUnitName: product.businessUnitName,
+        })),
+        target.businessUnitId,
+        target.businessUnitName,
+      );
+
+      for (const product of productRows) {
+        newProductById.set(product.id, {
+          productId: product.id,
+          productName: product.name,
+          category: product.category,
+          unitPrice: product.sellPrice,
+          unitHpp: product.hpp,
+        });
+      }
+    }
+
+    const stockByProduct = new Map<string, (typeof stockRows)[number]>();
+    for (const row of stockRows) {
+      if (row.productId) stockByProduct.set(row.productId, row);
+    }
+
+    type ChangedItemPlan = {
+      kind: "existing" | "new";
+      productId: string;
+      productName: string;
+      category?: string;
+      unitPrice: number;
+      unitHpp: number;
+      existingItem?: (typeof existingItems)[number];
+      stock?: (typeof stockRows)[number];
+      oldEffectiveQty: number;
+      newQty: number;
+      delta: number;
+      newOpeningStock: number;
+      newRestockedQty: number;
+      deleteStockId: string | null;
+    };
+
+    const changedPlans: ChangedItemPlan[] = [];
+
+    for (const existingItem of existingItems) {
+      const newQty = desiredQtyByProduct.get(existingItem.productId) ?? 0;
+      const oldEffectiveQty =
+        existingItem.approvedQty ?? existingItem.allocatedQty;
+      const delta = newQty - oldEffectiveQty;
+      if (delta === 0) continue;
+
+      const stock = stockByProduct.get(existingItem.productId);
+      const newOpeningStock =
+        allocation.type === "INITIAL"
+          ? (stock?.openingStock ?? 0) + delta
+          : (stock?.openingStock ?? 0);
+      const newRestockedQty =
+        allocation.type === "RESTOCK"
+          ? (stock?.restockedQty ?? 0) + delta
+          : (stock?.restockedQty ?? 0);
+
+      changedPlans.push({
+        kind: "existing",
+        productId: existingItem.productId,
+        productName: existingItem.productName,
+        unitPrice: existingItem.unitPrice,
+        unitHpp: existingItem.unitHpp,
+        existingItem,
+        stock,
+        oldEffectiveQty,
+        newQty,
+        delta,
+        newOpeningStock,
+        newRestockedQty,
+        deleteStockId: null,
+      });
+    }
+
+    for (const productId of newProductIds) {
+      const newQty = desiredQtyByProduct.get(productId) ?? 0;
+      if (newQty <= 0) continue;
+      const snapshot = newProductById.get(productId)!;
+      const stock = stockByProduct.get(productId);
+      const delta = newQty;
+      const newOpeningStock =
+        allocation.type === "INITIAL"
+          ? (stock?.openingStock ?? 0) + delta
+          : (stock?.openingStock ?? 0);
+      const newRestockedQty =
+        allocation.type === "RESTOCK"
+          ? (stock?.restockedQty ?? 0) + delta
+          : (stock?.restockedQty ?? 0);
+
+      changedPlans.push({
+        kind: "new",
+        productId: snapshot.productId,
+        productName: snapshot.productName,
+        category: snapshot.category,
+        unitPrice: snapshot.unitPrice,
+        unitHpp: snapshot.unitHpp,
+        stock,
+        oldEffectiveQty: 0,
+        newQty,
+        delta,
+        newOpeningStock,
+        newRestockedQty,
+        deleteStockId: null,
+      });
+    }
+
+    if (changedPlans.length === 0) {
+      throw new ServiceError(
+        "Tidak ada perubahan jumlah stok untuk dikoreksi.",
+        400,
+      );
+    }
+
+    const stockDeleteIds: string[] = [];
+    const missingStockExistingProductIds: string[] = [];
+
+    for (const plan of changedPlans) {
+      if (plan.newOpeningStock < 0 || plan.newRestockedQty < 0) {
+        throw new ServiceError(
+          `Jumlah stok ${plan.productName} tidak konsisten dengan stok shift.`,
+          409,
+        );
+      }
+
+      const newTotal = plan.newOpeningStock + plan.newRestockedQty;
+      if (plan.stock && plan.stock.soldQty > newTotal) {
+        throw new ServiceError(
+          `Stok ${plan.productName} tidak bisa dikoreksi: sudah terjual ${plan.stock.soldQty} pcs, sedangkan total baru hanya ${newTotal} pcs.`,
+          409,
+        );
+      }
+
+      if (plan.stock && newTotal === 0) {
+        if (
+          plan.stock.wasteQty > 0 ||
+          (plan.stock.physicalStock !== null && plan.stock.physicalStock > 0)
+        ) {
+          throw new ServiceError(
+            `Stok ${plan.productName} tidak bisa dijadikan 0 karena sudah ada catatan waste atau hitung fisik.`,
+            409,
+          );
+        }
+
+        const [txItem] = await tx
+          .select({ id: transactionItems.id })
+          .from(transactionItems)
+          .where(eq(transactionItems.shiftStockId, plan.stock.id))
+          .limit(1);
+        if (txItem) {
+          throw new ServiceError(
+            `Stok ${plan.productName} tidak bisa dijadikan 0 karena sudah memiliki riwayat transaksi di shift ini.`,
+            409,
+          );
+        }
+
+        plan.deleteStockId = plan.stock.id;
+        stockDeleteIds.push(plan.stock.id);
+      } else if (!plan.stock && newTotal > 0 && plan.kind === "existing") {
+        missingStockExistingProductIds.push(plan.productId);
+      }
+    }
+
+    const stockInsertionCount = changedPlans.filter(
+      (plan) => !plan.stock && plan.newOpeningStock + plan.newRestockedQty > 0,
+    ).length;
+
+    if (stockRows.length - stockDeleteIds.length + stockInsertionCount < 1) {
+      throw new ServiceError(
+        "Shift harus memiliki minimal satu produk dengan stok lebih dari 0.",
+        400,
+      );
+    }
+
+    const existingCategoryByProduct = new Map<string, string>();
+    if (missingStockExistingProductIds.length > 0) {
+      const catRows = await tx
+        .select({ id: products.id, category: products.category })
+        .from(products)
+        .where(inArray(products.id, missingStockExistingProductIds));
+      for (const row of catRows) {
+        existingCategoryByProduct.set(row.id, row.category);
+      }
+    }
+
+    const kitchenRestored: {
+      productId: string;
+      productName: string;
+      batchId: string;
+      batchCode: string;
+      restoredQty: number;
+    }[] = [];
+    const kitchenDeducted: {
+      productId: string;
+      productName: string;
+      requestedQty: number;
+      deductions: { batchId: string; qty: number }[];
+      primaryBatchId: string | null;
+      totalDeducted: number;
+      shortfall: number;
+    }[] = [];
+
+    const newItemBatchIds = new Map<string, string | null>();
+
+    for (const plan of changedPlans) {
+      if (plan.kind === "existing" && plan.existingItem) {
+        if (plan.existingItem.productionBatchId) {
+          if (plan.delta < 0) {
+            const restored = await restoreKitchenBatchQty(
+              tx,
+              plan.existingItem.productionBatchId,
+              Math.abs(plan.delta),
+            );
+            if (restored) {
+              kitchenRestored.push({
+                productId: plan.productId,
+                productName: plan.productName,
+                batchId: restored.id,
+                batchCode: restored.batchCode,
+                restoredQty: restored.addedQty,
+              });
+            }
+          } else if (plan.delta > 0) {
+            const fifo = await deductKitchenStockFifo(
+              tx,
+              plan.productId,
+              plan.delta,
+            );
+            kitchenDeducted.push({
+              productId: plan.productId,
+              productName: plan.productName,
+              requestedQty: plan.delta,
+              deductions: fifo.deductions,
+              primaryBatchId: fifo.primaryBatchId,
+              totalDeducted: fifo.totalDeducted,
+              shortfall: fifo.shortfall,
+            });
+          }
+        }
+      } else if (plan.kind === "new" && plan.newQty > 0) {
+        const fifo = await deductKitchenStockFifo(
+          tx,
+          plan.productId,
+          plan.newQty,
+        );
+        kitchenDeducted.push({
+          productId: plan.productId,
+          productName: plan.productName,
+          requestedQty: plan.newQty,
+          deductions: fifo.deductions,
+          primaryBatchId: fifo.primaryBatchId,
+          totalDeducted: fifo.totalDeducted,
+          shortfall: fifo.shortfall,
+        });
+        newItemBatchIds.set(plan.productId, fifo.primaryBatchId);
+      }
+    }
+
+    if (stockDeleteIds.length > 0) {
+      await tx
+        .delete(shiftStock)
+        .where(inArray(shiftStock.id, stockDeleteIds));
+    }
+
+    let nextSortOrder =
+      stockRows.reduce((max, row) => Math.max(max, row.sortOrder), -1) + 1;
+
+    for (const plan of changedPlans) {
+      const newTotal = plan.newOpeningStock + plan.newRestockedQty;
+      if (plan.stock) {
+        if (!plan.deleteStockId) {
+          await tx
+            .update(shiftStock)
+            .set({
+              openingStock: plan.newOpeningStock,
+              restockedQty: plan.newRestockedQty,
+            })
+            .where(eq(shiftStock.id, plan.stock.id));
+        }
+      } else if (newTotal > 0) {
+        await tx.insert(shiftStock).values({
+          shiftId: allocation.shiftId,
+          productId: plan.productId,
+          productName: plan.productName,
+          category:
+            plan.category ??
+            existingCategoryByProduct.get(plan.productId) ??
+            "Snack",
+          unitPrice: plan.unitPrice,
+          unitHpp: plan.unitHpp,
+          openingStock: plan.newOpeningStock,
+          restockedQty: plan.newRestockedQty,
+          sortOrder: nextSortOrder++,
+        });
+      }
+
+      if (plan.kind === "existing" && plan.existingItem) {
+        await tx
+          .update(stockAllocationItems)
+          .set({ approvedQty: plan.newQty })
+          .where(eq(stockAllocationItems.id, plan.existingItem.id));
+      } else if (plan.kind === "new" && plan.newQty > 0) {
+        await tx.insert(stockAllocationItems).values({
+          allocationId,
+          productId: plan.productId,
+          productionBatchId: newItemBatchIds.get(plan.productId) ?? null,
+          productName: plan.productName,
+          unitPrice: plan.unitPrice,
+          unitHpp: plan.unitHpp,
+          allocatedQty: plan.newQty,
+          approvedQty: plan.newQty,
+        });
+      }
+    }
+
+    const now = new Date();
+    await tx
+      .update(stockAllocations)
+      .set({
+        resolveNote: reason,
+        resolvedAt: now,
+        resolvedById: actorId,
+        updatedAt: now,
+      })
+      .where(eq(stockAllocations.id, allocationId));
+
+    const beforeItems = existingItems.map((item) => {
+      const stock = stockByProduct.get(item.productId);
+      return {
+        productId: item.productId,
+        productName: item.productName,
+        allocatedQty: item.allocatedQty,
+        reportedQty: item.reportedQty,
+        approvedQty: item.approvedQty,
+        effectiveQty: item.approvedQty ?? item.allocatedQty,
+        openingStock: stock?.openingStock ?? null,
+        restockedQty: stock?.restockedQty ?? null,
+        soldQty: stock?.soldQty ?? 0,
+      };
+    });
+
+    const changedByProduct = new Map(
+      changedPlans.map((plan) => [plan.productId, plan]),
+    );
+    const afterItems = [
+      ...existingItems.map((item) => {
+        const plan = changedByProduct.get(item.productId);
+        const approvedQty = plan ? plan.newQty : item.approvedQty;
+        const effectiveQty = plan
+          ? plan.newQty
+          : (item.approvedQty ?? item.allocatedQty);
+        const stock = stockByProduct.get(item.productId);
+        return {
+          productId: item.productId,
+          productName: item.productName,
+          allocatedQty: item.allocatedQty,
+          approvedQty,
+          effectiveQty,
+          openingStock: plan
+            ? plan.newOpeningStock
+            : (stock?.openingStock ?? null),
+          restockedQty: plan
+            ? plan.newRestockedQty
+            : (stock?.restockedQty ?? null),
+        };
+      }),
+      ...changedPlans
+        .filter((plan) => plan.kind === "new")
+        .map((plan) => ({
+          productId: plan.productId,
+          productName: plan.productName,
+          allocatedQty: plan.newQty,
+          approvedQty: plan.newQty,
+          effectiveQty: plan.newQty,
+          openingStock: plan.newOpeningStock,
+          restockedQty: plan.newRestockedQty,
+        })),
+    ];
+
+    await recordAudit(
+      {
+        actorId,
+        action: AUDIT_ACTIONS.ALLOCATION_CORRECT,
+        entityType: AUDIT_ENTITY_TYPES.STOCK_ALLOCATION,
+        entityId: allocationId,
+        reason,
+        before: {
+          status: allocation.status,
+          shiftId: allocation.shiftId,
+          shiftStatus: shift.status,
+          items: beforeItems,
+        },
+        after: {
+          status: allocation.status,
+          shiftId: allocation.shiftId,
+          shiftStatus: shift.status,
+          resolveNote: reason,
+          correctedAt: now.toISOString(),
+          correctedById: actorId,
+          items: afterItems,
+          kitchenRestored,
+          kitchenDeducted,
+        },
+      },
+      tx,
+    );
+
+    return {
+      id: allocationId,
+      status: allocation.status,
+      shiftId: allocation.shiftId,
+      correctedAt: now.toISOString(),
+      reason,
+      items: changedPlans.map((plan) => ({
+        productId: plan.productId,
+        productName: plan.productName,
+        oldQty: plan.oldEffectiveQty,
+        newQty: plan.newQty,
+        delta: plan.delta,
+        totalShiftQty: plan.newOpeningStock + plan.newRestockedQty,
       })),
     };
   });

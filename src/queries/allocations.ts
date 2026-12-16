@@ -17,6 +17,8 @@ import {
   businessUnits,
   productionBatches,
   products,
+  shiftStock,
+  shifts,
   stockAllocationItems,
   stockAllocations,
   users,
@@ -66,6 +68,7 @@ export async function listAllocationsForAdmin(
       staffId: stockAllocations.staffId,
       staffName: users.name,
       shiftId: stockAllocations.shiftId,
+      shiftStatus: shifts.status,
       note: stockAllocations.note,
       discrepancyNote: stockAllocations.discrepancyNote,
       resolveNote: stockAllocations.resolveNote,
@@ -81,8 +84,18 @@ export async function listAllocationsForAdmin(
         select count(*) from ${stockAllocationItems}
         where ${stockAllocationItems.allocationId} = ${stockAllocations.id}
       )`.mapWith(Number),
+      activeItemCount: sql<number>`(
+        select count(*) from ${stockAllocationItems}
+        where ${stockAllocationItems.allocationId} = ${stockAllocations.id}
+          and coalesce(${stockAllocationItems.approvedQty}, ${stockAllocationItems.allocatedQty}) > 0
+      )`.mapWith(Number),
       totalAllocatedQty: sql<number>`(
         select coalesce(sum(${stockAllocationItems.allocatedQty}), 0)
+        from ${stockAllocationItems}
+        where ${stockAllocationItems.allocationId} = ${stockAllocations.id}
+      )`.mapWith(Number),
+      totalEffectiveQty: sql<number>`(
+        select coalesce(sum(coalesce(${stockAllocationItems.approvedQty}, ${stockAllocationItems.allocatedQty})), 0)
         from ${stockAllocationItems}
         where ${stockAllocationItems.allocationId} = ${stockAllocations.id}
       )`.mapWith(Number),
@@ -109,6 +122,7 @@ export async function listAllocationsForAdmin(
     .from(stockAllocations)
     .leftJoin(branches, eq(branches.id, stockAllocations.branchId))
     .leftJoin(users, eq(users.id, stockAllocations.staffId))
+    .leftJoin(shifts, eq(shifts.id, stockAllocations.shiftId))
     .where(clauses.length > 0 ? and(...clauses) : undefined)
     .orderBy(
       desc(stockAllocations.allocationDate),
@@ -227,9 +241,11 @@ export async function getAllocationDetail(id: string) {
       status: stockAllocations.status,
       branchId: stockAllocations.branchId,
       branchName: branches.name,
+      branchBusinessUnitId: branches.businessUnitId,
       staffId: stockAllocations.staffId,
       staffName: users.name,
       shiftId: stockAllocations.shiftId,
+      shiftStatus: shifts.status,
       note: stockAllocations.note,
       discrepancyNote: stockAllocations.discrepancyNote,
       resolveNote: stockAllocations.resolveNote,
@@ -244,6 +260,7 @@ export async function getAllocationDetail(id: string) {
     .from(stockAllocations)
     .leftJoin(branches, eq(branches.id, stockAllocations.branchId))
     .leftJoin(users, eq(users.id, stockAllocations.staffId))
+    .leftJoin(shifts, eq(shifts.id, stockAllocations.shiftId))
     .where(eq(stockAllocations.id, id))
     .limit(1);
 
@@ -275,13 +292,38 @@ export async function getAllocationDetail(id: string) {
     .where(eq(stockAllocationItems.allocationId, id))
     .orderBy(asc(stockAllocationItems.productName));
 
+  const shiftStockRows = allocation.shiftId
+    ? await db
+        .select({
+          productId: shiftStock.productId,
+          openingStock: shiftStock.openingStock,
+          restockedQty: shiftStock.restockedQty,
+          soldQty: shiftStock.soldQty,
+          wasteQty: shiftStock.wasteQty,
+          physicalStock: shiftStock.physicalStock,
+        })
+        .from(shiftStock)
+        .where(eq(shiftStock.shiftId, allocation.shiftId))
+    : [];
+
+  const soldByProductId = new Map<string, number>();
+  for (const row of shiftStockRows) {
+    if (row.productId) {
+      soldByProductId.set(row.productId, row.soldQty);
+    }
+  }
+
   return {
     ...allocation,
     receivedAt: allocation.receivedAt?.toISOString() ?? null,
     resolvedAt: allocation.resolvedAt?.toISOString() ?? null,
     createdAt: allocation.createdAt.toISOString(),
     updatedAt: allocation.updatedAt.toISOString(),
-    items,
+    items: items.map((item) => ({
+      ...item,
+      soldQty: soldByProductId.get(item.productId) ?? 0,
+    })),
+    shiftStock: shiftStockRows,
   };
 }
 

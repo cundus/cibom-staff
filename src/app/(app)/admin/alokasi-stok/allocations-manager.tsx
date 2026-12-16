@@ -25,7 +25,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
 import { PageHeader } from "@/components/ui/page-header";
-import { ProductQtyEditor } from "@/components/product-qty-editor";
+import { ProductQtyEditor, QtyStepper } from "@/components/product-qty-editor";
 import { filterProductsForBusinessUnit } from "@/lib/business-units";
 import { apiRequest } from "@/lib/client-api";
 import { cn, formatDate, formatNumber, formatTime } from "@/lib/format";
@@ -796,6 +796,143 @@ export function AllocationsManager({
     refresh();
   }
 
+  // ── Koreksi alokasi yang sudah diterima ────────────────────────────────
+  const [correctId, setCorrectId] = useState<string | null>(null);
+  const [correctDetail, setCorrectDetail] =
+    useState<AllocationDetail | null>(null);
+  const [correctLoading, setCorrectLoading] = useState(false);
+  const [correctQty, setCorrectQty] = useState<Record<string, number>>({});
+  const [correctReason, setCorrectReason] = useState("");
+  const [correctError, setCorrectError] = useState<string | null>(null);
+  const [correctSaving, setCorrectSaving] = useState(false);
+
+  async function openCorrect(row: AllocationAdminRow) {
+    setCorrectId(row.id);
+    setCorrectDetail(null);
+    setCorrectQty({});
+    setCorrectReason("");
+    setCorrectError(null);
+    setCorrectLoading(true);
+
+    const detail = await fetchDetail(row.id);
+    setCorrectLoading(false);
+    if (!detail) return;
+    setCorrectDetail(detail);
+    const qty: Record<string, number> = {};
+    for (const item of detail.items) {
+      qty[item.productId] = item.approvedQty ?? item.allocatedQty;
+    }
+    setCorrectQty(qty);
+  }
+
+  const correctExistingIds = useMemo(
+    () => new Set((correctDetail?.items ?? []).map((item) => item.productId)),
+    [correctDetail],
+  );
+
+  const correctAdditionalProducts = useMemo(() => {
+    if (!correctDetail) return [];
+    return filterProductsForBusinessUnit(
+      products,
+      correctDetail.branchBusinessUnitId,
+    ).filter((product) => !correctExistingIds.has(product.id));
+  }, [correctDetail, correctExistingIds, products]);
+
+  const correctChanges = useMemo(() => {
+    if (!correctDetail) return [];
+    const changes: {
+      productId: string;
+      productName: string;
+      fromQty: number;
+      toQty: number;
+      kind: "plus" | "minus" | "zero" | "new";
+    }[] = [];
+
+    for (const item of correctDetail.items) {
+      const fromQty = item.approvedQty ?? item.allocatedQty;
+      const toQty = correctQty[item.productId] ?? fromQty;
+      if (toQty !== fromQty) {
+        changes.push({
+          productId: item.productId,
+          productName: item.productName,
+          fromQty,
+          toQty,
+          kind: toQty === 0 ? "zero" : toQty > fromQty ? "plus" : "minus",
+        });
+      }
+    }
+
+    for (const product of correctAdditionalProducts) {
+      const toQty = correctQty[product.id] ?? 0;
+      if (toQty > 0) {
+        changes.push({
+          productId: product.id,
+          productName: product.name,
+          fromQty: 0,
+          toQty,
+          kind: "new",
+        });
+      }
+    }
+
+    return changes;
+  }, [correctAdditionalProducts, correctDetail, correctQty]);
+
+  const hasCorrectChanges = correctChanges.length > 0;
+
+  async function submitCorrect(event: React.FormEvent) {
+    event.preventDefault();
+    if (!correctId || !correctDetail) return;
+    setCorrectError(null);
+
+    if (!hasCorrectChanges) {
+      setCorrectError("Belum ada perubahan jumlah produk yang dilakukan.");
+      return;
+    }
+    if (correctReason.trim().length < 10) {
+      setCorrectError("Alasan koreksi minimal 10 karakter.");
+      return;
+    }
+
+    const items = [
+      ...correctDetail.items.map((item) => ({
+        productId: item.productId,
+        qty:
+          correctQty[item.productId] ?? (item.approvedQty ?? item.allocatedQty),
+      })),
+      ...correctAdditionalProducts
+        .map((product) => ({
+          productId: product.id,
+          qty: correctQty[product.id] ?? 0,
+        }))
+        .filter((item) => item.qty > 0),
+    ];
+
+    setCorrectSaving(true);
+    const result = await apiRequest<{ allocation: { id: string } }>(
+      `/api/admin/allocations/${correctId}/correct`,
+      {
+        method: "POST",
+        json: {
+          reason: correctReason.trim(),
+          items,
+        },
+      },
+    );
+    setCorrectSaving(false);
+
+    if (!result.ok) {
+      setCorrectError(result.error);
+      return;
+    }
+
+    toast.success("Koreksi alokasi stok disimpan.");
+    setCorrectId(null);
+    setCorrectDetail(null);
+    await load(filters);
+    router.refresh();
+  }
+
   const filterActive =
     filters.date !== today || Boolean(filters.status) ||
     Boolean(filters.branchId) || Boolean(filters.staffId);
@@ -1061,8 +1198,16 @@ export function AllocationsManager({
                         {allocationDateLabel(row.allocationDate)}
                       </p>
                       <p className="mt-0.5 text-xs text-muted-foreground">
-                        {row.itemCount} produk ·{" "}
-                        {formatNumber(row.totalAllocatedQty)} pcs
+                        {row.activeItemCount ?? row.itemCount} produk ·{" "}
+                        {formatNumber(
+                          row.totalEffectiveQty ?? row.totalAllocatedQty,
+                        )}{" "}
+                        pcs
+                        {row.totalEffectiveQty !== row.totalAllocatedQty ? (
+                          <span className="ml-1 text-[11px] text-muted-foreground/80">
+                            (awal {formatNumber(row.totalAllocatedQty)} pcs)
+                          </span>
+                        ) : null}
                       </p>
                       <ProductionBatchBadges
                         codes={row.productionBatchCodes}
@@ -1083,6 +1228,7 @@ export function AllocationsManager({
                     onOverride={openOverride}
                     onCancel={openCancel}
                     onResolve={openResolve}
+                    onCorrect={openCorrect}
                   />
                 </div>
               ))}
@@ -1113,10 +1259,18 @@ export function AllocationsManager({
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">
                         <span className="font-semibold text-ink">
-                          {row.itemCount} produk
+                          {row.activeItemCount ?? row.itemCount} produk
                         </span>
                         <span className="block text-xs text-muted-foreground">
-                          {formatNumber(row.totalAllocatedQty)} pcs
+                          {formatNumber(
+                            row.totalEffectiveQty ?? row.totalAllocatedQty,
+                          )}{" "}
+                          pcs
+                          {row.totalEffectiveQty !== row.totalAllocatedQty ? (
+                            <span className="ml-1 text-[11px] text-muted-foreground/80">
+                              (awal {formatNumber(row.totalAllocatedQty)} pcs)
+                            </span>
+                          ) : null}
                         </span>
                         <ProductionBatchBadges
                           codes={row.productionBatchCodes}
@@ -1146,6 +1300,7 @@ export function AllocationsManager({
                           onOverride={openOverride}
                           onCancel={openCancel}
                           onResolve={openResolve}
+                          onCorrect={openCorrect}
                           align="right"
                         />
                       </td>
@@ -1879,6 +2034,261 @@ export function AllocationsManager({
           </p>
         )}
       </Modal>
+
+      {/* Modal koreksi alokasi stok */}
+      <Modal
+        open={Boolean(correctId)}
+        onClose={() => {
+          if (!correctSaving) {
+            setCorrectId(null);
+            setCorrectDetail(null);
+          }
+        }}
+        title="Koreksi alokasi stok"
+        description={
+          correctDetail
+            ? "Sesuaikan qty produk pada alokasi yang sudah diterima. Stok shift dan laporan akan diperbarui."
+            : "Mengambil rincian alokasi…"
+        }
+        size="lg"
+        footer={
+          <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+            <Button
+              variant="secondary"
+              className="min-h-11 sm:min-h-10"
+              onClick={() => {
+                setCorrectId(null);
+                setCorrectDetail(null);
+              }}
+              disabled={correctSaving}
+            >
+              Batal
+            </Button>
+            <Button
+              type="submit"
+              form="correct-allocation-form"
+              className="min-h-11 sm:min-h-10"
+              loading={correctSaving}
+              disabled={
+                correctSaving ||
+                correctLoading ||
+                !correctDetail ||
+                !hasCorrectChanges
+              }
+            >
+              Simpan koreksi
+            </Button>
+          </div>
+        }
+      >
+        {correctLoading ? (
+          <p className="py-8 text-center text-sm text-muted-foreground">
+            Memuat rincian alokasi…
+          </p>
+        ) : correctDetail ? (
+          <form
+            id="correct-allocation-form"
+            onSubmit={submitCorrect}
+            className="space-y-4"
+          >
+            <div className="rounded-xl border border-line bg-[#fffaf3] px-3.5 py-3 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="font-semibold text-ink">
+                  {allocationDateLabel(correctDetail.allocationDate)} ·{" "}
+                  {correctDetail.type === "INITIAL" ? "Stok awal" : "Restock"}
+                </p>
+                <Badge
+                  tone={
+                    correctDetail.shiftStatus === "CLOSED"
+                      ? "warning"
+                      : correctDetail.shiftStatus === "OPEN"
+                        ? "success"
+                        : "neutral"
+                  }
+                  className="px-2 py-0.5 text-xs"
+                >
+                  {correctDetail.shiftStatus === "CLOSED"
+                    ? "Shift ditutup"
+                    : correctDetail.shiftStatus === "OPEN"
+                      ? "Shift berjalan"
+                      : (correctDetail.shiftStatus ?? "—")}
+                </Badge>
+              </div>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {correctDetail.branchName ?? "Cabang belum ditentukan"} ·{" "}
+                {correctDetail.staffName ?? "Staff belum ditentukan"}
+              </p>
+            </div>
+
+            {correctDetail.shiftStatus === "CLOSED" ? (
+              <div className="flex items-start gap-2 rounded-xl border border-sun/30 bg-sun-soft px-3.5 py-3 text-xs leading-relaxed text-[#8a6107]">
+                <CircleAlert className="mt-0.5 size-4 shrink-0" />
+                <div>
+                  <p className="font-bold">Shift sudah ditutup</p>
+                  <p className="mt-0.5">
+                    Koreksi akan memperbarui stok shift dan laporan stok terkait
+                    secara otomatis.
+                  </p>
+                </div>
+              </div>
+            ) : null}
+
+            <div>
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <p className="text-sm font-bold text-ink">
+                  Item alokasi saat ini ({correctDetail.items.length})
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Set ke 0 untuk menghapus item
+                </p>
+              </div>
+              <div className="space-y-2">
+                {correctDetail.items.map((item) => {
+                  const effectiveQty = item.approvedQty ?? item.allocatedQty;
+                  const value = correctQty[item.productId] ?? effectiveQty;
+                  const showOriginal =
+                    item.allocatedQty !== effectiveQty ||
+                    value !== item.allocatedQty;
+                  return (
+                    <div
+                      key={item.id}
+                      className={cn(
+                        "flex items-center gap-2.5 rounded-xl border px-3 py-2.5",
+                        value !== effectiveQty
+                          ? "border-brand/40 bg-brand-soft/40"
+                          : "border-line bg-white",
+                      )}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold text-ink">
+                          {item.productName}
+                        </p>
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                          <span className="text-xs text-muted-foreground">
+                            Saat ini: <strong>{formatNumber(effectiveQty)}</strong>{" "}
+                            pcs
+                          </span>
+                          {showOriginal ? (
+                            <span className="text-xs text-muted-foreground">
+                              · Awal {formatNumber(item.allocatedQty)} pcs
+                            </span>
+                          ) : null}
+                          {item.soldQty > 0 ? (
+                            <Badge
+                              tone="warning"
+                              className="px-1.5 py-0.5 text-[11px]"
+                            >
+                              Terjual {formatNumber(item.soldQty)} pcs
+                            </Badge>
+                          ) : null}
+                          {item.productionBatchCode ? (
+                            <Badge
+                              tone="outline"
+                              className="px-1.5 py-0.5 font-mono text-[10px]"
+                            >
+                              {item.productionBatchCode}
+                            </Badge>
+                          ) : null}
+                        </div>
+                      </div>
+                      <div className="w-32 shrink-0">
+                        <QtyStepper
+                          value={value}
+                          min={0}
+                          onChange={(next) =>
+                            setCorrectQty((current) => ({
+                              ...current,
+                              [item.productId]: next,
+                            }))
+                          }
+                          label={item.productName}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {correctAdditionalProducts.length > 0 ? (
+              <div>
+                <p className="mb-2 text-sm font-bold text-ink">
+                  Tambah produk lain
+                </p>
+                <ProductQtyEditor
+                  products={correctAdditionalProducts}
+                  kitchenStock={kitchenStockMap}
+                  qty={correctQty}
+                  onQtyChange={(productId, value) =>
+                    setCorrectQty((current) => ({
+                      ...current,
+                      [productId]: value,
+                    }))
+                  }
+                />
+              </div>
+            ) : null}
+
+            {correctChanges.length > 0 ? (
+              <div className="rounded-xl border border-brand/25 bg-brand-soft/40 px-3.5 py-3">
+                <p className="text-xs font-bold tracking-wide text-brand-dark uppercase">
+                  Ringkasan perubahan ({correctChanges.length} produk)
+                </p>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {correctChanges.map((change) => {
+                    const delta = change.toQty - change.fromQty;
+                    return (
+                      <span
+                        key={change.productId}
+                        className="inline-flex items-center gap-1 rounded-full border border-line bg-white px-2.5 py-1 text-xs font-medium text-ink"
+                      >
+                        <span>{change.productName}</span>
+                        <Badge
+                          tone={
+                            change.kind === "new" || change.kind === "plus"
+                              ? "success"
+                              : change.kind === "zero"
+                                ? "danger"
+                                : "warning"
+                          }
+                          className="px-1.5 py-0 text-[10px]"
+                        >
+                          {change.kind === "new"
+                            ? `baru +${formatNumber(change.toQty)}`
+                            : change.kind === "zero"
+                              ? "0"
+                              : `${delta > 0 ? "+" : ""}${formatNumber(delta)}`}
+                        </Badge>
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
+
+            <Field label="Alasan koreksi" htmlFor="correct-reason" required>
+              <Textarea
+                id="correct-reason"
+                value={correctReason}
+                onChange={(event) => setCorrectReason(event.target.value)}
+                placeholder="Jelaskan alasan koreksi, minimal 10 karakter…"
+                maxLength={300}
+              />
+            </Field>
+
+            {correctError ? (
+              <div className="flex items-start gap-2 rounded-xl bg-berry-soft px-3 py-2.5 text-sm leading-relaxed text-berry">
+                <CircleAlert className="mt-0.5 size-4 shrink-0" />
+                <span>{correctError}</span>
+              </div>
+            ) : null}
+          </form>
+        ) : (
+          <p className="py-8 text-center text-sm text-berry">
+            Rincian alokasi gagal dimuat. Tutup lalu coba lagi.
+          </p>
+        )}
+      </Modal>
     </div>
   );
 }
@@ -1888,14 +2298,21 @@ function AllocationActions({
   onOverride,
   onCancel,
   onResolve,
+  onCorrect,
   align = "left",
 }: {
   row: AllocationAdminRow;
   onOverride: (row: AllocationAdminRow) => void;
   onCancel: (row: AllocationAdminRow) => void;
   onResolve: (row: AllocationAdminRow) => void;
+  onCorrect: (row: AllocationAdminRow) => void;
   align?: "left" | "right";
 }) {
+  const canCorrect =
+    (row.status === "RECEIVED" || row.status === "RESOLVED") &&
+    Boolean(row.shiftId) &&
+    row.shiftStatus !== "CANCELLED";
+
   return (
     <div
       className={cn(
@@ -1931,6 +2348,16 @@ function AllocationActions({
           className="min-h-11 sm:min-h-8"
         >
           Review selisih
+        </Button>
+      ) : null}
+      {canCorrect ? (
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => onCorrect(row)}
+          className="min-h-11 sm:min-h-8"
+        >
+          Koreksi
         </Button>
       ) : null}
       {row.shiftId ? (

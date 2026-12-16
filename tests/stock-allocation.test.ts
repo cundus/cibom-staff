@@ -8,6 +8,7 @@ import { SignJWT } from "jose";
 import {
   openShiftSchema,
   stockAllocationCancelSchema,
+  stockAllocationCorrectSchema,
   stockAllocationCreateSchema,
   stockAllocationOverrideSchema,
   stockAllocationResolveSchema,
@@ -135,16 +136,70 @@ test("skema alokasi & buka shift memvalidasi dua pintu dan fallback", () => {
   );
 });
 
+test("skema koreksi alokasi (stockAllocationCorrectSchema) memvalidasi alasan dan jumlah", () => {
+  const productA = randomUUID();
+  const productB = randomUUID();
+
+  assert.equal(
+    stockAllocationCorrectSchema.safeParse({
+      reason: "Koreksi stok pagi setelah hitung ulang",
+      items: [
+        { productId: productA, qty: 0 },
+        { productId: productB, qty: 12 },
+      ],
+    }).success,
+    true,
+    "menerima alasan >= 10 karakter serta qty = 0 dan qty > 0",
+  );
+
+  assert.equal(
+    stockAllocationCorrectSchema.safeParse({
+      reason: "pendek",
+      items: [{ productId: productA, qty: 5 }],
+    }).success,
+    false,
+    "menolak alasan kurang dari 10 karakter",
+  );
+
+  assert.equal(
+    stockAllocationCorrectSchema.safeParse({
+      reason: "Koreksi stok negatif tidak boleh",
+      items: [{ productId: productA, qty: -1 }],
+    }).success,
+    false,
+    "menolak qty negatif",
+  );
+
+  assert.equal(
+    stockAllocationCorrectSchema.safeParse({
+      reason: "Koreksi stok pecahan tidak boleh",
+      items: [{ productId: productA, qty: 2.5 }],
+    }).success,
+    false,
+    "menolak qty non-integer",
+  );
+
+  assert.equal(
+    stockAllocationCorrectSchema.safeParse({
+      reason: "Koreksi tanpa item tidak boleh",
+      items: [],
+    }).success,
+    false,
+    "menolak array items kosong",
+  );
+});
+
 // ── Integration fixtures ────────────────────────────────────────────────────
 
 type Fixture = {
   users: string[];
   branches: string[];
   products: string[];
+  batches: string[];
 };
 
 function newFixture(): Fixture {
-  return { users: [], branches: [], products: [] };
+  return { users: [], branches: [], products: [], batches: [] };
 }
 
 async function cleanup(pool: Pool, fixture: Fixture) {
@@ -162,6 +217,14 @@ async function cleanup(pool: Pool, fixture: Fixture) {
     await pool.query(
       "DELETE FROM shifts WHERE staff_id = ANY($1::uuid[]) OR branch_id = ANY($2::uuid[])",
       [fixture.users, fixture.branches],
+    );
+  }
+  if (fixture.batches.length > 0 || fixture.products.length > 0) {
+    await pool.query(
+      `DELETE FROM production_batches
+        WHERE id = ANY($1::uuid[])
+           OR product_id = ANY($2::uuid[])`,
+      [fixture.batches, fixture.products],
     );
   }
   if (fixture.products.length > 0) {
@@ -225,6 +288,25 @@ async function makeProduct(
     [id, `${label} QA ${suffix}`, sellPrice, hpp],
   );
   fixture.products.push(id);
+  return id;
+}
+
+async function makeProductionBatch(
+  pool: Pool,
+  fixture: Fixture,
+  productId: string,
+  qtyProduced: number,
+  createdById: string,
+) {
+  const id = randomUUID();
+  const suffix = randomUUID().replace(/-/g, "").slice(0, 10).toUpperCase();
+  await pool.query(
+    `INSERT INTO production_batches
+       (id, batch_code, product_id, qty_produced, qty_remaining, status, created_by_id)
+     VALUES ($1::uuid, $2, $3::uuid, $4, $4, 'ACTIVE', $5::uuid)`,
+    [id, `PRD-QA-${suffix}`, productId, qtyProduced, createdById],
+  );
+  fixture.batches.push(id);
   return id;
 }
 
@@ -738,6 +820,300 @@ test("KEEP_ADMIN mempertahankan angka admin dan fallback manual ditandai anomali
       fallbackAudits.some((row) => row.action === "ALLOCATION_FALLBACK"),
       "fallback wajib tercatat di audit log",
     );
+  } finally {
+    await cleanup(pool, fixture);
+    await pool.end();
+  }
+});
+
+// ── Koreksi alokasi (POST /api/admin/allocations/[id]/correct) ───────────────
+
+test("Koreksi alokasi: tolak PENDING, sinkron batch/shift_stock/item, guard sold_qty, dan izinkan pada shift CLOSED VERIFIED", async () => {
+  assert.equal(new URL(process.env.DATABASE_URL!).hostname, "localhost");
+  const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+  const fixture = newFixture();
+
+  try {
+    const admin = await makeUser(pool, fixture, "ADMIN", "corradmin");
+    const staff = await makeUser(
+      pool,
+      fixture,
+      "STAFF_PENJUALAN",
+      "corrstaff",
+    );
+    const branchId = await makeBranch(pool, fixture, "Alokasi Koreksi");
+    const productWithBatch = await makeProduct(
+      pool,
+      fixture,
+      "Produk Batch Koreksi",
+    );
+    const productWithoutBatch = await makeProduct(
+      pool,
+      fixture,
+      "Produk Tanpa Batch",
+    );
+    const productUnsold = await makeProduct(pool, fixture, "Produk Nol Koreksi");
+    const productNew = await makeProduct(pool, fixture, "Produk Tambah Koreksi");
+
+    const batchId = await makeProductionBatch(
+      pool,
+      fixture,
+      productWithBatch,
+      30,
+      admin.id,
+    );
+
+    const adminCookie = await cookie(admin.id);
+    const staffCookie = await cookie(staff.id);
+
+    // 1. Alokasi PENDING tidak boleh dikoreksi (409).
+    const created = await request("/api/admin/allocations", {
+      method: "POST",
+      cookie: adminCookie,
+      body: {
+        branchId,
+        staffId: staff.id,
+        items: [
+          { productId: productWithBatch, allocatedQty: 20 },
+          { productId: productWithoutBatch, allocatedQty: 10 },
+          { productId: productUnsold, allocatedQty: 5 },
+        ],
+      },
+    });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    const allocationId = created.body.allocation.id as string;
+
+    const rejectPending = await request(
+      `/api/admin/allocations/${allocationId}/correct`,
+      {
+        method: "POST",
+        cookie: adminCookie,
+        body: {
+          reason: "Mencoba koreksi sebelum diterima staff",
+          items: [
+            { productId: productWithBatch, qty: 18 },
+            { productId: productWithoutBatch, qty: 10 },
+            { productId: productUnsold, qty: 5 },
+          ],
+        },
+      },
+    );
+    assert.equal(rejectPending.status, 409, JSON.stringify(rejectPending.body));
+
+    // Verifikasi batch sudah terpotong saat alokasi dibuat (30 - 20 = 10)
+    // dan produk tanpa batch tidak memiliki production_batch_id.
+    const { rows: [batchAfterAlloc] } = await pool.query(
+      "SELECT qty_remaining FROM production_batches WHERE id = $1",
+      [batchId],
+    );
+    assert.equal(batchAfterAlloc.qty_remaining, 10);
+
+    const { rows: [noBatchAllocItem] } = await pool.query(
+      `SELECT production_batch_id FROM stock_allocation_items
+        WHERE allocation_id = $1 AND product_id = $2`,
+      [allocationId, productWithoutBatch],
+    );
+    assert.equal(noBatchAllocItem.production_batch_id, null);
+
+    // 2. Staff membuka shift sehingga alokasi menjadi RECEIVED pada shift OPEN.
+    const opened = await request("/api/shifts", {
+      method: "POST",
+      cookie: staffCookie,
+      body: { allocationId, branchId, openingCash: 0 },
+    });
+    assert.equal(opened.status, 201, JSON.stringify(opened.body));
+    const shiftId = opened.body.shiftId as string;
+
+    // 3. Guard sold_qty: koreksi di bawah jumlah terjual harus ditolak 409.
+    await pool.query(
+      "UPDATE shift_stock SET sold_qty = 8 WHERE shift_id = $1 AND product_id = $2",
+      [shiftId, productWithoutBatch],
+    );
+    const rejectBelowSold = await request(
+      `/api/admin/allocations/${allocationId}/correct`,
+      {
+        method: "POST",
+        cookie: adminCookie,
+        body: {
+          reason: "Koreksi di bawah jumlah terjual seharusnya ditolak",
+          items: [
+            { productId: productWithBatch, qty: 20 },
+            { productId: productWithoutBatch, qty: 7 },
+            { productId: productUnsold, qty: 5 },
+          ],
+        },
+      },
+    );
+    assert.equal(
+      rejectBelowSold.status,
+      409,
+      JSON.stringify(rejectBelowSold.body),
+    );
+    assert.match(String(rejectBelowSold.body.error), /sudah terjual 8/);
+
+    // Reset sold_qty ke 5 (masih <= 7 yang akan dikoreksi).
+    await pool.query(
+      "UPDATE shift_stock SET sold_qty = 5 WHERE shift_id = $1 AND product_id = $2",
+      [shiftId, productWithoutBatch],
+    );
+
+    // 4. Koreksi pada shift OPEN:
+    //    - productWithBatch: 20 -> 15 (pulihkan batch +5 jadi 15)
+    //    - productWithoutBatch: 10 -> 7 (tanpa batch)
+    //    - productUnsold: 5 -> 0 (approved_qty = 0, baris shift_stock dihapus)
+    //    - productNew: tambah 6 (masuk stock_allocation_items & shift_stock)
+    const openReason = "Koreksi alokasi pagi setelah cek fisik ulang";
+    const correctedOpen = await request(
+      `/api/admin/allocations/${allocationId}/correct`,
+      {
+        method: "POST",
+        cookie: adminCookie,
+        body: {
+          reason: openReason,
+          items: [
+            { productId: productWithBatch, qty: 15 },
+            { productId: productWithoutBatch, qty: 7 },
+            { productId: productUnsold, qty: 0 },
+            { productId: productNew, qty: 6 },
+          ],
+        },
+      },
+    );
+    assert.equal(correctedOpen.status, 200, JSON.stringify(correctedOpen.body));
+
+    // 4a. Item dengan production_batch_id memulihkan qty_remaining, shift_stock, dan approved_qty.
+    const { rows: [batchAfterCorrect] } = await pool.query(
+      "SELECT qty_remaining FROM production_batches WHERE id = $1",
+      [batchId],
+    );
+    assert.equal(batchAfterCorrect.qty_remaining, 15);
+
+    const { rows: [stockWithBatch] } = await pool.query(
+      `SELECT opening_stock FROM shift_stock
+        WHERE shift_id = $1 AND product_id = $2`,
+      [shiftId, productWithBatch],
+    );
+    assert.equal(stockWithBatch.opening_stock, 15);
+
+    const { rows: [itemWithBatch] } = await pool.query(
+      `SELECT approved_qty FROM stock_allocation_items
+        WHERE allocation_id = $1 AND product_id = $2`,
+      [allocationId, productWithBatch],
+    );
+    assert.equal(itemWithBatch.approved_qty, 15);
+
+    // 4b. Item tanpa production_batch_id memperbarui shift_stock & approved_qty tanpa menyentuh production_batches.
+    const { rows: [stockWithoutBatch] } = await pool.query(
+      `SELECT opening_stock FROM shift_stock
+        WHERE shift_id = $1 AND product_id = $2`,
+      [shiftId, productWithoutBatch],
+    );
+    assert.equal(stockWithoutBatch.opening_stock, 7);
+
+    const { rows: [itemWithoutBatch] } = await pool.query(
+      `SELECT approved_qty, production_batch_id FROM stock_allocation_items
+        WHERE allocation_id = $1 AND product_id = $2`,
+      [allocationId, productWithoutBatch],
+    );
+    assert.equal(itemWithoutBatch.approved_qty, 7);
+    assert.equal(itemWithoutBatch.production_batch_id, null);
+
+    const { rows: [noBatchCount] } = await pool.query(
+      "SELECT count(*)::int AS cnt FROM production_batches WHERE product_id = $1",
+      [productWithoutBatch],
+    );
+    assert.equal(noBatchCount.cnt, 0);
+
+    // 4c. Produk baru ditambahkan ke stock_allocation_items dan shift_stock.
+    const { rows: [newAllocItem] } = await pool.query(
+      `SELECT allocated_qty, approved_qty FROM stock_allocation_items
+        WHERE allocation_id = $1 AND product_id = $2`,
+      [allocationId, productNew],
+    );
+    assert.equal(newAllocItem.allocated_qty, 6);
+    assert.equal(newAllocItem.approved_qty, 6);
+
+    const { rows: [newShiftStock] } = await pool.query(
+      `SELECT opening_stock FROM shift_stock
+        WHERE shift_id = $1 AND product_id = $2`,
+      [shiftId, productNew],
+    );
+    assert.equal(newShiftStock.opening_stock, 6);
+
+    // 4d. Item belum terjual diset qty = 0 -> approved_qty = 0 dan baris shift_stock dihapus.
+    const { rows: [zeroAllocItem] } = await pool.query(
+      `SELECT approved_qty FROM stock_allocation_items
+        WHERE allocation_id = $1 AND product_id = $2`,
+      [allocationId, productUnsold],
+    );
+    assert.equal(zeroAllocItem.approved_qty, 0);
+
+    const { rows: zeroShiftStock } = await pool.query(
+      `SELECT id FROM shift_stock
+        WHERE shift_id = $1 AND product_id = $2`,
+      [shiftId, productUnsold],
+    );
+    assert.equal(zeroShiftStock.length, 0);
+
+    // 5. Pada shift CLOSED dengan settlement_status = 'VERIFIED', koreksi tetap berhasil (200)
+    //    serta memperbarui shift_stock dan mencatat audit log ALLOCATION_CORRECT.
+    await pool.query(
+      `UPDATE shifts
+          SET status = 'CLOSED',
+              closed_at = NOW(),
+              settlement_status = 'VERIFIED',
+              settled_at = NOW(),
+              actual_settlement = 0
+        WHERE id = $1`,
+      [shiftId],
+    );
+
+    const closedReason = "Koreksi pasca tutup shift sudah terverifikasi";
+    const correctedClosed = await request(
+      `/api/admin/allocations/${allocationId}/correct`,
+      {
+        method: "POST",
+        cookie: adminCookie,
+        body: {
+          reason: closedReason,
+          items: [
+            { productId: productWithBatch, qty: 14 },
+            { productId: productWithoutBatch, qty: 7 },
+            { productId: productUnsold, qty: 0 },
+            { productId: productNew, qty: 8 },
+          ],
+        },
+      },
+    );
+    assert.equal(
+      correctedClosed.status,
+      200,
+      JSON.stringify(correctedClosed.body),
+    );
+
+    const { rows: [closedStockWithBatch] } = await pool.query(
+      `SELECT opening_stock FROM shift_stock
+        WHERE shift_id = $1 AND product_id = $2`,
+      [shiftId, productWithBatch],
+    );
+    assert.equal(closedStockWithBatch.opening_stock, 14);
+
+    const { rows: [closedStockNew] } = await pool.query(
+      `SELECT opening_stock FROM shift_stock
+        WHERE shift_id = $1 AND product_id = $2`,
+      [shiftId, productNew],
+    );
+    assert.equal(closedStockNew.opening_stock, 8);
+
+    const { rows: correctAudits } = await pool.query(
+      `SELECT action, reason, after FROM audit_logs
+        WHERE entity_id = $1 AND action = 'ALLOCATION_CORRECT'
+        ORDER BY created_at`,
+      [allocationId],
+    );
+    assert.equal(correctAudits.length, 2);
+    assert.equal(correctAudits[1].reason, closedReason);
+    assert.equal(correctAudits[1].after.shiftStatus, "CLOSED");
   } finally {
     await cleanup(pool, fixture);
     await pool.end();

@@ -720,6 +720,24 @@ export const stockAllocationOverrideSchema = z
 
 export const stockAllocationCancelSchema = z.object({ reason: reversalReason });
 
+export const stockAllocationCorrectItemSchema = z.object({
+  productId: z.uuid("Produk tidak valid"),
+  qty: z
+    .number()
+    .int("Jumlah harus bilangan bulat")
+    .min(0, "Jumlah minimal 0")
+    .max(100_000, "Jumlah terlalu banyak"),
+});
+
+/** Admin mengoreksi jumlah alokasi yang sudah diterima/diputuskan. */
+export const stockAllocationCorrectSchema = z.object({
+  reason: reversalReason,
+  items: z
+    .array(stockAllocationCorrectItemSchema)
+    .min(1, "Minimal satu produk harus dikirim")
+    .max(100, "Maksimal 100 produk per alokasi"),
+});
+
 /** Keputusan admin atas laporan selisih terima stok. */
 export const stockAllocationResolveSchema = z.object({
   decision: z.enum(["APPROVE_STAFF", "KEEP_ADMIN"], "Keputusan tidak valid"),
