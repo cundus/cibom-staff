@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isAllowedPushEndpoint } from "@/lib/push-endpoint";
 import { jakartaDateKey, PRODUCT_CATEGORIES } from "@/lib/format";
 import {
   RAW_MATERIAL_CATEGORIES,
@@ -1489,6 +1490,22 @@ export const productionBatchCreateSchema = z.object({
 /** Alasan wajib saat batch produksi dibatalkan (void). */
 export const productionBatchVoidSchema = z.object({
   reason: reversalReason,
+});
+
+const pushEndpoint = z
+  .string()
+  .max(2048)
+  .refine(isAllowedPushEndpoint, "Layanan notifikasi browser tidak dikenal.");
+
+export const pushEndpointSchema = z.object({ endpoint: pushEndpoint });
+
+export const pushSubscriptionSchema = z.object({
+  endpoint: pushEndpoint,
+  keys: z.object({
+    // Kunci publik P-256 (65 byte) dan rahasia 16 byte dalam base64url.
+    p256dh: z.string().regex(/^[\w-]{87}$/),
+    auth: z.string().regex(/^[\w-]{22}$/),
+  }),
 });
 
 export type FieldErrors = Record<string, string>;

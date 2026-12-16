@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { LogOut, LoaderCircle } from "lucide-react";
 import { cn } from "@/lib/format";
+import { logoutDevice } from "@/lib/push-client";
 
 export function LogoutButton({
   className,
@@ -18,7 +19,7 @@ export function LogoutButton({
   async function handleLogout() {
     setLoading(true);
     try {
-      await fetch("/api/auth/logout", { method: "POST" });
+      await logoutDevice();
       router.replace("/login");
       router.refresh();
     } finally {

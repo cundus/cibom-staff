@@ -19,6 +19,9 @@ import { requireUser } from "@/lib/auth";
 import { formatDate } from "@/lib/format";
 import { formatPhone } from "@/lib/normalize";
 import { ROLE_LABELS, hasPermission } from "@/lib/permissions";
+import { vapidKeys } from "@/lib/web-push";
+import { canReceivePush } from "@/services/push-subscriptions";
+import { PushNotificationCard } from "./push-notification-card";
 
 export const metadata: Metadata = {
   title: "Profil",
@@ -128,6 +131,10 @@ export default async function ProfilePage() {
           </div>
         </div>
       </section>
+
+      {canReceivePush(user.role) ? (
+        <PushNotificationCard publicKey={vapidKeys().publicKey} />
+      ) : null}
 
       <section className="card p-4 sm:p-5">
         <h3 className="font-display text-base font-bold text-ink">

@@ -3,6 +3,8 @@
  * Server Component maupun Client Component (`app-shell.tsx`).
  */
 
+import type { Permission } from "@/lib/permissions";
+
 /** Href menu yang memiliki badge antrian; dipakai query, shell, dan test. */
 export const NAV_BADGE_HREFS = {
   expenses: "/admin/persetujuan/pengeluaran",
@@ -14,6 +16,13 @@ export const NAV_BADGE_HREFS = {
   outletRequests: "/admin/produksi/permintaan-gerobak",
   staffRegistrations: "/admin/staff",
 } as const;
+
+/** Cukup salah satu izin ini untuk melihat angka merah di menu. */
+export const NAV_BADGE_PERMISSIONS: readonly Permission[] = [
+  "approvals:manage",
+  "users:manage_staff",
+  "inventory:manage",
+];
 
 /**
  * Format angka badge untuk ditampilkan. Nilai `<= 0` (atau tidak valid)

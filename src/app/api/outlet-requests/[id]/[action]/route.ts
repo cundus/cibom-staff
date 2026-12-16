@@ -7,6 +7,7 @@ import {
   withRouteErrors,
 } from "@/lib/api";
 import { requireApiPermission, requireApiPermissions } from "@/lib/auth";
+import { notifyAdmins } from "@/lib/notify-admins";
 import {
   isUuid,
   kitchenRequestReasonSchema,
@@ -14,6 +15,7 @@ import {
   outletRequestResolveSchema,
   outletRequestSendSchema,
 } from "@/lib/validation";
+import { deliveryDiscrepancyNotification } from "@/services/admin-notifications";
 import {
   receiveOutletDelivery,
   rejectOutletRequest,
@@ -73,9 +75,9 @@ export const POST = withRouteErrors(async function POST(
       if (!parsed.success || parsed.data.requestId !== id) {
         return apiError("Periksa kembali jumlah barang yang diterima.", 400);
       }
-      return NextResponse.json({
-        request: await receiveOutletDelivery(parsed.data, actorId),
-      });
+      const received = await receiveOutletDelivery(parsed.data, actorId);
+      notifyAdmins(auth.user, () => deliveryDiscrepancyNotification(id));
+      return NextResponse.json({ request: received });
     }
 
     const parsed = kitchenRequestReasonSchema.safeParse(body);

@@ -6,7 +6,9 @@ import {
   withRouteErrors,
 } from "@/lib/api";
 import { requireApiPermission } from "@/lib/auth";
+import { notifyAdmins } from "@/lib/notify-admins";
 import { kitchenRequestCreateSchema } from "@/lib/validation";
+import { kitchenRequestNotification } from "@/services/admin-notifications";
 import { createKitchenRequest } from "@/services/kitchen-requests";
 
 export const POST = withRouteErrors(async function POST(request: Request) {
@@ -19,6 +21,7 @@ export const POST = withRouteErrors(async function POST(request: Request) {
   }
   try {
     const created = await createKitchenRequest(parsed.data, auth.user.id);
+    notifyAdmins(auth.user, () => kitchenRequestNotification(created.id));
     return NextResponse.json({ request: created }, { status: 201 });
   } catch (error) {
     return handleRouteError(error);

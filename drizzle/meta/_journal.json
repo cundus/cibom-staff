@@ -309,6 +309,13 @@
       "when": 1797393819014,
       "tag": "0043_stok_gudang_boleh_minus",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1797426438470,
+      "tag": "0044_notifikasi_hp",
+      "breakpoints": true
     }
   ]
 }

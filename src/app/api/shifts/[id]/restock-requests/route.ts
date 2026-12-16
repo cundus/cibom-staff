@@ -7,7 +7,9 @@ import {
   withRouteErrors,
 } from "@/lib/api";
 import { requireApiPermission } from "@/lib/auth";
+import { notifyAdmins } from "@/lib/notify-admins";
 import { isUuid, restockRequestCreateSchema } from "@/lib/validation";
+import { restockRequestNotification } from "@/services/admin-notifications";
 import { createRestockRequest } from "@/services/restock";
 
 /** Staff meminta restock untuk shift OPEN miliknya (H05). */
@@ -31,6 +33,9 @@ export const POST = withRouteErrors(async function POST(
       shiftId,
       parsed.data,
       auth.user.id,
+    );
+    notifyAdmins(auth.user, () =>
+      restockRequestNotification(restockRequest.id),
     );
     return NextResponse.json({ restockRequest }, { status: 201 });
   } catch (error) {

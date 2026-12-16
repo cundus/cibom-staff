@@ -20,8 +20,9 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { useNavBadges } from "@/components/use-nav-badges";
 import { cn } from "@/lib/format";
-import { formatBadgeCount } from "@/lib/nav-badges";
+import { NAV_BADGE_PERMISSIONS, formatBadgeCount } from "@/lib/nav-badges";
 import {
   getMobileNavForRole,
   getNavForRole,
@@ -33,9 +34,11 @@ import {
 } from "@/lib/navigation";
 import {
   ROLE_LABELS,
+  hasAnyPermission,
   hasPermission,
   type Permission,
 } from "@/lib/permissions";
+import { syncPush } from "@/lib/push-client";
 
 export type ShellUser = {
   id: string;
@@ -203,7 +206,7 @@ function writeSidebarMenu(href: string, nextExpanded: boolean) {
 export function AppShell({
   user,
   todayLabel,
-  navBadges,
+  navBadges: initialNavBadges,
   children,
 }: {
   user: ShellUser;
@@ -233,6 +236,10 @@ export function AppShell({
     user.role,
     "admin:dashboard",
     user.permissions,
+  );
+  const navBadges = useNavBadges(
+    initialNavBadges,
+    hasAnyPermission(user.role, NAV_BADGE_PERMISSIONS, user.permissions),
   );
   const groups = getNavForRole(user.role, user.permissions);
   const badgeCount = (href: string) => {
@@ -276,6 +283,11 @@ export function AppShell({
     Boolean(item.children?.some((child) => isNavActive(child, pathname)));
   const focusedFlow =
     pathname === "/shift" || pathname.startsWith("/shift/");
+
+  // Pastikan notifikasi di perangkat ini milik akun yang sedang login.
+  useEffect(() => {
+    syncPush().catch(() => {});
+  }, [user.id]);
 
   // Shortcut Ctrl+B / Cmd+B untuk toggle sidebar desktop.
   useEffect(() => {

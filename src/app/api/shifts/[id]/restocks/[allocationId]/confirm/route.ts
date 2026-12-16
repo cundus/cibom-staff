@@ -7,7 +7,9 @@ import {
   withRouteErrors,
 } from "@/lib/api";
 import { requireApiPermission } from "@/lib/auth";
+import { notifyAdmins } from "@/lib/notify-admins";
 import { isUuid, restockConfirmSchema } from "@/lib/validation";
+import { allocationDiscrepancyNotification } from "@/services/admin-notifications";
 import { confirmRestockAllocation } from "@/services/restock";
 
 /** Staff mengonfirmasi terima kiriman restock (H05). */
@@ -33,6 +35,9 @@ export const POST = withRouteErrors(async function POST(
       allocationId,
       parsed.data,
       auth.user.id,
+    );
+    notifyAdmins(auth.user, () =>
+      allocationDiscrepancyNotification(allocationId),
     );
     return NextResponse.json(result);
   } catch (error) {

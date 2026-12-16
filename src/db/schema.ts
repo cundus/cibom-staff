@@ -263,6 +263,36 @@ export const staffRegistrations = pgTable(
 );
 
 /**
+ * HP atau browser yang mengaktifkan notifikasi. `sessionVersion` disalin dari
+ * user supaya reset password atau "keluarkan dari semua perangkat" otomatis
+ * menghentikan notifikasi di perangkat lama.
+ */
+export const pushSubscriptions = pgTable(
+  "push_subscriptions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** Alamat kirim rahasia dari layanan push browser; satu per perangkat. */
+    endpoint: text("endpoint").notNull(),
+    p256dh: text("p256dh").notNull(),
+    auth: text("auth").notNull(),
+    sessionVersion: integer("session_version").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("push_subscriptions_endpoint_unique").on(table.endpoint),
+    index("push_subscriptions_user_idx").on(table.userId),
+  ],
+);
+
+/**
  * Data pribadi karyawan dari form `/data-karyawan`. Hanya owner yang boleh
  * membacanya. `userId` terisi bila orangnya sudah punya akun aplikasi.
  */
