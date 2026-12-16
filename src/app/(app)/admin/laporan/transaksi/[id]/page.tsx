@@ -5,13 +5,12 @@ import {
   ArrowLeft,
   ArrowUpRight,
   Ban,
-  Banknote,
   CalendarClock,
-  QrCode,
   Store,
   StickyNote,
 } from "lucide-react";
 import { PrintButton } from "@/components/print-button";
+import { PaymentKindIcon, paymentLabel } from "@/components/payment-kind-badge";
 import { PaymentMethodChangeBadge } from "@/components/payment-method-change-badge";
 import { ProofThumbnail } from "@/components/proof-thumbnail";
 import { ReversalBadge } from "@/components/reversal-badge";
@@ -28,7 +27,11 @@ import {
   formatTime,
 } from "@/lib/format";
 import { isUuid } from "@/lib/validation";
-import { lastPaymentMethodChangeDirection } from "@/lib/payment-method";
+import {
+  lastPaymentMethodChangeDirection,
+  nonCashPartOf,
+  paymentKind,
+} from "@/lib/payment-method";
 import { getTransactionDetail } from "@/queries";
 import { QRIS_STATUS_LABELS } from "@/services/reports";
 import { ReopenQrisReviewActions } from "@/app/(app)/admin/persetujuan/qris/reopen-actions";
@@ -67,6 +70,8 @@ export default async function ReportTransactionDetailPage({
   // Kembali ke daftar dengan filter, pencarian, dan halaman yang sama.
   const backHref = tableHref(LIST_PATHNAME, query, {});
   const isCash = trx.paymentMethod === "CASH";
+  const kind = paymentKind(trx);
+  const nonCashAmount = nonCashPartOf(trx);
 
   return (
     <div className="space-y-5 animate-fade-up sm:space-y-6">
@@ -101,16 +106,14 @@ export default async function ReportTransactionDetailPage({
             {trx.invoiceNumber}
           </h1>
           <Badge tone={isCash ? "neutral" : "success"}>
-            {isCash ? (
-              <Banknote className="size-3" />
-            ) : (
-              <QrCode className="size-3" />
-            )}
-            {isCash ? "Tunai" : "QRIS"}
+            <PaymentKindIcon kind={kind} className="size-3" />
+            {paymentLabel(trx)}
           </Badge>
           <PaymentMethodChangeBadge
             originalPaymentMethod={trx.originalPaymentMethod}
             paymentMethod={trx.paymentMethod}
+            splitCashAmount={trx.splitCashAmount}
+            changedFrom={trx.paymentMethodChangedFrom}
             changedAt={trx.paymentMethodChangedAt}
             reason={trx.paymentMethodChangeReason}
             changeCount={trx.paymentMethodChangeCount}
@@ -182,6 +185,22 @@ export default async function ReportTransactionDetailPage({
               </>
             ) : (
               <div className="space-y-1.5 text-sm">
+                {kind === "SPLIT" ? (
+                  <>
+                    <div className="flex items-center justify-between text-muted-foreground">
+                      <span>Dibayar tunai</span>
+                      <span className="font-semibold text-ink">
+                        {formatRupiah(trx.splitCashAmount)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-muted-foreground">
+                      <span>Dibayar {trx.paymentMethodName ?? "QRIS"}</span>
+                      <span className="font-semibold text-ink">
+                        {formatRupiah(nonCashAmount)}
+                      </span>
+                    </div>
+                  </>
+                ) : null}
                 <div className="flex items-center justify-between text-muted-foreground">
                   <span>Referensi QRIS</span>
                   <span className="font-semibold text-ink">
@@ -246,7 +265,7 @@ export default async function ReportTransactionDetailPage({
                     <QrisReviewActions
                       transactionId={trx.id}
                       invoiceNumber={trx.invoiceNumber}
-                      total={trx.total}
+                      total={nonCashAmount}
                       initialReference={trx.qrisReference}
                       qrisPhotoKey={trx.qrisPhotoKey}
                     />
@@ -268,7 +287,7 @@ export default async function ReportTransactionDetailPage({
                       <ReopenQrisReviewActions
                         transactionId={trx.id}
                         invoiceNumber={trx.invoiceNumber}
-                        total={trx.total}
+                        total={nonCashAmount}
                       />
                     )}
                   </div>
@@ -281,11 +300,12 @@ export default async function ReportTransactionDetailPage({
             <div className="border-t border-line/80 bg-[#fffaf3] px-4 py-3 text-xs sm:px-5">
               <p className="font-bold text-[#8a6107]">Diubah staff</p>
               <p className="mt-0.5 text-muted-foreground">
-                {lastPaymentMethodChangeDirection(
-                  trx.originalPaymentMethod,
-                  trx.paymentMethod,
-                  trx.paymentMethodChangeCount,
-                )}{" "}
+                {lastPaymentMethodChangeDirection({
+                  original: trx.originalPaymentMethod,
+                  current: kind,
+                  changedFrom: trx.paymentMethodChangedFrom,
+                  changeCount: trx.paymentMethodChangeCount,
+                })}{" "}
                 · {formatDateTime(trx.paymentMethodChangedAt)}
                 {trx.paymentMethodChangedByName
                   ? ` · ${trx.paymentMethodChangedByName}`

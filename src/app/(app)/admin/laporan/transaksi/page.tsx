@@ -2,6 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ReceiptText, TriangleAlert } from "lucide-react";
 import { DataTable, type DataTableColumn } from "@/components/data-table";
+import {
+  paymentLabel,
+  SplitPaymentBreakdown,
+} from "@/components/payment-kind-badge";
 import { PaymentMethodChangeBadge } from "@/components/payment-method-change-badge";
 import { ReportDetailPage } from "@/components/report-page";
 import { Badge } from "@/components/ui/badge";
@@ -55,6 +59,8 @@ const columns: DataTableColumn<TransactionRow>[] = [
           <PaymentMethodChangeBadge
             originalPaymentMethod={trx.originalPaymentMethod}
             paymentMethod={trx.paymentMethod}
+            splitCashAmount={trx.splitCashAmount}
+            changedFrom={trx.paymentMethodChangedFrom}
             changedAt={trx.paymentMethodChangedAt}
             reason={trx.paymentMethodChangeReason}
             changeCount={trx.paymentMethodChangeCount}
@@ -105,8 +111,12 @@ const columns: DataTableColumn<TransactionRow>[] = [
             }
             className="px-1.5 py-0.5 text-xs"
           >
-            QRIS
+            {paymentLabel(trx)}
           </Badge>
+          <SplitPaymentBreakdown
+            payment={trx}
+            className="block w-28 text-xs whitespace-normal text-muted-foreground"
+          />
           {trx.qrisStatus && trx.qrisStatus !== "VERIFIED" ? (
             <span className="text-xs text-muted-foreground">
               {QRIS_STATUS_LABELS[trx.qrisStatus]}
@@ -125,7 +135,16 @@ const columns: DataTableColumn<TransactionRow>[] = [
     sortKey: "total",
     sortFirst: "desc",
     align: "right",
-    cell: (trx) => <span className="font-bold">{formatRupiah(trx.total)}</span>,
+    cell: (trx) => (
+      <>
+        <span className="font-bold">{formatRupiah(trx.amount)}</span>
+        {trx.amount !== trx.total ? (
+          <span className="block text-xs text-muted-foreground">
+            dari {formatRupiah(trx.total)}
+          </span>
+        ) : null}
+      </>
+    ),
   },
 ];
 
@@ -158,7 +177,14 @@ export default async function ReportTransactionsPage({
     { label: "Semua", value: null },
     { label: "Tunai", value: "CASH" },
     { label: "QRIS", value: "QRIS" },
+    { label: "Campur", value: "SPLIT" },
   ];
+  const totalLabel =
+    method === "CASH"
+      ? "uang tunai"
+      : method === "QRIS"
+        ? "uang non-tunai"
+        : "total";
 
   return (
     <ReportDetailPage
@@ -171,7 +197,7 @@ export default async function ReportTransactionsPage({
     >
       <DataTable
         title="Daftar transaksi"
-        description={`${total} transaksi · total ${formatRupiah(totalAmount)}`}
+        description={`${total} transaksi · ${totalLabel} ${formatRupiah(totalAmount)}`}
         actions={
           <div className="flex rounded-full border border-line bg-white p-0.5">
             {methodTabs.map((tab) => {

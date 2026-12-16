@@ -1369,6 +1369,12 @@ export const transactions = pgTable(
     paymentFeeBps: integer("payment_fee_bps").notNull().default(0),
     paymentFeeAmount: integer("payment_fee_amount").notNull().default(0),
     total: integer("total").notNull(),
+    /**
+     * Bagian tunai pada bayar campur (tunai + satu metode non-tunai). Transaksi
+     * campur disimpan sebagai `QRIS` dengan nilai ini > 0; sisanya
+     * (`total - splitCashAmount`) non-tunai. Transaksi biasa selalu 0.
+     */
+    splitCashAmount: integer("split_cash_amount").notNull().default(0),
     cashReceived: integer("cash_received").notNull(),
     changeAmount: integer("change_amount").notNull().default(0),
     /** Nomor referensi / RRN pembayaran QRIS (opsional saat kasir input, ditandai bila kosong). */
@@ -1394,6 +1400,14 @@ export const transactions = pgTable(
      * diisi sekali saat perubahan pertama dan tidak ditimpa perubahan berikutnya.
      */
     originalPaymentMethod: paymentMethodEnum("original_payment_method"),
+    /** Bagian tunai saat transaksi pertama dicatat, bila awalnya bayar campur. */
+    originalSplitCashAmount: integer("original_split_cash_amount")
+      .notNull()
+      .default(0),
+    /** Cara bayar tepat sebelum koreksi terakhir (`CASH`/`QRIS`/`SPLIT`). */
+    paymentMethodChangedFrom: text("payment_method_changed_from").$type<
+      "CASH" | "QRIS" | "SPLIT"
+    >(),
     paymentMethodChangedAt: timestamp("payment_method_changed_at", {
       withTimezone: true,
     }),
@@ -1431,6 +1445,18 @@ export const transactions = pgTable(
       .on(table.createdAt)
       .where(sql`${table.qrisStatus} = 'PENDING'`),
     check("transactions_total_positive", sql`${table.total} > 0`),
+    check(
+      "transactions_split_cash_valid",
+      sql`${table.splitCashAmount} = 0 or (${table.splitCashAmount} > 0 and ${table.splitCashAmount} < ${table.total} and ${table.paymentMethod} = 'QRIS')`,
+    ),
+    check(
+      "transactions_original_split_cash_valid",
+      sql`${table.originalSplitCashAmount} = 0 or (${table.originalSplitCashAmount} > 0 and ${table.originalSplitCashAmount} < ${table.total} and ${table.originalPaymentMethod} = 'QRIS')`,
+    ),
+    check(
+      "transactions_payment_changed_from_valid",
+      sql`${table.paymentMethodChangedFrom} is null or ${table.paymentMethodChangedFrom} in ('CASH', 'QRIS', 'SPLIT')`,
+    ),
     check(
       "transactions_cash_covers_total",
       sql`${table.cashReceived} >= ${table.total}`,

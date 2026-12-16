@@ -92,6 +92,19 @@ export function transactionConditions(filters: DateFilter) {
   return and(...clauses);
 }
 
+/**
+ * Bagian transaksi yang benar-benar masuk laci: seluruh total untuk tunai,
+ * hanya bagian tunai untuk bayar campur. Semua hitungan kas WAJIB memakai ini,
+ * bukan `total` yang difilter `CASH`.
+ */
+export const cashPortion = sql<number>`(case when ${transactions.paymentMethod} = 'CASH' then ${transactions.total} else ${transactions.splitCashAmount} end)`;
+
+/**
+ * Bagian transaksi yang masuk rekening (QRIS/non-tunai). Semua hitungan
+ * rekonsiliasi QRIS WAJIB memakai ini. `cashPortion + nonCashPortion = total`.
+ */
+export const nonCashPortion = sql<number>`(case when ${transactions.paymentMethod} = 'CASH' then 0 else ${transactions.total} - ${transactions.splitCashAmount} end)`;
+
 /** Kolom agregat omzet (total, tunai, QRIS, jumlah transaksi) dari tabel transaksi. */
 export const salesSumColumns = {
   totalSales:
@@ -99,11 +112,11 @@ export const salesSumColumns = {
       Number,
     ),
   totalCashSales:
-    sql<number>`coalesce(sum(${transactions.total}) filter (where ${countedTransaction} and ${transactions.paymentMethod} = 'CASH'), 0)`.mapWith(
+    sql<number>`coalesce(sum(${cashPortion}) filter (where ${countedTransaction}), 0)`.mapWith(
       Number,
     ),
   totalQrisSales:
-    sql<number>`coalesce(sum(${transactions.total}) filter (where ${countedTransaction} and ${transactions.paymentMethod} = 'QRIS'), 0)`.mapWith(
+    sql<number>`coalesce(sum(${nonCashPortion}) filter (where ${countedTransaction}), 0)`.mapWith(
       Number,
     ),
   totalTransactions:
@@ -132,8 +145,9 @@ export const missingQrisReference = sql`${transactions.paymentMethod} = 'QRIS' a
 export const disputedQris = sql`${transactions.paymentMethod} = 'QRIS' and ${transactions.qrisStatus} = 'DISPUTED' and ${countedTransaction}`;
 
 /**
- * Jumlah transaksi dalam satu shift yang saat ini berstatus hasil koreksi
- * `CASH → QRIS` (H06). Dipakai untuk penanda anomali > 3 transaksi.
+ * Jumlah transaksi dalam satu shift yang uang tunainya berkurang akibat
+ * koreksi staff (H06): Tunai → QRIS, Tunai → campur, campur → QRIS, atau
+ * bagian tunai campur dikecilkan. Dipakai untuk penanda anomali > 3 transaksi.
  */
 export const cashToQrisChangeCount =
-  sql<number>`(select count(*) from ${transactions} where ${transactions.shiftId} = ${shifts.id} and ${transactions.originalPaymentMethod} = 'CASH' and ${transactions.paymentMethod} = 'QRIS')`;
+  sql<number>`(select count(*) from ${transactions} where ${transactions.shiftId} = ${shifts.id} and ${transactions.originalPaymentMethod} is not null and (case when ${transactions.originalPaymentMethod} = 'CASH' then ${transactions.total} else ${transactions.originalSplitCashAmount} end) > ${cashPortion})`;

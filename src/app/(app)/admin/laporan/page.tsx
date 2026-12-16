@@ -20,6 +20,7 @@ import {
   ReportFilterBar,
   ReportMobileNav,
 } from "@/components/report-page";
+import { paymentLabel } from "@/components/payment-kind-badge";
 import { Avatar } from "@/components/ui/avatar";
 import { ReversalBadge } from "@/components/reversal-badge";
 import { Badge } from "@/components/ui/badge";
@@ -664,7 +665,7 @@ export default async function ReportsPage({
                         {formatRupiah(transaction.total)}
                       </p>
                       <p className="mt-0.5 text-xs text-muted-foreground">
-                        {transaction.paymentMethod}
+                        {paymentLabel(transaction)}
                       </p>
                     </div>
                   </div>

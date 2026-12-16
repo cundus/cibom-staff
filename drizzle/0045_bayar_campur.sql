@@ -1,0 +1,6 @@
+ALTER TABLE "transactions" ADD COLUMN "split_cash_amount" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
+ALTER TABLE "transactions" ADD COLUMN "original_split_cash_amount" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
+ALTER TABLE "transactions" ADD COLUMN "payment_method_changed_from" text;--> statement-breakpoint
+ALTER TABLE "transactions" ADD CONSTRAINT "transactions_split_cash_valid" CHECK ("transactions"."split_cash_amount" = 0 or ("transactions"."split_cash_amount" > 0 and "transactions"."split_cash_amount" < "transactions"."total" and "transactions"."payment_method" = 'QRIS'));--> statement-breakpoint
+ALTER TABLE "transactions" ADD CONSTRAINT "transactions_original_split_cash_valid" CHECK ("transactions"."original_split_cash_amount" = 0 or ("transactions"."original_split_cash_amount" > 0 and "transactions"."original_split_cash_amount" < "transactions"."total" and "transactions"."original_payment_method" = 'QRIS'));--> statement-breakpoint
+ALTER TABLE "transactions" ADD CONSTRAINT "transactions_payment_changed_from_valid" CHECK ("transactions"."payment_method_changed_from" is null or "transactions"."payment_method_changed_from" in ('CASH', 'QRIS', 'SPLIT'));

@@ -2,6 +2,7 @@ import {
   and,
   desc,
   eq,
+  gt,
   gte,
   ilike,
   inArray,
@@ -35,6 +36,7 @@ import { soldProductKey, soldProductName } from "./sales";
 import {
   approvedExpense,
   branchUnitCondition,
+  cashPortion,
   cashToQrisChangeCount,
   countedExpense,
   countedTransaction,
@@ -42,6 +44,7 @@ import {
   expenseCreatorId,
   likePattern,
   missingQrisReference,
+  nonCashPortion,
   salesSumColumns,
   shiftHasMember,
   shiftStaffNames,
@@ -546,7 +549,11 @@ export async function listReportExpenses(
   };
 }
 
-export const PAYMENT_METHODS = ["CASH", "QRIS"] as const;
+/**
+ * Filter cara bayar di laporan. `CASH` dan `QRIS` ikut memuat transaksi
+ * campur (karena sebagian uangnya memang di sana); `SPLIT` hanya campur.
+ */
+export const PAYMENT_METHODS = ["CASH", "QRIS", "SPLIT"] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
 export const QRIS_STATUSES = ["PENDING", "VERIFIED", "DISPUTED"] as const;
@@ -584,8 +591,12 @@ export async function listReportTransactions(
     businessUnitId: filters.businessUnitId,
   });
   if (base) clauses.push(base);
-  if (filters.paymentMethod) {
-    clauses.push(eq(transactions.paymentMethod, filters.paymentMethod));
+  if (filters.paymentMethod === "SPLIT") {
+    clauses.push(gt(transactions.splitCashAmount, 0));
+  } else if (filters.paymentMethod === "CASH") {
+    clauses.push(sql`${cashPortion} > 0`);
+  } else if (filters.paymentMethod === "QRIS") {
+    clauses.push(eq(transactions.paymentMethod, "QRIS"));
   }
   if (filters.qrisStatus) {
     clauses.push(
@@ -609,10 +620,20 @@ export async function listReportTransactions(
   }
   const where = and(...clauses);
   const itemCount = sql<number>`(select coalesce(sum(${transactionItems.quantity}), 0) from ${transactionItems} where ${transactionItems.transactionId} = ${transactions.id})`;
-  const sortExpressions: Record<ReportTransactionSortKey, AnyPgColumn> = {
+  // Nominal yang sesuai filter: bagian tunai, bagian non-tunai, atau total,
+  // supaya jumlah daftar selalu sama dengan kartu ringkasan Pembayaran.
+  const amount =
+    filters.paymentMethod === "CASH"
+      ? cashPortion
+      : filters.paymentMethod === "QRIS" ||
+          filters.qrisStatus ||
+          filters.missingRefOnly
+        ? nonCashPortion
+        : sql<number>`${transactions.total}`;
+  const sortExpressions: Record<ReportTransactionSortKey, SQL | AnyPgColumn> = {
     createdAt: transactions.createdAt,
     invoiceNumber: transactions.invoiceNumber,
-    total: transactions.total,
+    total: amount,
   };
 
   const [rows, [summary]] = await Promise.all([
@@ -626,6 +647,10 @@ export async function listReportTransactions(
         paymentMethodChangedAt: transactions.paymentMethodChangedAt,
         paymentMethodChangeReason: transactions.paymentMethodChangeReason,
         paymentMethodChangeCount: transactions.paymentMethodChangeCount,
+        paymentMethodChangedFrom: transactions.paymentMethodChangedFrom,
+        paymentMethodName: transactions.paymentMethodName,
+        splitCashAmount: transactions.splitCashAmount,
+        amount: amount.mapWith(Number),
         qrisReference: transactions.qrisReference,
         qrisPhotoKey: transactions.qrisPhotoKey,
         qrisStatus: transactions.qrisStatus,
@@ -650,8 +675,7 @@ export async function listReportTransactions(
     db
       .select({
         count: sql<number>`count(*)`.mapWith(Number),
-        amount:
-          sql<number>`coalesce(sum(${transactions.total}), 0)`.mapWith(Number),
+        amount: sql<number>`coalesce(sum(${amount}), 0)`.mapWith(Number),
       })
       .from(transactions)
       .innerJoin(users, eq(users.id, transactions.staffId))
@@ -686,14 +710,14 @@ export async function getQrisReconciliationSummary(filters: ReportFilters) {
     businessUnitId: filters.businessUnitId,
   });
   const sumWhere = (condition: SQL) =>
-    sql<number>`coalesce(sum(${transactions.total}) filter (where ${condition}), 0)`.mapWith(Number);
+    sql<number>`coalesce(sum(${nonCashPortion}) filter (where ${condition}), 0)`.mapWith(Number);
   const countWhere = (condition: SQL) =>
     sql<number>`count(*) filter (where ${condition})`.mapWith(Number);
 
   const [row] = await db
     .select({
       totalCount: sql<number>`count(*)`.mapWith(Number),
-      totalAmount: sql<number>`coalesce(sum(${transactions.total}), 0)`.mapWith(Number),
+      totalAmount: sql<number>`coalesce(sum(${nonCashPortion}), 0)`.mapWith(Number),
       verifiedCount: countWhere(sql`${transactions.qrisStatus} = 'VERIFIED'`),
       verifiedAmount: sumWhere(sql`${transactions.qrisStatus} = 'VERIFIED'`),
       pendingCount: countWhere(sql`${transactions.qrisStatus} = 'PENDING'`),
@@ -918,13 +942,13 @@ export async function getShiftTotalsByStaff(filters: ReportFilters) {
 }
 
 /** Penjualan tunai live per shift (subquery kolom). */
-const shiftCashSales = sql<number>`(select coalesce(sum(${transactions.total}), 0) from ${transactions} where ${transactions.shiftId} = ${shifts.id} and ${transactions.paymentMethod} = 'CASH' and ${countedTransaction})`;
+const shiftCashSales = sql<number>`(select coalesce(sum(${cashPortion}), 0) from ${transactions} where ${transactions.shiftId} = ${shifts.id} and ${countedTransaction})`;
 
 /** Penjualan QRIS yang masih menunggu rekonsiliasi per shift. */
-const shiftPendingQrisSales = sql<number>`(select coalesce(sum(${transactions.total}), 0) from ${transactions} where ${transactions.shiftId} = ${shifts.id} and ${transactions.paymentMethod} = 'QRIS' and ${transactions.qrisStatus} = 'PENDING' and ${countedTransaction})`;
+const shiftPendingQrisSales = sql<number>`(select coalesce(sum(${nonCashPortion}), 0) from ${transactions} where ${transactions.shiftId} = ${shifts.id} and ${transactions.paymentMethod} = 'QRIS' and ${transactions.qrisStatus} = 'PENDING' and ${countedTransaction})`;
 
 /** Penjualan QRIS yang bermasalah/tidak masuk mutasi per shift. */
-const shiftDisputedQrisSales = sql<number>`(select coalesce(sum(${transactions.total}), 0) from ${transactions} where ${transactions.shiftId} = ${shifts.id} and ${disputedQris})`;
+const shiftDisputedQrisSales = sql<number>`(select coalesce(sum(${nonCashPortion}), 0) from ${transactions} where ${transactions.shiftId} = ${shifts.id} and ${disputedQris})`;
 
 export const REPORT_CASH_SORT_KEYS = [
   "openedAt",

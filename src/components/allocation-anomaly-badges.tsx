@@ -64,7 +64,7 @@ export function AllocationAnomalyBadges({
       {showPaymentChangeAnomaly ? (
         <Badge tone="danger" className="px-1.5 py-0.5 text-xs">
           <TriangleAlert className="size-2.5" />
-          {cashToQrisChangeCount}× CASH → QRIS
+          {cashToQrisChangeCount}× tunai dikurangi
         </Badge>
       ) : null}
     </span>

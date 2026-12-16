@@ -986,6 +986,16 @@ export const transactionSchema = z.object({
     .int("Nominal harus bilangan bulat")
     .min(0, "Nominal tidak boleh negatif")
     .max(500_000_000),
+  /**
+   * Bagian tunai pada bayar campur (tunai + satu metode non-tunai). Sisanya
+   * otomatis non-tunai; batas terhadap total dicek service.
+   */
+  splitCashAmount: z
+    .number()
+    .int("Nominal harus bilangan bulat")
+    .min(0, "Nominal tidak boleh negatif")
+    .max(500_000_000)
+    .default(0),
   qrisReference: z
     .string()
     .trim()
@@ -1004,12 +1014,24 @@ export const transactionSchema = z.object({
 
 /**
  * Koreksi metode bayar mandiri oleh staff pemilik shift (H06). Arah
- * ditentukan oleh `targetMethod`: ke QRIS wajib referensi + foto bukti,
- * ke tunai wajib nominal uang diterima.
+ * ditentukan oleh `targetMethod`: ke tunai wajib nominal uang diterima, ke
+ * campur (`SPLIT`) wajib bagian tunainya. Dari tunai ke QRIS/campur wajib
+ * referensi + foto bukti; itu dicek service karena bergantung metode asal.
  */
 export const changeSalePaymentMethodSchema = z
   .object({
-    targetMethod: z.enum(["CASH", "QRIS"], "Metode pembayaran tidak valid"),
+    targetMethod: z.enum(
+      ["CASH", "QRIS", "SPLIT"],
+      "Metode pembayaran tidak valid",
+    ),
+    /** Metode non-tunai tujuan; kosong = tetap memakai metode sekarang/QRIS. */
+    paymentMethodId: z.uuid("Metode pembayaran tidak valid").optional(),
+    splitCashAmount: z
+      .number()
+      .int("Nominal harus bilangan bulat")
+      .min(1, "Isi bagian yang dibayar tunai.")
+      .max(500_000_000)
+      .optional(),
     reason: z
       .string()
       .trim()
@@ -1034,25 +1056,17 @@ export const changeSalePaymentMethodSchema = z
       .optional(),
   })
   .superRefine((value, ctx) => {
-    if (value.targetMethod === "QRIS") {
-      if (!value.qrisReference) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["qrisReference"],
-          message: "Nomor referensi QRIS wajib diisi.",
-        });
-      }
-      if (!value.qrisPhotoKey) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["qrisPhotoKey"],
-          message: "Foto bukti QRIS wajib diunggah.",
-        });
-      }
-      return;
+    if (
+      value.targetMethod === "SPLIT" &&
+      value.splitCashAmount === undefined
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["splitCashAmount"],
+        message: "Isi bagian yang dibayar tunai.",
+      });
     }
-
-    if (value.cashReceived === undefined) {
+    if (value.targetMethod === "CASH" && value.cashReceived === undefined) {
       ctx.addIssue({
         code: "custom",
         path: ["cashReceived"],

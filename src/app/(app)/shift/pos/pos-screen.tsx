@@ -12,6 +12,7 @@ import {
   ChevronLeft,
   CircleAlert,
   Clock,
+  HandCoins,
   Minus,
   PackageOpen,
   PackagePlus,
@@ -33,13 +34,21 @@ import {
   ChangePaymentMethodDialog,
   type PaymentMethodCorrectionResult,
 } from "@/components/change-payment-method-dialog";
+import {
+  PaymentKindIcon,
+  paymentLabel,
+  SplitPaymentBreakdown,
+} from "@/components/payment-kind-badge";
 import { PaymentMethodChangeBadge } from "@/components/payment-method-change-badge";
 import { ProofUploadInput } from "@/components/proof-upload-input";
 import { countedExpenseTotal, ShiftExpenses } from "@/components/shift-expenses";
 import { calculateExpectedCash } from "@/lib/shift-cash";
 import {
   calculatePaymentFee,
+  cashPartOf,
   formatFeePercent,
+  nonCashPartOf,
+  paymentKind,
 } from "@/lib/payment-method";
 import {
   createHeldTransaction,
@@ -110,6 +119,7 @@ type ConfirmRestockResponse = {
 type SuccessPayment = {
   invoiceNumber: string;
   total: number;
+  splitCashAmount: number;
   paymentMethod: "CASH" | "QRIS";
   paymentMethodName?: string | null;
   cashReceived: number;
@@ -123,6 +133,7 @@ type SaleResponse = {
     id: string;
     invoiceNumber: string;
     total: number;
+    splitCashAmount: number;
     paymentMethod: "CASH" | "QRIS";
     paymentMethodId?: string | null;
     paymentMethodName?: string | null;
@@ -258,6 +269,16 @@ export function PosScreen({
       null,
     [paymentMethods, selectedPaymentMethodId],
   );
+  /** Bayar campur: sebagian tunai, sisanya lewat `selectedPaymentMethod`. */
+  const [splitMode, setSplitMode] = useState(false);
+  const [splitCash, setSplitCash] = useState(0);
+  const nonCashMethods = useMemo(
+    () => paymentMethods.filter((method) => method.kind !== "CASH"),
+    [paymentMethods],
+  );
+  const canSplit =
+    nonCashMethods.length > 0 &&
+    paymentMethods.some((method) => method.kind === "CASH");
   const requiresProofPhoto =
     paymentMethod === "QRIS" &&
     (selectedPaymentMethod ? selectedPaymentMethod.requireProofPhoto : true);
@@ -484,6 +505,8 @@ export function PosScreen({
         : "CASH",
     );
     setCashReceived(total);
+    setSplitMode(false);
+    setSplitCash(0);
     setQrisReference("");
     setQrisPhotoKey(null);
     setPaymentError(null);
@@ -491,8 +514,26 @@ export function PosScreen({
     setCartOpen(false);
   }
 
+  function startSplit() {
+    idempotencyKeyRef.current = null;
+    if (selectedPaymentMethod?.kind !== "NON_CASH") {
+      setSelectedPaymentMethodId(nonCashMethods[0]?.id ?? null);
+    }
+    setPaymentMethod("QRIS");
+    setSplitMode(true);
+    setPaymentError(null);
+  }
+
   async function handlePayment() {
     if (paying || itemCount === 0) return;
+    if (splitMode && !splitValid) {
+      setPaymentError(
+        splitCash >= total
+          ? "Bagian tunai harus kurang dari total. Kalau semuanya tunai, pilih Tunai."
+          : "Isi dulu bagian yang dibayar tunai.",
+      );
+      return;
+    }
     if (paymentMethod === "CASH" && cashReceived < total) {
       setPaymentError("Uang tunai yang diterima belum cukup.");
       return;
@@ -531,6 +572,7 @@ export function PosScreen({
           paymentMethodId: selectedPaymentMethod?.id ?? undefined,
           cashReceived:
             paymentMethod === "CASH" ? cashReceived : total,
+          splitCashAmount: splitMode ? splitCash : undefined,
           qrisReference:
             paymentMethod === "QRIS" && qrisReference.trim()
               ? qrisReference.trim()
@@ -551,7 +593,8 @@ export function PosScreen({
         idempotencyKeyRef.current = null;
       }
       setPaymentError(
-        result.fields?.qrisPhotoKey ??
+        result.fields?.splitCashAmount ??
+          result.fields?.qrisPhotoKey ??
           result.fields?.qrisReference ??
           result.error,
       );
@@ -568,7 +611,9 @@ export function PosScreen({
       staffName: me?.name ?? "",
       invoiceNumber: sale.transaction.invoiceNumber,
       paymentMethod: sale.transaction.paymentMethod,
+      paymentMethodName: sale.transaction.paymentMethodName ?? null,
       total: sale.transaction.total,
+      splitCashAmount: sale.transaction.splitCashAmount,
       cashReceived: sale.transaction.cashReceived,
       changeAmount: sale.transaction.changeAmount,
       qrisReference: sale.transaction.qrisReference,
@@ -579,6 +624,7 @@ export function PosScreen({
       paymentMethodChangedAt: null,
       paymentMethodChangeReason: null,
       paymentMethodChangeCount: 0,
+      paymentMethodChangedFrom: null,
       note: null,
       status: "COMPLETED",
       voidReason: null,
@@ -610,15 +656,9 @@ export function PosScreen({
       ...previous,
       totalSales: previous.totalSales + sale.transaction.total,
       totalCashSales:
-        previous.totalCashSales +
-        (sale.transaction.paymentMethod === "CASH"
-          ? sale.transaction.total
-          : 0),
+        previous.totalCashSales + cashPartOf(sale.transaction),
       totalQrisSales:
-        previous.totalQrisSales +
-        (sale.transaction.paymentMethod === "QRIS"
-          ? sale.transaction.total
-          : 0),
+        previous.totalQrisSales + nonCashPartOf(sale.transaction),
       totalTransactions: previous.totalTransactions + 1,
       totalItemsSold:
         previous.totalItemsSold +
@@ -632,7 +672,9 @@ export function PosScreen({
     setSuccessPayment({
       invoiceNumber: sale.transaction.invoiceNumber,
       total: sale.transaction.total,
+      splitCashAmount: sale.transaction.splitCashAmount,
       paymentMethod: sale.transaction.paymentMethod,
+      paymentMethodName: sale.transaction.paymentMethodName,
       cashReceived: sale.transaction.cashReceived,
       changeAmount: sale.transaction.changeAmount,
       qrisReference: sale.transaction.qrisReference,
@@ -793,6 +835,10 @@ export function PosScreen({
     ];
     return [...new Set(rounded)].slice(0, 6);
   }, [total]);
+  const splitValid = splitCash > 0 && splitCash < total;
+  const splitSuggestions = [5_000, 10_000, 20_000, 50_000, 100_000]
+    .filter((amount) => amount < total)
+    .slice(-3);
 
   return (
     <div className="min-h-dvh bg-canvas">
@@ -1284,9 +1330,7 @@ export function PosScreen({
                           </p>
                           <p className="mt-0.5 text-xs text-muted-foreground">
                             {formatTime(transaction.createdAt)} ·{" "}
-                            {transaction.paymentMethod === "CASH"
-                              ? "Tunai"
-                              : "QRIS"}
+                            {paymentLabel(transaction)}
                           </p>
                         </div>
                         <span className="shrink-0 text-xs font-bold text-ink">
@@ -1420,15 +1464,15 @@ export function PosScreen({
             disabled={
               itemCount === 0 ||
               (paymentMethod === "CASH" && cashReceived < total) ||
+              (splitMode && !splitValid) ||
               (requiresProofPhoto && !qrisPhotoKey) ||
               (requiresReference && !qrisReference.trim())
             }
           >
-            {paymentMethod === "CASH" ? (
-              <Banknote className="size-4.5" />
-            ) : (
-              <QrCode className="size-4.5" />
-            )}
+            <PaymentKindIcon
+              kind={splitMode ? "SPLIT" : paymentMethod}
+              className="size-4.5"
+            />
             Bayar {formatRupiah(total)}
           </Button>
         }
@@ -1450,7 +1494,8 @@ export function PosScreen({
             {paymentMethods.length > 0 ? (
               <div className="grid grid-cols-2 gap-2 rounded-xl bg-[#f6eee5] p-1">
                 {paymentMethods.map((method) => {
-                  const active = selectedPaymentMethod?.id === method.id;
+                  const active =
+                    !splitMode && selectedPaymentMethod?.id === method.id;
                   const Icon = method.kind === "CASH" ? Banknote : QrCode;
                   return (
                     <button
@@ -1458,6 +1503,7 @@ export function PosScreen({
                       type="button"
                       onClick={() => {
                         idempotencyKeyRef.current = null;
+                        setSplitMode(false);
                         setSelectedPaymentMethodId(method.id);
                         const nextKind =
                           method.kind === "CASH" ? "CASH" : "QRIS";
@@ -1480,6 +1526,29 @@ export function PosScreen({
                     </button>
                   );
                 })}
+                {canSplit ? (
+                  <button
+                    type="button"
+                    onClick={startSplit}
+                    aria-pressed={splitMode}
+                    className={cn(
+                      "flex min-h-11 items-center justify-center gap-2 rounded-lg px-2 text-sm font-semibold transition",
+                      paymentMethods.length % 2 === 0 && "col-span-2",
+                      splitMode
+                        ? "bg-white text-ink shadow-sm"
+                        : "text-muted-foreground hover:text-ink",
+                    )}
+                  >
+                    <HandCoins className="size-4 shrink-0" />
+                    <span className="truncate">
+                      Campur (tunai +{" "}
+                      {nonCashMethods.length === 1
+                        ? nonCashMethods[0].name
+                        : "non-tunai"}
+                      )
+                    </span>
+                  </button>
+                ) : null}
               </div>
             ) : (
               <div className="grid grid-cols-2 gap-2 rounded-xl bg-[#f6eee5] p-1">
@@ -1516,6 +1585,109 @@ export function PosScreen({
               </div>
             )}
           </div>
+
+          {splitMode ? (
+            <div className="space-y-3">
+              <div>
+                <label
+                  htmlFor="split-cash"
+                  className="mb-2 block text-sm font-semibold text-muted-foreground"
+                >
+                  Bagian yang dibayar tunai
+                </label>
+                <MoneyInput
+                  id="split-cash"
+                  value={splitCash}
+                  onValueChange={(value) => {
+                    idempotencyKeyRef.current = null;
+                    setSplitCash(value);
+                    setPaymentError(null);
+                  }}
+                  size="lg"
+                  autoFocus
+                />
+                {splitSuggestions.length > 0 ? (
+                  <div className="mt-2.5 grid grid-cols-3 gap-1.5">
+                    {splitSuggestions.map((amount) => (
+                      <button
+                        key={amount}
+                        type="button"
+                        onClick={() => {
+                          idempotencyKeyRef.current = null;
+                          setSplitCash(amount);
+                          setPaymentError(null);
+                        }}
+                        className={cn(
+                          "min-h-11 rounded-lg border px-1.5 py-2 text-xs font-semibold transition",
+                          splitCash === amount
+                            ? "border-brand bg-brand-soft text-brand-dark"
+                            : "border-line bg-white text-muted-foreground hover:border-[#d8c5b4]",
+                        )}
+                      >
+                        {formatRupiah(amount)}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+                <p className="mt-1.5 text-xs text-muted-foreground">
+                  Isi uang tunai yang masuk laci, setelah dikurangi kembalian.
+                </p>
+              </div>
+
+              {nonCashMethods.length > 1 ? (
+                <div>
+                  <p className="mb-2 text-sm font-semibold text-muted-foreground">
+                    Sisanya dibayar lewat
+                  </p>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {nonCashMethods.map((method) => (
+                      <button
+                        key={method.id}
+                        type="button"
+                        aria-pressed={selectedPaymentMethod?.id === method.id}
+                        onClick={() => {
+                          idempotencyKeyRef.current = null;
+                          setSelectedPaymentMethodId(method.id);
+                          setPaymentError(null);
+                        }}
+                        className={cn(
+                          "min-h-11 truncate rounded-lg border px-2 text-sm font-semibold transition",
+                          selectedPaymentMethod?.id === method.id
+                            ? "border-brand bg-brand-soft text-brand-dark"
+                            : "border-line bg-white text-muted-foreground hover:border-[#d8c5b4]",
+                        )}
+                      >
+                        {method.name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
+              <div
+                className={cn(
+                  "flex items-center justify-between gap-2 rounded-xl px-3.5 py-3",
+                  splitCash < total ? "bg-leaf-soft" : "bg-berry-soft",
+                )}
+              >
+                <span
+                  className={cn(
+                    "text-sm font-semibold",
+                    splitCash < total ? "text-leaf" : "text-berry",
+                  )}
+                >
+                  {splitCash < total
+                    ? `Sisa lewat ${selectedPaymentMethod?.name ?? "QRIS"}`
+                    : "Tunai harus kurang dari total"}
+                </span>
+                {splitCash < total ? (
+                  <span className="font-display text-lg font-extrabold text-leaf">
+                    {formatRupiah(total - splitCash)}
+                  </span>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
 
           {paymentMethod === "CASH" ? (
             <>
@@ -1612,7 +1784,7 @@ export function PosScreen({
                     {formatFeePercent(selectedPaymentMethod.feePercentBps)} (est.{" "}
                     {formatRupiah(
                       calculatePaymentFee(
-                        total,
+                        splitMode ? Math.max(0, total - splitCash) : total,
                         selectedPaymentMethod.feePercentBps,
                       ),
                     )}
@@ -1700,12 +1872,11 @@ export function PosScreen({
               {formatRupiah(successPayment.total)}
             </p>
             <div className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-[#f5ede4] px-2.5 py-1 text-xs font-semibold text-[#7d6552]">
-              {successPayment.paymentMethod === "CASH" ? (
-                <Banknote className="size-3" />
-              ) : (
-                <QrCode className="size-3" />
-              )}
-              {successPayment.paymentMethod === "CASH" ? "Tunai" : "QRIS"}
+              <PaymentKindIcon
+                kind={paymentKind(successPayment)}
+                className="size-3"
+              />
+              {paymentLabel(successPayment)}
             </div>
 
             <div className="mt-5 space-y-2 rounded-2xl bg-[#fff8ef] px-4 py-3.5 text-left">
@@ -1725,12 +1896,36 @@ export function PosScreen({
                   </div>
                 </>
               ) : (
-                <div className="flex items-center justify-between text-sm">
-                  <span className="text-muted-foreground">Referensi QRIS</span>
-                  <span className="font-semibold text-ink">
-                    {successPayment.qrisReference ?? "Belum diisi"}
-                  </span>
-                </div>
+                <>
+                  {paymentKind(successPayment) === "SPLIT" ? (
+                    <>
+                      <div className="flex items-center justify-between text-sm">
+                        <span className="text-muted-foreground">
+                          Tunai (masuk laci)
+                        </span>
+                        <span className="font-semibold text-ink">
+                          {formatRupiah(cashPartOf(successPayment))}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between text-sm">
+                        <span className="text-muted-foreground">
+                          {successPayment.paymentMethodName ?? "QRIS"}
+                        </span>
+                        <span className="font-semibold text-ink">
+                          {formatRupiah(nonCashPartOf(successPayment))}
+                        </span>
+                      </div>
+                    </>
+                  ) : null}
+                  <div className="flex items-center justify-between text-sm">
+                    <span className="text-muted-foreground">
+                      Referensi QRIS
+                    </span>
+                    <span className="font-semibold text-ink">
+                      {successPayment.qrisReference ?? "Belum diisi"}
+                    </span>
+                  </div>
+                </>
               )}
               <div className="flex items-center justify-between border-t border-dashed border-[#e4d4c4] pt-2 text-xs">
                 <span className="text-muted-foreground">No. invoice</span>
@@ -1780,6 +1975,10 @@ export function PosScreen({
                         : " · Tanpa ref"
                       : ""}
                   </p>
+                  <SplitPaymentBreakdown
+                    payment={transaction}
+                    className="mt-0.5 block text-xs text-muted-foreground"
+                  />
                   {transaction.status === "COMPLETED" ? (
                     <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                       <PaymentMethodChangeBadge
@@ -1787,6 +1986,8 @@ export function PosScreen({
                           transaction.originalPaymentMethod
                         }
                         paymentMethod={transaction.paymentMethod}
+                        splitCashAmount={transaction.splitCashAmount}
+                        changedFrom={transaction.paymentMethodChangedFrom}
                         changedAt={transaction.paymentMethodChangedAt}
                         reason={transaction.paymentMethodChangeReason}
                         changeCount={transaction.paymentMethodChangeCount}
@@ -1794,6 +1995,7 @@ export function PosScreen({
                       <ChangePaymentMethodDialog
                         shiftId={initialShift.id}
                         transaction={transaction}
+                        nonCashMethods={nonCashMethods}
                         onChanged={handlePaymentMethodChanged}
                       />
                     </div>
@@ -1804,7 +2006,7 @@ export function PosScreen({
                     {formatRupiah(transaction.total)}
                   </p>
                   <span className="mt-0.5 inline-flex rounded-full bg-[#f5ede4] px-1.5 py-0.5 text-xs font-bold text-[#816b59]">
-                    {transaction.paymentMethod === "CASH" ? "Tunai" : "QRIS"}
+                    {paymentLabel(transaction)}
                   </span>
                 </div>
               </div>

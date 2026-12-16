@@ -18,12 +18,14 @@ import { shiftTransactionPaging } from "@/lib/shift-transactions";
 import {
   approvedExpense,
   branchUnitCondition,
+  cashPortion,
   cashToQrisChangeCount,
   countedExpense,
   countedTransaction,
   disputedQris,
   expenseCreatorId,
   likePattern,
+  nonCashPortion,
   salesSumColumns,
   shiftHasActiveMember,
   shiftHasMember,
@@ -52,7 +54,11 @@ export type TransactionSummary = {
   staffName: string;
   invoiceNumber: string;
   paymentMethod: "CASH" | "QRIS";
+  /** Nama metode non-tunai, mis. "QRIS" atau "Transfer BCA". */
+  paymentMethodName: string | null;
   total: number;
+  /** Bagian tunai bila bayar campur; 0 untuk transaksi biasa. */
+  splitCashAmount: number;
   cashReceived: number;
   changeAmount: number;
   qrisReference: string | null;
@@ -63,6 +69,7 @@ export type TransactionSummary = {
   paymentMethodChangedAt: string | null;
   paymentMethodChangeReason: string | null;
   paymentMethodChangeCount: number;
+  paymentMethodChangedFrom: "CASH" | "QRIS" | "SPLIT" | null;
   note: string | null;
   status: "COMPLETED" | "VOID";
   voidReason: string | null;
@@ -90,11 +97,11 @@ export async function getShiftTotals(
       .select({
         ...salesSumColumns,
         pendingQrisSales:
-          sql<number>`coalesce(sum(${transactions.total}) filter (where ${countedTransaction} and ${transactions.paymentMethod} = 'QRIS' and ${transactions.qrisStatus} = 'PENDING'), 0)`.mapWith(
+          sql<number>`coalesce(sum(${nonCashPortion}) filter (where ${countedTransaction} and ${transactions.paymentMethod} = 'QRIS' and ${transactions.qrisStatus} = 'PENDING'), 0)`.mapWith(
             Number,
           ),
         disputedQrisSales:
-          sql<number>`coalesce(sum(${transactions.total}) filter (where ${disputedQris}), 0)`.mapWith(
+          sql<number>`coalesce(sum(${nonCashPortion}) filter (where ${disputedQris}), 0)`.mapWith(
             Number,
           ),
       })
@@ -151,7 +158,9 @@ async function getTransactionSummaries(
       staffName: users.name,
       invoiceNumber: transactions.invoiceNumber,
       paymentMethod: transactions.paymentMethod,
+      paymentMethodName: transactions.paymentMethodName,
       total: transactions.total,
+      splitCashAmount: transactions.splitCashAmount,
       cashReceived: transactions.cashReceived,
       changeAmount: transactions.changeAmount,
       qrisReference: transactions.qrisReference,
@@ -162,6 +171,7 @@ async function getTransactionSummaries(
       paymentMethodChangedAt: transactions.paymentMethodChangedAt,
       paymentMethodChangeReason: transactions.paymentMethodChangeReason,
       paymentMethodChangeCount: transactions.paymentMethodChangeCount,
+      paymentMethodChangedFrom: transactions.paymentMethodChangedFrom,
       note: transactions.note,
       status: transactions.status,
       voidReason: transactions.voidReason,
@@ -898,9 +908,9 @@ export async function listSettlementApprovals(
   businessUnitId?: string,
 ) {
   const settler = sql<string | null>`(select ${users.name} from ${users} where ${users.id} = ${shifts.settledById})`;
-  const cashSales = sql<number>`(select coalesce(sum(${transactions.total}), 0) from ${transactions} where ${transactions.shiftId} = ${shifts.id} and ${transactions.paymentMethod} = 'CASH' and ${countedTransaction})`;
-  const pendingQrisSales = sql<number>`(select coalesce(sum(${transactions.total}), 0) from ${transactions} where ${transactions.shiftId} = ${shifts.id} and ${transactions.paymentMethod} = 'QRIS' and ${transactions.qrisStatus} = 'PENDING' and ${countedTransaction})`;
-  const disputedQrisSales = sql<number>`(select coalesce(sum(${transactions.total}), 0) from ${transactions} where ${transactions.shiftId} = ${shifts.id} and ${disputedQris})`;
+  const cashSales = sql<number>`(select coalesce(sum(${cashPortion}), 0) from ${transactions} where ${transactions.shiftId} = ${shifts.id} and ${countedTransaction})`;
+  const pendingQrisSales = sql<number>`(select coalesce(sum(${nonCashPortion}), 0) from ${transactions} where ${transactions.shiftId} = ${shifts.id} and ${transactions.paymentMethod} = 'QRIS' and ${transactions.qrisStatus} = 'PENDING' and ${countedTransaction})`;
+  const disputedQrisSales = sql<number>`(select coalesce(sum(${nonCashPortion}), 0) from ${transactions} where ${transactions.shiftId} = ${shifts.id} and ${disputedQris})`;
   const totalExpenses = sql<number>`(select coalesce(sum(${shiftExpenses.amount}), 0) from ${shiftExpenses} where ${shiftExpenses.shiftId} = ${shifts.id} and ${countedExpense})`;
   const approvedExpenses = sql<number>`(select coalesce(sum(${shiftExpenses.amount}), 0) from ${shiftExpenses} where ${shiftExpenses.shiftId} = ${shifts.id} and ${approvedExpense})`;
   const stockVarianceItems = sql<number>`(select count(*) from ${shiftStock} where ${shiftStock.shiftId} = ${shifts.id} and ${shiftStock.physicalStock} is not null and (${shiftStock.physicalStock} + ${shiftStock.wasteQty}) <> (${shiftStock.openingStock} + ${shiftStock.restockedQty} - ${shiftStock.soldQty}))`;

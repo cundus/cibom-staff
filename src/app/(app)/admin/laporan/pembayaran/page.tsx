@@ -194,7 +194,12 @@ const qrisColumns: DataTableColumn<QrisRow>[] = [
           trx.qrisStatus === "DISPUTED" && "text-berry",
         )}
       >
-        {formatRupiah(trx.total)}
+        {formatRupiah(trx.amount)}
+        {trx.amount !== trx.total ? (
+          <span className="block text-xs font-normal text-muted-foreground">
+            campur, total {formatRupiah(trx.total)}
+          </span>
+        ) : null}
       </span>
     ),
   },
@@ -353,7 +358,7 @@ export default async function ReportPaymentsPage({
               Rincian per metode pembayaran
             </h2>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Berdasarkan master metode pembayaran, termasuk estimasi biaya admin (MDR).
+              Berdasarkan master metode pembayaran, termasuk estimasi biaya admin (MDR). Bayar campur dibagi ke dua metodenya.
             </p>
           </div>
           <div className="divide-y divide-line/70">
@@ -370,7 +375,16 @@ export default async function ReportPaymentsPage({
                       {item.kind === "CASH" ? "Tunai" : "Non-tunai"}
                     </Badge>
                     <span className="text-xs text-muted-foreground">
-                      {item.transactionCount} trx
+                      {[
+                        item.transactionCount > 0 || item.splitCount === 0
+                          ? `${item.transactionCount} trx`
+                          : null,
+                        item.splitCount > 0
+                          ? `bagian tunai ${item.splitCount} trx campur`
+                          : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" + ")}
                     </span>
                   </div>
                   <div className="text-right">

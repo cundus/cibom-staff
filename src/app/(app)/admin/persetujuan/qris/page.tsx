@@ -86,6 +86,8 @@ function baseColumns(): DataTableColumn<Row>[] {
             <PaymentMethodChangeBadge
               originalPaymentMethod={row.originalPaymentMethod}
               paymentMethod="QRIS"
+              splitCashAmount={row.splitCashAmount}
+              changedFrom={row.paymentMethodChangedFrom}
               changedAt={row.paymentMethodChangedAt}
               reason={row.paymentMethodChangeReason}
               changeCount={row.paymentMethodChangeCount}
@@ -153,7 +155,12 @@ function baseColumns(): DataTableColumn<Row>[] {
             row.qrisStatus === "DISPUTED" ? "text-berry" : "text-ink",
           )}
         >
-          {formatRupiah(row.total)}
+          {formatRupiah(row.nonCashAmount)}
+          {row.splitCashAmount > 0 ? (
+            <span className="block text-xs font-normal text-muted-foreground">
+              campur, total {formatRupiah(row.total)}
+            </span>
+          ) : null}
           {row.paymentFeeAmount > 0 ? (
             <span className="block text-xs font-normal text-muted-foreground">
               MDR {formatRupiah(row.paymentFeeAmount)}
@@ -228,7 +235,7 @@ export default async function QrisApprovalPage({
         <QrisReviewActions
           transactionId={row.id}
           invoiceNumber={row.invoiceNumber}
-          total={row.total}
+          total={row.nonCashAmount}
           initialReference={row.qrisReference}
           qrisPhotoKey={row.qrisPhotoKey}
         />
@@ -252,7 +259,7 @@ export default async function QrisApprovalPage({
           <ReopenQrisReviewActions
             transactionId={row.id}
             invoiceNumber={row.invoiceNumber}
-            total={row.total}
+            total={row.nonCashAmount}
           />
         ),
     });
@@ -348,7 +355,7 @@ export default async function QrisApprovalPage({
           <QrisBulkActions
             items={rows.map((row) => ({
               id: row.id,
-              total: row.total,
+              total: row.nonCashAmount,
               businessUnitName: row.businessUnitName,
             }))}
           />

@@ -14,6 +14,43 @@ export const PAYMENT_METHOD_LABELS = {
   QRIS: "QRIS",
 } as const;
 
+/**
+ * Cara bayar dari sudut pandang pengguna. `SPLIT` (bayar campur) disimpan
+ * sebagai `QRIS` dengan `splitCashAmount > 0`.
+ */
+export type PaymentKind = "CASH" | "QRIS" | "SPLIT";
+
+export const PAYMENT_KIND_LABELS: Record<PaymentKind, string> = {
+  CASH: "Tunai",
+  QRIS: "QRIS",
+  SPLIT: "Campur",
+};
+
+type PaymentParts = {
+  paymentMethod: "CASH" | "QRIS";
+  total: number;
+  splitCashAmount: number;
+};
+
+export function paymentKind(
+  payment: Pick<PaymentParts, "paymentMethod" | "splitCashAmount">,
+): PaymentKind {
+  if (payment.paymentMethod === "CASH") return "CASH";
+  return payment.splitCashAmount > 0 ? "SPLIT" : "QRIS";
+}
+
+/** Bagian transaksi yang masuk laci. Padanan SQL: `cashPortion`. */
+export function cashPartOf(payment: PaymentParts) {
+  return payment.paymentMethod === "CASH"
+    ? payment.total
+    : payment.splitCashAmount;
+}
+
+/** Bagian transaksi yang masuk rekening. Padanan SQL: `nonCashPortion`. */
+export function nonCashPartOf(payment: PaymentParts) {
+  return payment.total - cashPartOf(payment);
+}
+
 export const PAYMENT_METHOD_KIND_LABELS = {
   CASH: "Tunai",
   NON_CASH: "Non-tunai",
@@ -31,7 +68,7 @@ export function bpsToPercent(bps: number): number {
   return Math.round(bps) / 100;
 }
 
-/** Hitung nominal biaya admin / MDR dari total transaksi dan basis points. */
+/** Hitung nominal biaya admin / MDR dari bagian non-tunai dan basis points. */
 export function calculatePaymentFee(total: number, feePercentBps: number): number {
   if (!Number.isFinite(total) || total <= 0) return 0;
   if (!Number.isFinite(feePercentBps) || feePercentBps <= 0) return 0;
@@ -58,29 +95,29 @@ export function isPaymentCorrectionWindowOpen(
   return now - created <= PAYMENT_CORRECTION_WINDOW_MINUTES * 60 * 1000;
 }
 
-/** Arah perubahan metode yang bisa ditampilkan ke pengguna. */
-export function paymentMethodDirection(
-  original: "CASH" | "QRIS",
-  current: "CASH" | "QRIS",
-) {
-  return `${PAYMENT_METHOD_LABELS[original]} → ${PAYMENT_METHOD_LABELS[current]}`;
+/** Arah perubahan cara bayar yang bisa ditampilkan ke pengguna. */
+export function paymentMethodDirection(from: PaymentKind, to: PaymentKind) {
+  if (from === "SPLIT" && to === "SPLIT") return "Pembagian campur diubah";
+  return `${PAYMENT_KIND_LABELS[from]} → ${PAYMENT_KIND_LABELS[to]}`;
 }
 
 /**
- * Arah koreksi terakhir. Karena perubahan selalu bergantian antar dua metode,
- * jumlah perubahan yang genap berarti metode sebelum koreksi terakhir adalah
- * kebalikan metode asli transaksi.
+ * Arah koreksi terakhir. Data lama belum menyimpan `changedFrom`; saat itu
+ * perubahan selalu bergantian antar dua metode, jadi jumlah perubahan yang
+ * genap berarti metode sebelumnya adalah kebalikan metode asli.
  */
-export function lastPaymentMethodChangeDirection(
-  original: "CASH" | "QRIS",
-  current: "CASH" | "QRIS",
+export function lastPaymentMethodChangeDirection({
+  original,
+  current,
+  changedFrom,
   changeCount = 1,
-) {
-  const from =
-    changeCount % 2 === 0
-      ? original === "CASH"
-        ? "QRIS"
-        : "CASH"
-      : original;
+}: {
+  original: "CASH" | "QRIS";
+  current: PaymentKind;
+  changedFrom?: PaymentKind | null;
+  changeCount?: number;
+}) {
+  const opposite = original === "CASH" ? "QRIS" : "CASH";
+  const from = changedFrom ?? (changeCount % 2 === 0 ? opposite : original);
   return paymentMethodDirection(from, current);
 }

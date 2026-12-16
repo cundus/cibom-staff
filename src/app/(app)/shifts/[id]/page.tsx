@@ -19,12 +19,20 @@ import {
 import { ProofThumbnail } from "@/components/proof-thumbnail";
 import { ChangePaymentMethodDialog } from "@/components/change-payment-method-dialog";
 import { ForceCloseShiftDialog } from "@/components/force-close-shift-dialog";
+import {
+  PaymentKindIcon,
+  paymentLabel,
+  SplitPaymentBreakdown,
+} from "@/components/payment-kind-badge";
 import { PaymentMethodChangeBadge } from "@/components/payment-method-change-badge";
 import { ShiftExpenses } from "@/components/shift-expenses";
 import { AllocationAnomalyBadges } from "@/components/allocation-anomaly-badges";
 import { ReversalBadge } from "@/components/reversal-badge";
 import { calculateExpectedCash } from "@/lib/shift-cash";
-import { CASH_TO_QRIS_ANOMALY_THRESHOLD } from "@/lib/payment-method";
+import {
+  CASH_TO_QRIS_ANOMALY_THRESHOLD,
+  paymentKind,
+} from "@/lib/payment-method";
 import { PrintButton } from "@/components/print-button";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -257,8 +265,9 @@ export default async function ShiftDetailPage({
               Anomali perubahan metode bayar
             </p>
             <p className="mt-0.5 text-sm leading-relaxed text-berry">
-              Ada {shift.cashToQrisChangeCount} transaksi yang diubah dari Tunai
-              ke QRIS oleh staff di shift ini (batas wajar{" "}
+              Ada {shift.cashToQrisChangeCount} transaksi yang uang tunainya
+              dikurangi staff lewat ubah metode bayar (Tunai ke QRIS/campur) di
+              shift ini (batas wajar{" "}
               {CASH_TO_QRIS_ANOMALY_THRESHOLD}). Periksa alasan dan bukti
               QRIS-nya sebelum memverifikasi setoran.
             </p>
@@ -562,6 +571,8 @@ export default async function ShiftDetailPage({
                               transaction.originalPaymentMethod
                             }
                             paymentMethod={transaction.paymentMethod}
+                            splitCashAmount={transaction.splitCashAmount}
+                            changedFrom={transaction.paymentMethodChangedFrom}
                             changedAt={transaction.paymentMethodChangedAt}
                             reason={transaction.paymentMethodChangeReason}
                             changeCount={transaction.paymentMethodChangeCount}
@@ -624,15 +635,18 @@ export default async function ShiftDetailPage({
                               : "bg-sky-50 text-sky-700"
                           }`}
                         >
-                          {transaction.paymentMethod === "CASH" ? (
-                            <Banknote className="size-2.5" />
-                          ) : (
-                            <QrCode className="size-2.5" />
-                          )}
-                          {transaction.paymentMethod === "CASH" ? "Tunai" : "QRIS"}
+                          <PaymentKindIcon
+                            kind={paymentKind(transaction)}
+                            className="size-2.5"
+                          />
+                          {paymentLabel(transaction)}
                         </span>
                       </div>
                     </div>
+                    <SplitPaymentBreakdown
+                      payment={transaction}
+                      className="mt-1 block text-right text-xs text-muted-foreground"
+                    />
                     {transaction.paymentMethod === "CASH" &&
                     transaction.changeAmount > 0 ? (
                       <p className="mt-1 text-right text-xs text-muted-foreground">

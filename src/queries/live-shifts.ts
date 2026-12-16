@@ -13,7 +13,9 @@ import {
 import { CASH_TO_QRIS_ANOMALY_THRESHOLD } from "@/lib/payment-method";
 import {
   branchUnitCondition,
+  cashPortion,
   cashToQrisChangeCount as cashToQrisChangeCountSql,
+  nonCashPortion,
   shiftStaffNames,
 } from "./shared";
 
@@ -129,16 +131,14 @@ export async function getLiveOpenShifts(
             and ${stockAllocations.status} = 'PENDING'
         )`.mapWith(Number),
         cashSales: sql<number>`(
-          select coalesce(sum(${transactions.total}), 0) from ${transactions}
+          select coalesce(sum(${cashPortion}), 0) from ${transactions}
           where ${transactions.shiftId} = ${shifts.id}
             and ${transactions.status} = 'COMPLETED'
-            and ${transactions.paymentMethod} = 'CASH'
         )`.mapWith(Number),
         qrisSales: sql<number>`(
-          select coalesce(sum(${transactions.total}), 0) from ${transactions}
+          select coalesce(sum(${nonCashPortion}), 0) from ${transactions}
           where ${transactions.shiftId} = ${shifts.id}
             and ${transactions.status} = 'COMPLETED'
-            and ${transactions.paymentMethod} = 'QRIS'
         )`.mapWith(Number),
         totalSales: sql<number>`(
           select coalesce(sum(${transactions.total}), 0) from ${transactions}

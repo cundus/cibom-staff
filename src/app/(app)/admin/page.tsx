@@ -15,6 +15,7 @@ import {
   UsersRound,
   Wallet,
 } from "lucide-react";
+import { paymentLabel } from "@/components/payment-kind-badge";
 import { Avatar } from "@/components/ui/avatar";
 import { AllocationAnomalyBadges } from "@/components/allocation-anomaly-badges";
 import { BusinessUnitBadge } from "@/components/business-unit-badge";
@@ -376,7 +377,7 @@ export default async function AdminDashboardPage({
                       </p>
                     </div>
                     <span className="hidden rounded-full bg-[#f5ede4] px-2 py-0.5 text-xs font-bold text-[#816b59] min-[390px]:inline">
-                      {transaction.paymentMethod === "CASH" ? "Tunai" : "QRIS"}
+                      {paymentLabel(transaction)}
                     </span>
                     <p className="shrink-0 text-sm font-bold text-ink">
                       {formatRupiah(transaction.total)}

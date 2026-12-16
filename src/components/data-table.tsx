@@ -171,8 +171,8 @@ export function DataTable<T>({
       {hasHeader ? (
         <div className="flex flex-col gap-3 border-b border-line/80 px-4 py-3.5 sm:px-5">
           {title || description || actions ? (
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0 flex-1 basis-56">
                 {title ? (
                   <h2 className="font-display text-base font-bold text-ink">
                     {title}
@@ -185,7 +185,9 @@ export function DataTable<T>({
                 ) : null}
               </div>
               {actions ? (
-                <div className="flex shrink-0 items-center gap-2">{actions}</div>
+                <div className="flex max-w-full flex-wrap items-center gap-2">
+                  {actions}
+                </div>
               ) : null}
             </div>
           ) : null}

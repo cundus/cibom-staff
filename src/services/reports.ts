@@ -1,5 +1,6 @@
 import { fillDailySeries } from "@/lib/daily-series";
 import { detectExpenseAnomalies } from "@/lib/expense-rules";
+import { cashPartOf, nonCashPartOf, paymentKind } from "@/lib/payment-method";
 import { calculateExpectedCash } from "@/lib/shift-cash";
 import { formatDateTime, jakartaRange } from "@/lib/format";
 import {
@@ -723,6 +724,8 @@ const CSV_HEADER = [
   "Pengeluaran",
   "Hasil setelah pengeluaran",
   "Shift",
+  "Bagian Tunai",
+  "Bagian Non-tunai",
 ];
 
 /**
@@ -780,6 +783,14 @@ function tooManyRows(): never {
   );
 }
 
+/** Kode metode di CSV; bayar campur ditulis `CAMPUR`. */
+function paymentCode(
+  row: Parameters<typeof paymentKind>[0],
+): "CASH" | "QRIS" | "CAMPUR" {
+  const kind = paymentKind(row);
+  return kind === "SPLIT" ? "CAMPUR" : kind;
+}
+
 /** Semua baris (plus satu untuk deteksi overflow), urut terbaru. */
 function allRows<S extends string>(sort: S): TableQuery<S> {
   return { sort, dir: "desc", q: "", pageSize: MAX_EXPORT_ROWS + 1, offset: 0 };
@@ -830,13 +841,15 @@ export async function buildReportCsv(
       );
       if (rows.length > MAX_EXPORT_ROWS) tooManyRows();
       return csvFile(type, filters,
-        ["Waktu", "No. Invoice", "Cabang", "Staff", "Total", "Referensi QRIS", "Status rekonsiliasi", "Catatan rekonsiliasi", "Catatan kasir", "Shift"],
+        ["Waktu", "No. Invoice", "Cabang", "Staff", "Total", "Bagian tunai", "Nominal QRIS", "Referensi QRIS", "Status rekonsiliasi", "Catatan rekonsiliasi", "Catatan kasir", "Shift"],
         rows.map((r) => [
           formatDateTime(r.createdAt),
           r.invoiceNumber,
           r.branchName,
           r.staffName,
           r.total,
+          r.splitCashAmount,
+          nonCashPartOf(r),
           r.qrisReference ?? "",
           r.qrisStatus ? QRIS_STATUS_LABELS[r.qrisStatus] : "",
           r.qrisReviewNote ?? "",
@@ -1000,17 +1013,19 @@ export async function buildReportCsv(
       );
       if (rows.length > MAX_EXPORT_ROWS) tooManyRows();
       return csvFile(type, filters,
-        ["No. Invoice", "Waktu", "Cabang", "Staff", "Metode", "Referensi QRIS", "Status QRIS", "Item", "Total", "Catatan", "Shift"],
+        ["No. Invoice", "Waktu", "Cabang", "Staff", "Metode", "Referensi QRIS", "Status QRIS", "Item", "Total", "Bagian tunai", "Bagian non-tunai", "Catatan", "Shift"],
         rows.map((r) => [
           r.invoiceNumber,
           formatDateTime(r.createdAt),
           r.branchName,
           r.staffName,
-          r.paymentMethod,
+          paymentCode(r),
           r.qrisReference ?? "",
           r.qrisStatus ? QRIS_STATUS_LABELS[r.qrisStatus] : "",
           r.itemCount,
           r.total,
+          cashPartOf(r),
+          nonCashPartOf(r),
           r.note ?? "",
           r.shiftId,
         ]));
@@ -1054,8 +1069,9 @@ export async function buildFinanceCsv(filters: ReportFilters) {
       createdAt: row.createdAt,
       cells: [
         row.invoiceNumber, formatDateTime(row.createdAt), row.branchName,
-        row.staffName, row.paymentMethod, row.total, row.cashReceived,
+        row.staffName, paymentCode(row), row.total, row.cashReceived,
         row.changeAmount, row.note ?? "", "PENJUALAN", 0, row.total, row.shiftId,
+        cashPartOf(row), nonCashPartOf(row),
       ],
     })),
     ...countedExpenses.map((expense) => ({
@@ -1063,7 +1079,7 @@ export async function buildFinanceCsv(filters: ReportFilters) {
       cells: [
         "", formatDateTime(expense.createdAt), expense.branchName,
         expense.staffName, "CASH", 0, 0, 0, expense.description,
-        "PENGELUARAN", expense.amount, -expense.amount, expense.shiftId,
+        "PENGELUARAN", expense.amount, -expense.amount, expense.shiftId, "", "",
       ],
     })),
   ].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
@@ -1074,7 +1090,9 @@ export async function buildFinanceCsv(filters: ReportFilters) {
     csvLine(CSV_HEADER),
     ...entries.map((entry) => csvLine(entry.cells)),
     csvLine(["TOTAL", "", "", "", "", totalSales, "", "", "", "RINGKASAN",
-      totalExpenses, totalSales - totalExpenses, ""]),
+      totalExpenses, totalSales - totalExpenses, "",
+      rows.reduce((sum, row) => sum + cashPartOf(row), 0),
+      rows.reduce((sum, row) => sum + nonCashPartOf(row), 0)]),
   ];
 
   return {

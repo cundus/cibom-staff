@@ -72,7 +72,7 @@ export const QRIS_STATUS_LABELS = {
 } as const;
 
 /**
- * Baca filter transaksi/QRIS dari query string: `method` (`CASH`|`QRIS`),
+ * Baca filter transaksi/QRIS dari query string: `method` (`CASH`|`QRIS`|`SPLIT`),
  * `qris` (`menunggu`|`terverifikasi`|`bermasalah`), dan `tanpaRef=1`.
  */
 export function parseTransactionListFilter(raw: {
@@ -89,7 +89,7 @@ export function parseTransactionListFilter(raw: {
       : undefined;
   const missingRefOnly = raw.tanpaRef === "1";
   const paymentMethod: PaymentMethod | undefined =
-    raw.method === "CASH" || raw.method === "QRIS"
+    raw.method === "CASH" || raw.method === "QRIS" || raw.method === "SPLIT"
       ? raw.method
       : qrisParam || missingRefOnly
         ? "QRIS"

@@ -1,7 +1,11 @@
 import { PencilLine } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { formatDateTime } from "@/lib/format";
-import { lastPaymentMethodChangeDirection } from "@/lib/payment-method";
+import {
+  lastPaymentMethodChangeDirection,
+  paymentKind,
+  type PaymentKind,
+} from "@/lib/payment-method";
 import { cn } from "@/lib/utils";
 
 /**
@@ -11,6 +15,8 @@ import { cn } from "@/lib/utils";
 export function PaymentMethodChangeBadge({
   originalPaymentMethod,
   paymentMethod,
+  splitCashAmount,
+  changedFrom,
   changedAt,
   reason,
   changeCount,
@@ -18,6 +24,8 @@ export function PaymentMethodChangeBadge({
 }: {
   originalPaymentMethod: "CASH" | "QRIS" | null | undefined;
   paymentMethod: "CASH" | "QRIS";
+  splitCashAmount: number;
+  changedFrom: PaymentKind | null | undefined;
   changedAt: string | null | undefined;
   reason?: string | null;
   changeCount?: number | null;
@@ -25,11 +33,12 @@ export function PaymentMethodChangeBadge({
 }) {
   if (!originalPaymentMethod || !changedAt) return null;
 
-  const direction = lastPaymentMethodChangeDirection(
-    originalPaymentMethod,
-    paymentMethod,
-    changeCount ?? 1,
-  );
+  const direction = lastPaymentMethodChangeDirection({
+    original: originalPaymentMethod,
+    current: paymentKind({ paymentMethod, splitCashAmount }),
+    changedFrom,
+    changeCount: changeCount ?? 1,
+  });
   const detail = [
     direction,
     reason?.trim(),

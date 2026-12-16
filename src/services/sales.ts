@@ -1,6 +1,6 @@
 import { and, eq, gte, inArray, lte, ne, sql } from "drizzle-orm";
 import type { z } from "zod";
-import { db } from "@/db";
+import { db, type DbExecutor } from "@/db";
 import {
   paymentMethods,
   shiftStock,
@@ -13,6 +13,7 @@ import {
   calculatePaymentFee,
   CASH_TO_QRIS_ANOMALY_THRESHOLD,
   PAYMENT_CORRECTION_WINDOW_MINUTES,
+  paymentKind,
 } from "@/lib/payment-method";
 import { isProofKeyInFolder } from "@/lib/proof-image";
 import type {
@@ -63,6 +64,19 @@ function sumQuantities(items: SaleInput["items"]) {
 }
 
 /**
+ * Bagian tunai bayar campur harus benar-benar sebagian: lebih dari 0 dan
+ * kurang dari total. Kalau tidak, itu transaksi tunai atau QRIS biasa.
+ */
+function assertSplitCash(splitCashAmount: number, total: number) {
+  if (splitCashAmount > 0 && splitCashAmount < total) return;
+  const message =
+    splitCashAmount >= total
+      ? "Bagian tunai harus kurang dari total. Kalau semuanya tunai, pilih metode Tunai."
+      : "Isi bagian yang dibayar tunai.";
+  throw new ServiceError(message, 400, { splitCashAmount: message });
+}
+
+/**
  * Catat transaksi penjualan pada shift OPEN yang diikuti staff. Stok divalidasi dan
  * dikurangi di bawah kunci shift, dengan guard
  * `soldQty <= openingStock + restockedQty` di database agar tidak oversell
@@ -94,7 +108,10 @@ export async function createSale(
           id: transactions.id,
           invoiceNumber: transactions.invoiceNumber,
           total: transactions.total,
+          splitCashAmount: transactions.splitCashAmount,
           paymentMethod: transactions.paymentMethod,
+          paymentMethodId: transactions.paymentMethodId,
+          paymentMethodName: transactions.paymentMethodName,
           cashReceived: transactions.cashReceived,
           changeAmount: transactions.changeAmount,
           qrisReference: transactions.qrisReference,
@@ -226,7 +243,23 @@ export async function createSale(
     const paymentMethodName =
       masterMethod?.name ?? (paymentMethod === "CASH" ? "Tunai" : "QRIS");
     const paymentFeeBps = masterMethod?.feePercentBps ?? 0;
-    const paymentFeeAmount = calculatePaymentFee(total, paymentFeeBps);
+
+    const splitCashAmount = input.splitCashAmount;
+    if (splitCashAmount > 0) {
+      if (paymentMethod === "CASH") {
+        throw new ServiceError(
+          "Bayar campur perlu satu metode non-tunai untuk sisanya.",
+          400,
+          { splitCashAmount: "Pilih metode non-tunai untuk sisanya." },
+        );
+      }
+      assertSplitCash(splitCashAmount, total);
+    }
+    // Biaya admin hanya dikenakan penyedia atas uang yang lewat non-tunai.
+    const paymentFeeAmount = calculatePaymentFee(
+      total - splitCashAmount,
+      paymentFeeBps,
+    );
 
     const cashReceived = paymentMethod === "CASH" ? input.cashReceived : total;
     if (paymentMethod === "CASH" && cashReceived < total) {
@@ -284,6 +317,7 @@ export async function createSale(
               paymentFeeBps,
               paymentFeeAmount,
               total,
+              splitCashAmount,
               cashReceived,
               changeAmount: cashReceived - total,
               qrisReference,
@@ -296,6 +330,7 @@ export async function createSale(
               id: transactions.id,
               invoiceNumber: transactions.invoiceNumber,
               total: transactions.total,
+              splitCashAmount: transactions.splitCashAmount,
               paymentMethod: transactions.paymentMethod,
               paymentMethodId: transactions.paymentMethodId,
               paymentMethodName: transactions.paymentMethodName,
@@ -478,6 +513,7 @@ export async function voidSale(
           invoiceNumber: transaction.invoiceNumber,
           shiftId: transaction.shiftId,
           paymentMethod: transaction.paymentMethod,
+          splitCashAmount: transaction.splitCashAmount,
           total: transaction.total,
           items,
         },
@@ -486,6 +522,7 @@ export async function voidSale(
           invoiceNumber: transaction.invoiceNumber,
           shiftId: transaction.shiftId,
           paymentMethod: transaction.paymentMethod,
+          splitCashAmount: transaction.splitCashAmount,
           total: transaction.total,
           voidedAt: voidedAt.toISOString(),
           voidedById: adminId,
@@ -705,11 +742,84 @@ export async function reopenQrisReview(
 }
 
 /**
+ * Metode master (id, nama, biaya admin) yang dipakai setelah koreksi. Prioritas:
+ * pilihan kasir, lalu metode non-tunai yang sudah tercatat (snapshot biayanya
+ * dipertahankan), lalu metode bawaan sistem (`CASH`/`QRIS`).
+ */
+async function resolveCorrectedMethod(
+  tx: DbExecutor,
+  transaction: {
+    paymentMethod: "CASH" | "QRIS";
+    paymentMethodId: string | null;
+    paymentMethodName: string | null;
+    paymentFeeBps: number;
+  },
+  target: "CASH" | "QRIS",
+  requestedId: string | undefined,
+) {
+  const columns = {
+    id: paymentMethods.id,
+    name: paymentMethods.name,
+    kind: paymentMethods.kind,
+    feePercentBps: paymentMethods.feePercentBps,
+    isActive: paymentMethods.isActive,
+  };
+  const currentId = transaction.paymentMethodId;
+
+  if (target === "QRIS" && requestedId && requestedId !== currentId) {
+    const [requested] = await tx
+      .select(columns)
+      .from(paymentMethods)
+      .where(eq(paymentMethods.id, requestedId))
+      .limit(1);
+    if (!requested?.isActive || requested.kind !== "NON_CASH") {
+      throw new ServiceError(
+        "Metode pembayaran tidak tersedia atau sudah dinonaktifkan. Muat ulang halaman.",
+        400,
+        { paymentMethodId: "Pilih metode non-tunai yang aktif." },
+      );
+    }
+    return {
+      paymentMethodId: requested.id,
+      paymentMethodName: requested.name,
+      paymentFeeBps: requested.feePercentBps,
+    };
+  }
+
+  if (target === "QRIS" && transaction.paymentMethod === "QRIS" && currentId) {
+    const [current] = await tx
+      .select(columns)
+      .from(paymentMethods)
+      .where(eq(paymentMethods.id, currentId))
+      .limit(1);
+    if (current?.kind === "NON_CASH") {
+      return {
+        paymentMethodId: currentId,
+        paymentMethodName: transaction.paymentMethodName ?? current.name,
+        paymentFeeBps: transaction.paymentFeeBps,
+      };
+    }
+  }
+
+  const [system] = await tx
+    .select(columns)
+    .from(paymentMethods)
+    .where(eq(paymentMethods.code, target))
+    .limit(1);
+  return {
+    paymentMethodId: system?.id ?? null,
+    paymentMethodName: system?.name ?? (target === "CASH" ? "Tunai" : "QRIS"),
+    paymentFeeBps: target === "CASH" ? 0 : (system?.feePercentBps ?? 0),
+  };
+}
+
+/**
  * Koreksi metode pembayaran mandiri oleh staff di shift itu (H06). Lima
  * pagar: shift OPEN yang diikuti pemanggil, transaksi COMPLETED, maksimal 15 menit,
  * arah wajib lengkap (alasan + bukti QRIS / uang tunai), dan QRIS yang sudah
- * diverifikasi admin harus dibuka kembali lebih dulu. Semua mutasi + audit
- * berada dalam satu transaksi dengan row lock pada shift & transaksi.
+ * diverifikasi admin harus dibuka kembali lebih dulu. Bisa berpindah antara
+ * tunai, QRIS, dan campur, termasuk membetulkan pembagian campur. Semua mutasi
+ * + audit berada dalam satu transaksi dengan row lock pada shift & transaksi.
  */
 export async function changeSalePaymentMethod(
   shiftId: string,
@@ -787,64 +897,37 @@ export async function changeSalePaymentMethod(
     }
 
     const targetMethod = input.targetMethod;
-    if (targetMethod === transaction.paymentMethod) {
+    const currentKind = paymentKind(transaction);
+    if (
+      targetMethod === currentKind &&
+      (targetMethod !== "SPLIT" ||
+        (input.splitCashAmount === transaction.splitCashAmount &&
+          (!input.paymentMethodId ||
+            input.paymentMethodId === transaction.paymentMethodId)))
+    ) {
       throw new ServiceError(
         "Metode pembayaran tujuan sama dengan metode saat ini.",
         400,
       );
     }
+    if (transaction.qrisStatus === "VERIFIED") {
+      throw new ServiceError(
+        "Pembayaran QRIS transaksi ini sudah diverifikasi admin. Minta admin membuka kembali rekonsiliasi sebelum mengubahnya.",
+        409,
+      );
+    }
 
     let paymentUpdate: {
       paymentMethod: "CASH" | "QRIS";
+      splitCashAmount: number;
       qrisStatus: "PENDING" | null;
       qrisReference: string | null;
       qrisPhotoKey: string | null;
-      qrisReviewedById: null;
-      qrisReviewedAt: null;
-      qrisReviewNote: null;
       cashReceived: number;
       changeAmount: number;
     };
 
-    if (transaction.paymentMethod === "CASH" && targetMethod === "QRIS") {
-      const qrisReference = input.qrisReference?.trim() ?? "";
-      if (!qrisReference) {
-        throw new ServiceError("Nomor referensi QRIS wajib diisi.", 400, {
-          qrisReference: "Isi nomor referensi / RRN QRIS.",
-        });
-      }
-      if (!input.qrisPhotoKey) {
-        throw new ServiceError("Foto bukti QRIS wajib diunggah.", 400, {
-          qrisPhotoKey: "Foto bukti QRIS wajib diunggah.",
-        });
-      }
-      if (!isProofKeyInFolder(input.qrisPhotoKey, "qris")) {
-        throw new ServiceError("Foto bukti QRIS tidak valid.", 400, {
-          qrisPhotoKey: "Unggah ulang foto bukti QRIS.",
-        });
-      }
-
-      paymentUpdate = {
-        paymentMethod: "QRIS",
-        qrisStatus: "PENDING",
-        qrisReference,
-        qrisPhotoKey: input.qrisPhotoKey,
-        qrisReviewedById: null,
-        qrisReviewedAt: null,
-        qrisReviewNote: null,
-        cashReceived: transaction.total,
-        changeAmount: 0,
-      };
-    } else if (
-      transaction.paymentMethod === "QRIS" &&
-      targetMethod === "CASH"
-    ) {
-      if (transaction.qrisStatus === "VERIFIED") {
-        throw new ServiceError(
-          "Transaksi QRIS ini sudah diverifikasi admin. Minta admin membuka kembali rekonsiliasi sebelum mengubah ke tunai.",
-          409,
-        );
-      }
+    if (targetMethod === "CASH") {
       if (
         input.cashReceived === undefined ||
         input.cashReceived < transaction.total
@@ -858,18 +941,61 @@ export async function changeSalePaymentMethod(
 
       paymentUpdate = {
         paymentMethod: "CASH",
+        splitCashAmount: 0,
         qrisStatus: null,
         qrisReference: null,
         qrisPhotoKey: null,
-        qrisReviewedById: null,
-        qrisReviewedAt: null,
-        qrisReviewNote: null,
         cashReceived: input.cashReceived,
         changeAmount: input.cashReceived - transaction.total,
       };
     } else {
-      throw new ServiceError("Arah perubahan metode bayar tidak didukung.", 400);
+      const splitCashAmount =
+        targetMethod === "SPLIT" ? (input.splitCashAmount ?? 0) : 0;
+      if (targetMethod === "SPLIT") {
+        assertSplitCash(splitCashAmount, transaction.total);
+      }
+
+      // Bukti yang sudah tersimpan tetap dipakai bila tidak diganti; bukti
+      // baru hanya wajib saat asalnya tunai (belum pernah ada buktinya).
+      const qrisReference =
+        input.qrisReference ?? transaction.qrisReference ?? null;
+      const qrisPhotoKey =
+        input.qrisPhotoKey ?? transaction.qrisPhotoKey ?? null;
+      if (currentKind === "CASH") {
+        const fields: Record<string, string> = {};
+        if (!qrisReference) {
+          fields.qrisReference = "Nomor referensi QRIS wajib diisi.";
+        }
+        if (!qrisPhotoKey) {
+          fields.qrisPhotoKey = "Foto bukti QRIS wajib diunggah.";
+        }
+        const [message] = Object.values(fields);
+        if (message) throw new ServiceError(message, 400, fields);
+      }
+      if (input.qrisPhotoKey && !isProofKeyInFolder(input.qrisPhotoKey, "qris")) {
+        throw new ServiceError("Foto bukti QRIS tidak valid.", 400, {
+          qrisPhotoKey: "Unggah ulang foto bukti QRIS.",
+        });
+      }
+
+      paymentUpdate = {
+        paymentMethod: "QRIS",
+        splitCashAmount,
+        // Nominal yang harus dicocokkan berubah, jadi admin memeriksa lagi.
+        qrisStatus: "PENDING",
+        qrisReference,
+        qrisPhotoKey,
+        cashReceived: transaction.total,
+        changeAmount: 0,
+      };
     }
+
+    const methodSnapshot = await resolveCorrectedMethod(
+      tx,
+      transaction,
+      paymentUpdate.paymentMethod,
+      input.paymentMethodId,
+    );
 
     // Metode asli hanya disimpan pada perubahan pertama; perubahan berikutnya
     // (mis. QRIS → CASH → QRIS) tidak menimpa jejak asal transaksi.
@@ -880,7 +1006,21 @@ export async function changeSalePaymentMethod(
       .update(transactions)
       .set({
         ...paymentUpdate,
+        ...methodSnapshot,
+        paymentFeeAmount: calculatePaymentFee(
+          paymentUpdate.paymentMethod === "CASH"
+            ? 0
+            : transaction.total - paymentUpdate.splitCashAmount,
+          methodSnapshot.paymentFeeBps,
+        ),
+        qrisReviewedById: null,
+        qrisReviewedAt: null,
+        qrisReviewNote: null,
         originalPaymentMethod,
+        originalSplitCashAmount: transaction.originalPaymentMethod
+          ? transaction.originalSplitCashAmount
+          : transaction.splitCashAmount,
+        paymentMethodChangedFrom: currentKind,
         paymentMethodChangedAt: now,
         paymentMethodChangedById: staffId,
         paymentMethodChangeReason: reason,
@@ -891,13 +1031,17 @@ export async function changeSalePaymentMethod(
         id: transactions.id,
         invoiceNumber: transactions.invoiceNumber,
         paymentMethod: transactions.paymentMethod,
+        paymentMethodName: transactions.paymentMethodName,
+        paymentFeeAmount: transactions.paymentFeeAmount,
         total: transactions.total,
+        splitCashAmount: transactions.splitCashAmount,
         cashReceived: transactions.cashReceived,
         changeAmount: transactions.changeAmount,
         qrisReference: transactions.qrisReference,
         qrisPhotoKey: transactions.qrisPhotoKey,
         qrisStatus: transactions.qrisStatus,
         originalPaymentMethod: transactions.originalPaymentMethod,
+        paymentMethodChangedFrom: transactions.paymentMethodChangedFrom,
         paymentMethodChangeReason: transactions.paymentMethodChangeReason,
         paymentMethodChangeCount: transactions.paymentMethodChangeCount,
       });
@@ -935,6 +1079,9 @@ export async function changeSalePaymentMethod(
           shiftId: transaction.shiftId,
           status: transaction.status,
           paymentMethod: transaction.paymentMethod,
+          paymentMethodName: transaction.paymentMethodName,
+          splitCashAmount: transaction.splitCashAmount,
+          paymentFeeAmount: transaction.paymentFeeAmount,
           originalPaymentMethod: transaction.originalPaymentMethod,
           qrisStatus: transaction.qrisStatus,
           qrisReference: transaction.qrisReference,
@@ -949,6 +1096,9 @@ export async function changeSalePaymentMethod(
           shiftId: transaction.shiftId,
           status: "COMPLETED",
           paymentMethod: updated.paymentMethod,
+          paymentMethodName: updated.paymentMethodName,
+          splitCashAmount: updated.splitCashAmount,
+          paymentFeeAmount: updated.paymentFeeAmount,
           originalPaymentMethod,
           qrisStatus: updated.qrisStatus,
           qrisReference: updated.qrisReference,
@@ -976,7 +1126,9 @@ export async function changeSalePaymentMethod(
         id: updated.id,
         invoiceNumber: updated.invoiceNumber,
         paymentMethod: updated.paymentMethod,
+        paymentMethodName: updated.paymentMethodName,
         total: updated.total,
+        splitCashAmount: updated.splitCashAmount,
         cashReceived: updated.cashReceived,
         changeAmount: updated.changeAmount,
         qrisReference: updated.qrisReference,
@@ -986,6 +1138,7 @@ export async function changeSalePaymentMethod(
         paymentMethodChangedAt: now.toISOString(),
         paymentMethodChangeReason: updated.paymentMethodChangeReason,
         paymentMethodChangeCount: updated.paymentMethodChangeCount,
+        paymentMethodChangedFrom: updated.paymentMethodChangedFrom,
       },
       totals: {
         totalSales: totals.totalSales,

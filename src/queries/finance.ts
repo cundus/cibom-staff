@@ -23,7 +23,11 @@ import {
 import { jakartaRange } from "@/lib/format";
 import { isChargedOutletRequest, outletItemCost } from "./outlet-requests";
 import { soldProductKey, soldProductName } from "./sales";
-import { branchUnitCondition, countedTransaction } from "./shared";
+import {
+  branchUnitCondition,
+  countedTransaction,
+  nonCashPortion,
+} from "./shared";
 
 /** Filter dasar laporan keuangan (tanpa staff; data keuangan per cabang). */
 export type FinanceFilters = {
@@ -498,7 +502,7 @@ export async function getCashflowSummary(filters: FinanceFilters) {
       db
         .select({
           amount:
-            sql<number>`coalesce(sum(${transactions.total}), 0)`.mapWith(Number),
+            sql<number>`coalesce(sum(${nonCashPortion}), 0)`.mapWith(Number),
         })
         .from(transactions)
         .where(
@@ -546,7 +550,7 @@ export async function getCashflowSummary(filters: FinanceFilters) {
       db
         .select({
           amount:
-            sql<number>`coalesce(sum(${transactions.total}), 0)`.mapWith(Number),
+            sql<number>`coalesce(sum(${nonCashPortion}), 0)`.mapWith(Number),
         })
         .from(transactions)
         .where(

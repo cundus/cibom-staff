@@ -17,6 +17,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { IncomingDeliveryCard } from "@/components/outlet-delivery-check";
+import { paymentLabel } from "@/components/payment-kind-badge";
 import { Badge } from "@/components/ui/badge";
 import { buttonClass } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -399,7 +400,7 @@ export default async function DashboardPage() {
                       {formatRupiah(transaction.total)}
                     </p>
                     <span className="mt-1 inline-flex rounded-full bg-[#f5ede4] px-2 py-0.5 text-xs font-bold text-[#816b59]">
-                      {transaction.paymentMethod === "CASH" ? "Tunai" : "QRIS"}
+                      {paymentLabel(transaction)}
                     </span>
                   </div>
                 </div>

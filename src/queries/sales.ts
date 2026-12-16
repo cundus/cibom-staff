@@ -15,6 +15,7 @@ import {
   countedTransaction,
   likePattern,
   missingQrisReference,
+  nonCashPortion,
   salesSumColumns,
   transactionConditions,
   type DateFilter,
@@ -109,6 +110,7 @@ export async function getRecentTransactionList(filters: DateFilter, limit = 10) 
       id: transactions.id,
       invoiceNumber: transactions.invoiceNumber,
       total: transactions.total,
+      splitCashAmount: transactions.splitCashAmount,
       paymentMethod: transactions.paymentMethod,
       createdAt: transactions.createdAt,
       staffName: users.name,
@@ -155,6 +157,7 @@ export async function getTransactionsForExport(filters: DateFilter, limit: numbe
       staffName: users.name,
       paymentMethod: transactions.paymentMethod,
       total: transactions.total,
+      splitCashAmount: transactions.splitCashAmount,
       cashReceived: transactions.cashReceived,
       changeAmount: transactions.changeAmount,
       qrisReference: transactions.qrisReference,
@@ -186,7 +189,11 @@ export async function getTransactionDetail(id: string) {
       paymentMethodChangeReason: transactions.paymentMethodChangeReason,
       paymentMethodChangeCount: transactions.paymentMethodChangeCount,
       paymentMethodChangedByName: paymentMethodChangedBy,
+      paymentMethodChangedFrom: transactions.paymentMethodChangedFrom,
+      paymentMethodName: transactions.paymentMethodName,
+      paymentFeeAmount: transactions.paymentFeeAmount,
       total: transactions.total,
+      splitCashAmount: transactions.splitCashAmount,
       cashReceived: transactions.cashReceived,
       changeAmount: transactions.changeAmount,
       qrisReference: transactions.qrisReference,
@@ -307,7 +314,7 @@ export async function countPendingQris(businessUnitId?: string) {
   const [row] = await db
     .select({
       count: sql<number>`count(*)`.mapWith(Number),
-      amount: sql<number>`coalesce(sum(${transactions.total}), 0)`.mapWith(Number),
+      amount: sql<number>`coalesce(sum(${nonCashPortion}), 0)`.mapWith(Number),
       missingRefCount:
         sql<number>`count(*) filter (where ${missingQrisReference})`.mapWith(Number),
     })
@@ -357,7 +364,7 @@ export async function listQrisApprovals(
   }
   const where = and(...clauses);
   const sortColumn =
-    table.sort === "total" ? transactions.total : transactions.createdAt;
+    table.sort === "total" ? nonCashPortion : transactions.createdAt;
 
   const [rows, [summary]] = await Promise.all([
     db
@@ -368,6 +375,9 @@ export async function listQrisApprovals(
         paymentMethodName: transactions.paymentMethodName,
         paymentFeeAmount: transactions.paymentFeeAmount,
         total: transactions.total,
+        splitCashAmount: transactions.splitCashAmount,
+        /** Uang yang harus ada di mutasi rekening. */
+        nonCashAmount: nonCashPortion.mapWith(Number),
         qrisReference: transactions.qrisReference,
         qrisPhotoKey: transactions.qrisPhotoKey,
         qrisStatus: transactions.qrisStatus,
@@ -380,6 +390,7 @@ export async function listQrisApprovals(
         paymentMethodChangedAt: transactions.paymentMethodChangedAt,
         paymentMethodChangeReason: transactions.paymentMethodChangeReason,
         paymentMethodChangeCount: transactions.paymentMethodChangeCount,
+        paymentMethodChangedFrom: transactions.paymentMethodChangedFrom,
         reviewerName: reviewer,
         createdAt: transactions.createdAt,
         shiftStatus: shifts.status,
@@ -404,7 +415,7 @@ export async function listQrisApprovals(
     db
       .select({
         count: sql<number>`count(*)`.mapWith(Number),
-        amount: sql<number>`coalesce(sum(${transactions.total}), 0)`.mapWith(Number),
+        amount: sql<number>`coalesce(sum(${nonCashPortion}), 0)`.mapWith(Number),
         missingRefCount:
           sql<number>`count(*) filter (where ${missingQrisReference})`.mapWith(Number),
       })
