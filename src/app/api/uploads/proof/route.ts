@@ -59,6 +59,11 @@ export const POST = withRouteErrors(async function POST(request: Request) {
     return apiError("Anda tidak memiliki izin mengunggah foto nota belanja.", 403);
   }
 
+  // Foto diri karyawan hanya masuk lewat form data karyawan.
+  if (folderValue === "employees") {
+    return apiError("Folder foto bukti tidak valid.", 400);
+  }
+
   const buffer = Buffer.from(await file.arrayBuffer());
   const uploaded = await uploadProofImage({
     buffer,

@@ -143,6 +143,16 @@ export async function requireAnyPermission(
   return user;
 }
 
+/**
+ * Khusus owner. Sengaja memeriksa role, bukan permission, supaya aksesnya
+ * tidak bisa dibagikan ke role lain lewat halaman Hak akses.
+ */
+export async function requireOwner() {
+  const user = await requireUser();
+  if (user.role !== "OWNER") redirect(homePathForRole(user.role));
+  return user;
+}
+
 /** Alias lama: halaman operasional shift memakai permission `shift:operate`. */
 export async function requireStaff() {
   return requirePermission("shift:operate");
@@ -247,6 +257,19 @@ export async function requireApiUser(): Promise<ApiAuthResult> {
     return { user: null, error: mustChangePasswordResponse() };
   }
   return { user, error: null };
+}
+
+/** Guard API khusus owner; lihat {@link requireOwner}. */
+export async function requireApiOwner(): Promise<ApiAuthResult> {
+  const auth = await requireApiUser();
+  if (auth.error) return auth;
+  if (auth.user.role !== "OWNER") {
+    return {
+      user: null,
+      error: unauthorized("Hanya owner yang boleh membuka data ini.", 403),
+    };
+  }
+  return auth;
 }
 
 /** Seperti {@link requireApiPermission}, tetapi wajib semua permission. */

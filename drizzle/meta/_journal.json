@@ -295,6 +295,13 @@
       "when": 1797388548570,
       "tag": "0041_shift_berdua",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1797392766840,
+      "tag": "0042_data_karyawan",
+      "breakpoints": true
     }
   ]
 }

@@ -15,6 +15,7 @@ import {
   HandPlatter,
   History,
   House,
+  IdCard,
   KeyRound,
   Landmark,
   LayoutDashboard,
@@ -51,6 +52,8 @@ export type NavItem = {
   permission?: Permission;
   /** Cukup salah satu permission ini (dipakai bila item lintas modul). */
   permissions?: readonly Permission[];
+  /** Hanya untuk role ini, tidak bisa diubah lewat halaman Hak akses. */
+  roles?: readonly Role[];
   /** Tampil langsung di bottom nav mobile. Sisanya masuk ke sheet "Menu". */
   mobile?: boolean;
   /** Batasi slot bottom nav hanya untuk role tertentu (mis. staff produksi). */
@@ -413,6 +416,12 @@ export const navGroups: NavGroup[] = [
         permission: "users:manage_staff",
       },
       {
+        href: "/admin/karyawan",
+        label: "Data karyawan",
+        icon: IdCard,
+        roles: ["OWNER"],
+      },
+      {
         href: "/admin/kategori-pengeluaran",
         label: "Kategori pengeluaran",
         icon: Tags,
@@ -468,6 +477,7 @@ function canAccessNavItem(
   role: Role,
   permissions?: readonly Permission[],
 ) {
+  if (item.roles && !item.roles.includes(role)) return false;
   if (
     item.permissions &&
     !hasAnyPermission(role, item.permissions, permissions)

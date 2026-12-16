@@ -79,8 +79,15 @@ export async function clearLoginFailures(input: ThrottleKeys) {
 /** Batas pendaftaran publik per IP dalam satu jendela waktu. */
 const MAX_REGISTRATIONS_PER_IP = 10;
 
+/** Lebih longgar: banyak karyawan bisa mengisi dari satu WiFi yang sama. */
+const MAX_EMPLOYEE_FORMS_PER_IP = 40;
+
 function registrationKey(ip: string) {
   return `reg-ip:${ip}`;
+}
+
+function employeeFormKey(ip: string) {
+  return `emp-ip:${ip}`;
 }
 
 /**
@@ -89,18 +96,29 @@ function registrationKey(ip: string) {
  * dilewati agar pendaftaran tetap bisa diuji.
  */
 export async function assertRegistrationAllowed(ip: string | null) {
-  if (!ip || isThrottleDisabled()) return;
+  if (!ip) return;
+  await assertPublicFormAllowed(registrationKey(ip), MAX_REGISTRATIONS_PER_IP);
+}
+
+/** Batas form data karyawan (`/data-karyawan`) per IP. */
+export async function assertEmployeeFormAllowed(ip: string | null) {
+  if (!ip) return;
+  await assertPublicFormAllowed(employeeFormKey(ip), MAX_EMPLOYEE_FORMS_PER_IP);
+}
+
+async function assertPublicFormAllowed(key: string, max: number) {
+  if (isThrottleDisabled()) return;
 
   const [row] = await db
     .select({ total: count() })
     .from(loginAttempts)
     .where(
       and(
-        eq(loginAttempts.key, registrationKey(ip)),
+        eq(loginAttempts.key, key),
         gt(loginAttempts.attemptedAt, new Date(Date.now() - WINDOW_MS)),
       ),
     );
-  if ((row?.total ?? 0) >= MAX_REGISTRATIONS_PER_IP) {
+  if ((row?.total ?? 0) >= max) {
     throw new ServiceError(
       "Terlalu banyak pendaftaran dari jaringan ini. Coba lagi dalam 15 menit.",
       429,
@@ -110,9 +128,16 @@ export async function assertRegistrationAllowed(ip: string | null) {
 
 /** Catat satu pendaftaran publik per IP, lalu bersihkan catatan lama. */
 export async function recordRegistrationAttempt(ip: string | null) {
-  if (!ip) return;
+  if (ip) await recordPublicForm(registrationKey(ip));
+}
 
-  await db.insert(loginAttempts).values({ key: registrationKey(ip) });
+/** Catat satu pengiriman form data karyawan per IP. */
+export async function recordEmployeeFormAttempt(ip: string | null) {
+  if (ip) await recordPublicForm(employeeFormKey(ip));
+}
+
+async function recordPublicForm(key: string) {
+  await db.insert(loginAttempts).values({ key });
   await db
     .delete(loginAttempts)
     .where(lt(loginAttempts.attemptedAt, new Date(Date.now() - RETENTION_MS)));

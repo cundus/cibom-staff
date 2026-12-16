@@ -10,6 +10,7 @@ export const PROOF_FOLDERS = [
   "qris",
   "expenses",
   "purchases",
+  "employees",
   "misc",
 ] as const;
 

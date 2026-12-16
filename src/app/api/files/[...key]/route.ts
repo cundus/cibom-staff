@@ -31,6 +31,11 @@ export const GET = withRouteErrors(async function GET(
     return apiError("Anda tidak memiliki izin melihat foto nota belanja.", 403);
   }
 
+  const isEmployeePhoto = key.startsWith("employees/");
+  if (isEmployeePhoto && auth.user.role !== "OWNER") {
+    return apiError("Anda tidak memiliki izin melihat foto karyawan.", 403);
+  }
+
   const object = await getProofObject(key);
   if (!object) {
     return apiError("Foto bukti tidak ditemukan.", 404);
@@ -41,7 +46,9 @@ export const GET = withRouteErrors(async function GET(
     headers: {
       "Content-Type": object.mimeType,
       "Content-Length": String(object.size),
-      "Cache-Control": "private, max-age=3600",
+      "Cache-Control": isEmployeePhoto
+        ? "private, no-store"
+        : "private, max-age=3600",
       "X-Content-Type-Options": "nosniff",
     },
   });

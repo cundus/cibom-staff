@@ -21,6 +21,7 @@ export * from "./live-shifts";
 export * from "./master-requests";
 export * from "./users";
 export * from "./staff-registrations";
+export * from "./employees";
 export * from "./audit";
 export * from "./finance";
 export * from "./role-permissions";

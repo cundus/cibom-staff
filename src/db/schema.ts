@@ -1,8 +1,14 @@
 import { sql } from "drizzle-orm";
+import type {
+  EmergencyRelation,
+  Gender,
+  MaritalStatus,
+} from "@/lib/employees";
 import type { Permission } from "@/lib/permissions";
 import {
   boolean,
   check,
+  date,
   index,
   integer,
   jsonb,
@@ -253,6 +259,49 @@ export const staffRegistrations = pgTable(
       table.status,
       table.createdAt,
     ),
+  ],
+);
+
+/**
+ * Data pribadi karyawan dari form `/data-karyawan`. Hanya owner yang boleh
+ * membacanya. `userId` terisi bila orangnya sudah punya akun aplikasi.
+ */
+export const employees = pgTable(
+  "employees",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    fullName: text("full_name").notNull(),
+    nik: text("nik").notNull(),
+    address: text("address").notNull(),
+    birthDate: date("birth_date").notNull(),
+    gender: text("gender").$type<Gender>().notNull(),
+    maritalStatus: text("marital_status").$type<MaritalStatus>().notNull(),
+    joinedOn: date("joined_on").notNull(),
+    phone: text("phone").notNull(),
+    email: text("email").notNull(),
+    emergencyName: text("emergency_name").notNull(),
+    emergencyRelation: text("emergency_relation")
+      .$type<EmergencyRelation>()
+      .notNull(),
+    emergencyPhone: text("emergency_phone").notNull(),
+    bankName: text("bank_name").notNull(),
+    bankAccountNumber: text("bank_account_number").notNull(),
+    photoKey: text("photo_key").notNull(),
+    /** Jawaban pengisi: sudah terdaftar di aplikasi atau belum. */
+    hasAccount: boolean("has_account").notNull(),
+    userId: uuid("user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("employees_nik_unique").on(table.nik),
+    uniqueIndex("employees_user_unique").on(table.userId),
   ],
 );
 
