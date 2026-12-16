@@ -10,6 +10,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   EXPENSE_CANCEL: "Batalkan pengeluaran",
   SHIFT_CANCEL: "Batalkan shift",
   SHIFT_FORCE_CLOSE: "Tutup paksa shift",
+  SHIFT_JOIN: "Gabung shift",
+  SHIFT_LEAVE: "Keluar dari shift",
   STAFF_CREATE: "Tambah akun staff",
   STAFF_UPDATE: "Ubah akun staff",
   STAFF_SESSIONS_REVOKE: "Cabut sesi staff",

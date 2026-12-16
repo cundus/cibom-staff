@@ -72,6 +72,7 @@ import {
   formatRupiah,
   formatTime,
 } from "@/lib/format";
+import { LeaveShiftButton } from "./leave-shift-button";
 
 type StockItem = OpenShiftData["stock"][number];
 type ShiftTransaction = OpenShiftData["recentTransactions"][number];
@@ -143,14 +144,14 @@ type SaleResponse = {
 
 export function PosScreen({
   initialShift,
-  staffName,
+  staffId,
   expenseCategories,
   paymentMethods,
   pendingRestocks: initialPendingRestocks,
   products: restockProducts,
 }: {
   initialShift: OpenShiftData;
-  staffName: string;
+  staffId: string;
   expenseCategories: ExpenseCategoryOption[];
   paymentMethods: ActivePaymentMethodOption[];
   pendingRestocks: PendingRestock[];
@@ -173,12 +174,28 @@ export function PosScreen({
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("Semua");
 
+  const me = initialShift.members.find((member) => member.id === staffId);
+  const activeMembers = initialShift.members.filter((member) => member.isActive);
+  const memberNames = activeMembers.map((member) => member.name).join(" & ");
+  const isShared = activeMembers.length > 1;
+
   const [cartOpen, setCartOpen] = useState(false);
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [expensesOpen, setExpensesOpen] = useState(false);
   const [expenses, setExpenses] = useState(initialShift.expenses);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [closeConfirmOpen, setCloseConfirmOpen] = useState(false);
+
+  // Data terbaru dari server (penjualan teman, restock) menggantikan angka di
+  // layar. Keranjang tidak disentuh.
+  const [syncedShift, setSyncedShift] = useState(initialShift);
+  if (syncedShift !== initialShift) {
+    setSyncedShift(initialShift);
+    setStock(initialShift.stock);
+    setTotals(initialShift.totals);
+    setRecentTransactions(initialShift.recentTransactions);
+    setExpenses(initialShift.expenses);
+  }
   const subscribeHeld = useCallback(
     (onStoreChange: () => void) =>
       subscribeHeldTransactions(initialShift.id, onStoreChange),
@@ -253,11 +270,15 @@ export function PosScreen({
   const [paying, setPaying] = useState(false);
   const [paymentError, setPaymentError] = useState<string | null>(null);
 
-  // Kiriman restock baru dari admin ikut muncul tanpa staff harus reload.
+  // Kiriman restock baru dari admin ikut muncul tanpa staff harus reload. Saat
+  // jaga berdua, stok lebih sering disegarkan agar penjualan teman terlihat.
   useEffect(() => {
-    const timer = window.setInterval(() => router.refresh(), 60_000);
+    const timer = window.setInterval(
+      () => router.refresh(),
+      isShared ? 20_000 : 60_000,
+    );
     return () => window.clearInterval(timer);
-  }, [router]);
+  }, [router, isShared]);
 
   const categories = useMemo(
     () => ["Semua", ...Array.from(new Set(stock.map((item) => item.category)))],
@@ -535,6 +556,8 @@ export function PosScreen({
           result.error,
       );
       setPaying(false);
+      // Stok bisa baru saja terjual oleh teman; tampilkan sisa terbaru.
+      if (isShared && result.status === 409) router.refresh();
       return;
     }
 
@@ -542,6 +565,7 @@ export function PosScreen({
     const sale = result.data;
     const transaction: ShiftTransaction = {
       id: sale.transaction.id,
+      staffName: me?.name ?? "",
       invoiceNumber: sale.transaction.invoiceNumber,
       paymentMethod: sale.transaction.paymentMethod,
       total: sale.transaction.total,
@@ -613,6 +637,7 @@ export function PosScreen({
       changeAmount: sale.transaction.changeAmount,
       qrisReference: sale.transaction.qrisReference,
     });
+    if (isShared) router.refresh();
   }
 
   function finishSuccess() {
@@ -776,6 +801,7 @@ export function PosScreen({
           expenses={expenses}
           shiftId={initialShift.id}
           categories={expenseCategories}
+          showCreator={initialShift.members.length > 1}
           onAdded={(expense) => setExpenses((previous) => [expense, ...previous])}
           onCancelled={(expenseId) =>
             setExpenses((previous) =>
@@ -930,6 +956,11 @@ export function PosScreen({
             <p className="mt-1 text-xs text-muted-foreground sm:text-sm">
               Ketuk produk untuk menambah pesanan. Stok langsung menyesuaikan.
             </p>
+            {isShared ? (
+              <p className="mt-1 text-xs font-semibold text-ink sm:hidden">
+                Dijaga {memberNames}
+              </p>
+            ) : null}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -941,9 +972,15 @@ export function PosScreen({
               <PackagePlus className="size-3.5" />
               Minta restock
             </Button>
+            {me && !me.isOpener ? (
+              <LeaveShiftButton
+                shiftId={initialShift.id}
+                unsavedCount={heldTransactions.length + (itemCount > 0 ? 1 : 0)}
+              />
+            ) : null}
             <div className="hidden items-center gap-2 rounded-full border border-line bg-white px-3 py-1.5 text-xs font-semibold text-muted-foreground sm:flex">
               <Sparkles className="size-3.5 text-brand" />
-              {staffName} · buka {formatTime(initialShift.openedAt)}
+              {memberNames} · buka {formatTime(initialShift.openedAt)}
             </div>
           </div>
         </div>
@@ -1734,6 +1771,9 @@ export function PosScreen({
                   <p className="mt-0.5 text-xs text-muted-foreground">
                     {formatTime(transaction.createdAt)} ·{" "}
                     {transaction.invoiceNumber}
+                    {initialShift.members.length > 1
+                      ? ` · ${transaction.staffName}`
+                      : ""}
                     {transaction.paymentMethod === "QRIS"
                       ? transaction.qrisReference
                         ? ` · Ref ${transaction.qrisReference}`
@@ -2217,6 +2257,14 @@ export function PosScreen({
             </p>
           </div>
         </div>
+        {isShared ? (
+          <div className="mt-3 flex items-start gap-2 rounded-xl border border-[#f0dca9] bg-sun-soft px-3 py-2.5 text-sm text-[#81631b]">
+            <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
+            Shift ini dijaga {memberNames}. Pastikan semua berhenti jualan dan
+            tidak ada pesanan tertunda di HP masing-masing. Selisih kas
+            ditanggung bersama.
+          </div>
+        ) : null}
         {itemCount > 0 ? (
           <div className="mt-3 flex items-start gap-2 rounded-xl border border-[#f0dca9] bg-sun-soft px-3 py-2.5 text-sm text-[#81631b]">
             <CircleAlert className="mt-0.5 size-3.5 shrink-0" />

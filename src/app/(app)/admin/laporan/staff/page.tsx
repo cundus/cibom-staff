@@ -12,6 +12,7 @@ import {
 import { formatRupiah } from "@/lib/format";
 import { reportQuery } from "@/lib/report-filters";
 import { cn } from "@/lib/utils";
+import { getReportShiftStats } from "@/queries/reports";
 import { getReportContext, getStaffReport } from "@/services/reports";
 
 export const metadata: Metadata = {
@@ -47,6 +48,11 @@ const columns: DataTableColumn<StaffRow>[] = [
           <p className="mt-0.5 text-xs text-muted-foreground">
             {row.shiftCount} shift · {row.transactionCount} trx
           </p>
+          {row.sharedVarianceShifts > 0 ? (
+            <p className="mt-0.5 text-xs text-muted-foreground sm:hidden">
+              Selisih bersama {formatRupiah(row.sharedCashDifference)}
+            </p>
+          ) : null}
         </div>
       </div>
     ),
@@ -145,6 +151,11 @@ const columns: DataTableColumn<StaffRow>[] = [
               {formatRupiah(row.cashOverage)}
             </span>
           ) : null}
+          {row.sharedVarianceShifts > 0 ? (
+            <span className="block text-xs text-muted-foreground">
+              bersama {formatRupiah(row.sharedCashDifference)}
+            </span>
+          ) : null}
         </>
       ),
   },
@@ -179,7 +190,10 @@ export default async function ReportStaffPage({
     sortKeys: SORT_KEYS,
     defaultSort: { key: "totalSales", dir: "desc" },
   });
-  const staff = await getStaffReport(context.filters);
+  const [staff, shiftStats] = await Promise.all([
+    getStaffReport(context.filters),
+    getReportShiftStats(context.filters),
+  ]);
   const totalSales = staff.reduce((sum, s) => sum + s.totalSales, 0);
   const withShare: StaffRow[] = staff.map((row) => ({
     ...row,
@@ -207,13 +221,13 @@ export default async function ReportStaffPage({
     <ReportDetailPage
       pathname={PATHNAME}
       title="Kinerja staff"
-      description="Omzet, transaksi, dan pengeluaran per staff berdasarkan waktu pencatatan. Jumlah shift, rata-rata per shift, dan selisih kas dari shift yang dibuka pada periode ini. Klik staff untuk melihat shift-nya."
+      description="Omzet, transaksi, dan pengeluaran dihitung untuk orang yang mencatatnya. Jumlah shift, rata-rata per shift, dan selisih kas dari shift yang dibuka pada periode ini. Klik staff untuk melihat shift-nya."
       context={context}
       exportType="staff"
     >
       <DataTable
         title="Semua staff"
-        description={`${total} staff · total omzet ${formatRupiah(totalSales)}`}
+        description={`${total} staff · total omzet ${formatRupiah(totalSales)} · total selisih kas ${formatRupiah(shiftStats.cashVariance)} (selisih shift bersama tampil di setiap orangnya, di total dihitung sekali)`}
         columns={columns}
         rows={rows}
         total={total}

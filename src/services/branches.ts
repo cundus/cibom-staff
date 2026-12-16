@@ -1,7 +1,7 @@
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { db, type DbExecutor } from "@/db";
-import { branches, businessUnits } from "@/db/schema";
+import { branches, branchJoinStaff, businessUnits, users } from "@/db/schema";
 import type { branchSchema, branchUpdateSchema } from "@/lib/validation";
 import { isBranchNameTaken } from "@/queries/branches";
 import { hasOpenShift } from "@/queries/shifts";
@@ -104,13 +104,53 @@ export async function createBranch(input: BranchInput, createdById: string) {
   });
 }
 
+/**
+ * Ganti daftar staff yang boleh bergabung ke shift cabang. Staff yang sedang
+ * ikut shift tidak dikeluarkan; daftar ini hanya dicek saat bergabung.
+ */
+async function saveJoinStaff(
+  tx: DbExecutor,
+  branchId: string,
+  joinStaffIds: string[],
+) {
+  const listNames = () =>
+    tx
+      .select({ name: users.name })
+      .from(branchJoinStaff)
+      .innerJoin(users, eq(users.id, branchJoinStaff.staffId))
+      .where(eq(branchJoinStaff.branchId, branchId))
+      .orderBy(users.name)
+      .then((rows) => rows.map((row) => row.name));
+
+  const ids = [...new Set(joinStaffIds)];
+  if (ids.length > 0) {
+    const found = await tx
+      .select({ id: users.id })
+      .from(users)
+      .where(inArray(users.id, ids));
+    if (found.length !== ids.length) {
+      throw new ServiceError("Ada staff yang tidak ditemukan.", 400, {
+        joinStaffIds: "Muat ulang halaman lalu pilih lagi",
+      });
+    }
+  }
+  const before = await listNames();
+  await tx.delete(branchJoinStaff).where(eq(branchJoinStaff.branchId, branchId));
+  if (ids.length > 0) {
+    await tx
+      .insert(branchJoinStaff)
+      .values(ids.map((staffId) => ({ branchId, staffId })));
+  }
+  return { before, after: await listNames() };
+}
+
 /** Ubah cabang. Cabang yang masih dipakai shift berjalan tidak boleh dinonaktifkan. */
 export async function updateBranch(
   id: string,
   input: BranchUpdateInput,
   actorId: string,
 ) {
-  if (!input.isActive && (await hasOpenShift({ branchId: id }))) {
+  if (!input.isActive && (await hasOpenShift(id))) {
     throw new ServiceError(
       "Cabang masih dipakai pada shift berjalan. Tutup shift dulu sebelum menonaktifkan cabang.",
       409,
@@ -166,6 +206,9 @@ export async function updateBranch(
           }),
       nameTaken,
     );
+    const joinStaff = input.joinStaffIds
+      ? await saveJoinStaff(tx, id, input.joinStaffIds)
+      : null;
 
     await recordAudit(
       {
@@ -174,12 +217,15 @@ export async function updateBranch(
         entityType: AUDIT_ENTITY_TYPES.BRANCH,
         entityId: id,
         reason: "Ubah data cabang",
-        before: existing,
+        before: joinStaff
+          ? { ...existing, joinStaff: joinStaff.before }
+          : existing,
         after: {
           name: branch.name,
           address: branch.address,
           businessUnitId: branch.businessUnitId,
           isActive: branch.isActive,
+          ...(joinStaff ? { joinStaff: joinStaff.after } : {}),
         },
       },
       tx,

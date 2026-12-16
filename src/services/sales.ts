@@ -22,7 +22,11 @@ import type {
   transactionSchema,
   voidSaleSchema,
 } from "@/lib/validation";
-import { getShiftTotals, lockOpenShift } from "@/queries/shifts";
+import {
+  getShiftTotals,
+  isActiveShiftMember,
+  lockOpenShift,
+} from "@/queries/shifts";
 import { AUDIT_ACTIONS, AUDIT_ENTITY_TYPES, recordAudit, requireReversalReason } from "./audit";
 import { isUniqueViolation, ServiceError } from "./errors";
 
@@ -59,7 +63,7 @@ function sumQuantities(items: SaleInput["items"]) {
 }
 
 /**
- * Catat transaksi penjualan pada shift OPEN milik staff. Stok divalidasi dan
+ * Catat transaksi penjualan pada shift OPEN yang diikuti staff. Stok divalidasi dan
  * dikurangi di bawah kunci shift, dengan guard
  * `soldQty <= openingStock + restockedQty` di database agar tidak oversell
  * walau ada transaksi bersamaan (H05).
@@ -76,7 +80,7 @@ export async function createSale(
     const shift = await lockOpenShift(tx, shiftId, staffId);
     if (!shift) {
       throw new ServiceError(
-        "Shift tidak ditemukan atau sudah ditutup. Muat ulang halaman.",
+        "Transaksi ini belum tersimpan karena shift sudah ditutup atau kamu sudah keluar dari shift. Kalau uangnya sudah diterima, hubungi admin.",
         409,
       );
     }
@@ -701,8 +705,8 @@ export async function reopenQrisReview(
 }
 
 /**
- * Koreksi metode pembayaran mandiri oleh staff pemilik shift (H06). Lima
- * pagar: shift OPEN milik pemanggil, transaksi COMPLETED, maksimal 15 menit,
+ * Koreksi metode pembayaran mandiri oleh staff di shift itu (H06). Lima
+ * pagar: shift OPEN yang diikuti pemanggil, transaksi COMPLETED, maksimal 15 menit,
  * arah wajib lengkap (alasan + bukti QRIS / uang tunai), dan QRIS yang sudah
  * diverifikasi admin harus dibuka kembali lebih dulu. Semua mutasi + audit
  * berada dalam satu transaksi dengan row lock pada shift & transaksi.
@@ -726,7 +730,6 @@ export async function changeSalePaymentMethod(
     const [shift] = await tx
       .select({
         id: shifts.id,
-        staffId: shifts.staffId,
         status: shifts.status,
       })
       .from(shifts)
@@ -737,16 +740,16 @@ export async function changeSalePaymentMethod(
     if (!shift) {
       throw new ServiceError("Shift tidak ditemukan.", 404);
     }
-    if (shift.staffId !== staffId) {
-      throw new ServiceError(
-        "Kamu hanya bisa mengoreksi transaksi di shift milikmu.",
-        403,
-      );
-    }
     if (shift.status !== "OPEN") {
       throw new ServiceError(
         "Shift sudah ditutup. Koreksi metode bayar hanya bisa saat shift berjalan.",
         409,
+      );
+    }
+    if (!(await isActiveShiftMember(tx, shiftId, staffId))) {
+      throw new ServiceError(
+        "Kamu hanya bisa mengoreksi transaksi di shift yang kamu ikuti.",
+        403,
       );
     }
 

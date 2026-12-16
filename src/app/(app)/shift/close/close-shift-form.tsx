@@ -38,11 +38,14 @@ type StockCountItem = {
 export function CloseShiftForm({
   shiftId,
   expectedCash,
+  activityKey,
   stock,
   outletRequest,
 }: {
   shiftId: string;
   expectedCash: number;
+  /** Isi shift yang sedang tampil; server menahan bila sudah berubah. */
+  activityKey: string;
   stock: StockCountItem[];
   /** Barang yang bisa diminta; kosong bila gudang sudah mengirimnya. */
   outletRequest: {
@@ -190,6 +193,7 @@ export function CloseShiftForm({
         stockExcessConfirmed: excessItems.length > 0 ? true : undefined,
         notes: notes.trim() || undefined,
         outletRequest: goodsInput,
+        activityKey,
       },
     });
 
@@ -197,6 +201,10 @@ export function CloseShiftForm({
       setError(result.error);
       toast.error(result.error);
       setSubmitting(false);
+      if (result.fields?.activityKey) {
+        setExcessConfirmed(false);
+        router.refresh();
+      }
       return;
     }
 

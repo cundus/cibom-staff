@@ -2,16 +2,18 @@ import { and, asc, desc, eq, ilike, inArray, or, sql, type SQL } from "drizzle-o
 import { db, type DbExecutor } from "@/db";
 import {
   branches,
+  branchJoinStaff,
   businessUnits,
   expenseCategories,
   shiftExpenses,
+  shiftMembers,
   shiftStock,
   shifts,
   transactionItems,
   transactions,
   users,
 } from "@/db/schema";
-import { calculateExpectedCash } from "@/lib/shift-cash";
+import { calculateExpectedCash, shiftActivityKey } from "@/lib/shift-cash";
 import { shiftTransactionPaging } from "@/lib/shift-transactions";
 import {
   approvedExpense,
@@ -20,8 +22,12 @@ import {
   countedExpense,
   countedTransaction,
   disputedQris,
+  expenseCreatorId,
   likePattern,
   salesSumColumns,
+  shiftHasActiveMember,
+  shiftHasMember,
+  shiftStaffNames,
   type SalesMetrics,
   type TableQuery,
 } from "./shared";
@@ -42,6 +48,8 @@ export type ShiftTotals = SalesMetrics & {
 
 export type TransactionSummary = {
   id: string;
+  /** Nama penjual. */
+  staffName: string;
   invoiceNumber: string;
   paymentMethod: "CASH" | "QRIS";
   total: number;
@@ -140,6 +148,7 @@ async function getTransactionSummaries(
   const rows = await db
     .select({
       id: transactions.id,
+      staffName: users.name,
       invoiceNumber: transactions.invoiceNumber,
       paymentMethod: transactions.paymentMethod,
       total: transactions.total,
@@ -160,6 +169,7 @@ async function getTransactionSummaries(
       createdAt: transactions.createdAt,
     })
     .from(transactions)
+    .innerJoin(users, eq(users.id, transactions.staffId))
     .where(eq(transactions.shiftId, shiftId))
     // `id` menjadi tie-breaker agar urutan stabil antar-halaman.
     .orderBy(desc(transactions.createdAt), desc(transactions.id))
@@ -225,6 +235,7 @@ async function getShiftExpenses(shiftId: string) {
       shiftId: shiftExpenses.shiftId,
       categoryId: shiftExpenses.categoryId,
       categoryName: expenseCategories.name,
+      createdByName: users.name,
       description: shiftExpenses.description,
       amount: shiftExpenses.amount,
       receiptPhotoKey: shiftExpenses.receiptPhotoKey,
@@ -239,6 +250,8 @@ async function getShiftExpenses(shiftId: string) {
       createdAt: shiftExpenses.createdAt,
     })
     .from(shiftExpenses)
+    .innerJoin(shifts, eq(shifts.id, shiftExpenses.shiftId))
+    .innerJoin(users, eq(users.id, expenseCreatorId))
     .leftJoin(expenseCategories, eq(expenseCategories.id, shiftExpenses.categoryId))
     .where(eq(shiftExpenses.shiftId, shiftId))
     .orderBy(desc(shiftExpenses.createdAt));
@@ -259,6 +272,55 @@ function getShiftStock(shiftId: string) {
     .orderBy(shiftStock.sortOrder);
 }
 
+/**
+ * Orang yang menjalankan shift beserta penjualannya masing-masing. Jumlah
+ * omzet semua anggota sama dengan omzet shift karena dihitung dari penjualnya.
+ */
+async function getShiftMembers(shiftId: string) {
+  const rows = await db
+    .select({
+      id: users.id,
+      name: users.name,
+      username: users.username,
+      isOpener: sql<boolean>`${shiftMembers.staffId} = ${shifts.staffId}`,
+      isActive: shiftMembers.isActive,
+      joinedAt: shiftMembers.joinedAt,
+      leftAt: shiftMembers.leftAt,
+      totalSales: salesSumColumns.totalSales,
+      totalCashSales: salesSumColumns.totalCashSales,
+      totalQrisSales: salesSumColumns.totalQrisSales,
+      totalTransactions: salesSumColumns.totalTransactions,
+    })
+    .from(shiftMembers)
+    .innerJoin(shifts, eq(shifts.id, shiftMembers.shiftId))
+    .innerJoin(users, eq(users.id, shiftMembers.staffId))
+    .leftJoin(
+      transactions,
+      and(
+        eq(transactions.shiftId, shiftMembers.shiftId),
+        eq(transactions.staffId, shiftMembers.staffId),
+      ),
+    )
+    .where(eq(shiftMembers.shiftId, shiftId))
+    .groupBy(
+      users.id,
+      shifts.staffId,
+      shiftMembers.shiftId,
+      shiftMembers.staffId,
+    )
+    .orderBy(
+      desc(sql`${shiftMembers.staffId} = ${shifts.staffId}`),
+      asc(shiftMembers.joinedAt),
+    );
+  return rows.map((row) => ({
+    ...row,
+    joinedAt: row.joinedAt.toISOString(),
+    leftAt: row.leftAt?.toISOString() ?? null,
+  }));
+}
+
+export type ShiftMember = Awaited<ReturnType<typeof getShiftMembers>>[number];
+
 export type OpenShiftData = {
   id: string;
   status: "OPEN";
@@ -272,8 +334,11 @@ export type OpenShiftData = {
     businessUnitName: string;
   };
   staff: { id: string; name: string };
+  members: ShiftMember[];
   totals: ShiftTotals;
   expectedCash: number;
+  /** Penanda isi shift; berubah bila ada catatan baru (lihat `closeShift`). */
+  activityKey: string;
   stock: {
     id: string;
     productId: string | null;
@@ -305,18 +370,19 @@ export async function getActiveShift(
     .innerJoin(branches, eq(branches.id, shifts.branchId))
     .innerJoin(businessUnits, eq(businessUnits.id, branches.businessUnitId))
     .innerJoin(users, eq(users.id, shifts.staffId))
-    .where(and(eq(shifts.staffId, staffId), eq(shifts.status, "OPEN")))
+    .where(and(shiftHasActiveMember(staffId), eq(shifts.status, "OPEN")))
     .limit(1);
 
   if (!row) return null;
 
   // Stock, totals, and recent transactions only depend on the shift id, so
   // they can all be fetched in one concurrent batch.
-  const [stock, totals, recentTransactions, expenses] = await Promise.all([
+  const [stock, totals, recentTransactions, expenses, members] = await Promise.all([
     getShiftStock(row.shift.id),
     getShiftTotals(row.shift.id),
     getTransactionSummaries(row.shift.id, 8),
     getShiftExpenses(row.shift.id),
+    getShiftMembers(row.shift.id),
   ]);
   totals.expectedCash = calculateExpectedCash(
     row.shift.openingCash,
@@ -337,8 +403,10 @@ export async function getActiveShift(
       businessUnitName: row.businessUnit.name,
     },
     staff: { id: row.staff.id, name: row.staff.name },
+    members,
     totals,
     expectedCash: totals.expectedCash,
+    activityKey: shiftActivityKey(totals, stock),
     stock: stock.map((item) => ({
       id: item.id,
       productId: item.productId,
@@ -393,6 +461,10 @@ export type ShiftDetail = {
   reopenCount: number;
   branch: { id: string; name: string; address: string | null };
   staff: { id: string; name: string; username: string };
+  members: ShiftMember[];
+  /** Nama semua orang di shift ini, pembuka lebih dulu. */
+  staffNames: string;
+  closedByName: string | null;
   totals: ShiftTotals;
   stock: {
     id: string;
@@ -423,19 +495,20 @@ export type ShiftDetailOptions = {
 };
 
 /**
- * Detail lengkap satu shift. Isi `ownerId` untuk membatasi ke shift milik
- * staff tersebut; shift milik orang lain dianggap tidak ada.
+ * Detail lengkap satu shift. Isi `memberId` untuk membatasi ke shift yang
+ * dijalankan staff tersebut; shift orang lain dianggap tidak ada.
  *
  * Transaksi dipaginasi (`txPage`, bawaan 1; `txPageSize`, bawaan 50), tetapi
  * seluruh ringkasan/agregat tetap dihitung dari SEMUA transaksi shift.
  */
 export async function getShiftDetail(
   shiftId: string,
-  ownerId?: string,
+  memberId?: string,
   options: ShiftDetailOptions = {},
 ): Promise<ShiftDetail | null> {
   const settler = sql<string | null>`(select ${users.name} from ${users} where ${users.id} = ${shifts.settledById})`;
   const forceCloser = sql<string | null>`(select ${users.name} from ${users} where ${users.id} = ${shifts.forceClosedById})`;
+  const closer = sql<string | null>`(select ${users.name} from ${users} where ${users.id} = ${shifts.closedById})`;
   const [row] = await db
     .select({
       shift: shifts,
@@ -443,6 +516,7 @@ export async function getShiftDetail(
       staff: users,
       settlerName: settler,
       forceClosedByName: forceCloser,
+      closedByName: closer,
       allocationStatus: sql<string | null>`(
         select sa.status from stock_allocations sa
         where sa.shift_id = ${shifts.id} and sa.type = 'INITIAL'
@@ -462,20 +536,22 @@ export async function getShiftDetail(
     .innerJoin(branches, eq(branches.id, shifts.branchId))
     .innerJoin(users, eq(users.id, shifts.staffId))
     .where(
-      ownerId
-        ? and(eq(shifts.id, shiftId), eq(shifts.staffId, ownerId))
+      memberId
+        ? and(eq(shifts.id, shiftId), shiftHasMember(memberId))
         : eq(shifts.id, shiftId),
     )
     .limit(1);
 
   if (!row) return null;
 
-  const [stock, totals, transactionTotalCount, expenses] = await Promise.all([
-    getShiftStock(shiftId),
-    getShiftTotals(shiftId),
-    getShiftTransactionCount(shiftId),
-    getShiftExpenses(shiftId),
-  ]);
+  const [stock, totals, transactionTotalCount, expenses, members] =
+    await Promise.all([
+      getShiftStock(shiftId),
+      getShiftTotals(shiftId),
+      getShiftTransactionCount(shiftId),
+      getShiftExpenses(shiftId),
+      getShiftMembers(shiftId),
+    ]);
   const txPaging = shiftTransactionPaging(
     transactionTotalCount,
     options.txPage,
@@ -542,6 +618,9 @@ export async function getShiftDetail(
       name: row.staff.name,
       username: row.staff.username,
     },
+    members,
+    staffNames: members.map((member) => member.name).join(" & "),
+    closedByName: row.closedByName,
     totals,
     stock: stock.map((item) => {
       const totalStock = item.openingStock + item.restockedQty;
@@ -590,10 +669,18 @@ export async function getStaffShiftHistory(staffId: string, limit = 30) {
       totalItemsSold: shifts.totalItemsSold,
       reopenCount: shifts.reopenCount,
       branchName: branches.name,
+      staffNames: shiftStaffNames,
+      memberCount:
+        sql<number>`(select count(*) from ${shiftMembers} where ${shiftMembers.shiftId} = ${shifts.id})`.mapWith(Number),
+      /** Penjualan staff ini saja; sama dengan `totalSales` bila jaga sendiri. */
+      ownSales:
+        sql<number>`(select coalesce(sum(${transactions.total}), 0) from ${transactions} where ${transactions.shiftId} = ${shifts.id} and ${transactions.staffId} = ${staffId} and ${countedTransaction})`.mapWith(Number),
+      ownTransactions:
+        sql<number>`(select count(*) from ${transactions} where ${transactions.shiftId} = ${shifts.id} and ${transactions.staffId} = ${staffId} and ${countedTransaction})`.mapWith(Number),
     })
     .from(shifts)
     .innerJoin(branches, eq(branches.id, shifts.branchId))
-    .where(eq(shifts.staffId, staffId))
+    .where(shiftHasMember(staffId))
     .orderBy(desc(shifts.openedAt))
     .limit(limit);
 
@@ -612,6 +699,7 @@ export async function getLastClosedShift(staffId: string) {
   const [row] = await db
     .select({
       id: shifts.id,
+      closedById: shifts.closedById,
       openedAt: shifts.openedAt,
       closedAt: shifts.closedAt,
       totalSales: shifts.totalSales,
@@ -622,7 +710,7 @@ export async function getLastClosedShift(staffId: string) {
     })
     .from(shifts)
     .innerJoin(branches, eq(branches.id, shifts.branchId))
-    .where(and(eq(shifts.staffId, staffId), eq(shifts.status, "CLOSED")))
+    .where(and(shiftHasMember(staffId), eq(shifts.status, "CLOSED")))
     .orderBy(desc(shifts.openedAt))
     .limit(1);
 
@@ -646,7 +734,7 @@ export async function getOpenShiftsOverview(businessUnitId?: string) {
       id: shifts.id,
       openedAt: shifts.openedAt,
       openingCash: shifts.openingCash,
-      staffName: users.name,
+      staffName: shiftStaffNames,
       branchName: branches.name,
       businessUnitId: branches.businessUnitId,
       businessUnitName: businessUnits.name,
@@ -671,7 +759,6 @@ export async function getOpenShiftsOverview(businessUnitId?: string) {
       transactionCount: sql<number>`count(${transactions.id})`.mapWith(Number),
     })
     .from(shifts)
-    .innerJoin(users, eq(users.id, shifts.staffId))
     .innerJoin(branches, eq(branches.id, shifts.branchId))
     .innerJoin(businessUnits, eq(businessUnits.id, branches.businessUnitId))
     .leftJoin(
@@ -683,7 +770,6 @@ export async function getOpenShiftsOverview(businessUnitId?: string) {
       shifts.id,
       shifts.openedAt,
       shifts.openingCash,
-      users.name,
       branches.name,
       branches.businessUnitId,
       businessUnits.name,
@@ -693,23 +779,66 @@ export async function getOpenShiftsOverview(businessUnitId?: string) {
   return rows.map((row) => ({ ...row, openedAt: row.openedAt.toISOString() }));
 }
 
-/** Ada shift OPEN untuk cabang/staff tertentu? Dipakai sebelum menonaktifkan. */
-export async function hasOpenShift(by: { branchId: string } | { staffId: string }) {
-  const condition =
-    "branchId" in by
-      ? eq(shifts.branchId, by.branchId)
-      : eq(shifts.staffId, by.staffId);
+/** Ada shift OPEN di cabang ini? Dipakai sebelum menonaktifkan cabang. */
+export async function hasOpenShift(branchId: string) {
   const [row] = await db
     .select({ id: shifts.id })
     .from(shifts)
-    .where(and(condition, eq(shifts.status, "OPEN")))
+    .where(and(eq(shifts.branchId, branchId), eq(shifts.status, "OPEN")))
     .limit(1);
   return Boolean(row);
 }
 
 /**
- * Kunci (`FOR UPDATE`) shift OPEN milik staff. Semua penulisan ke shift
+ * Shift OPEN per cabang untuk layar Buka shift: cabang itu tidak bisa dibuka
+ * lagi, dan `canJoin` menandai staff yang diizinkan admin bergabung.
+ */
+export async function listRunningShiftsForStaff(staffId: string) {
+  const rows = await db
+    .select({
+      id: shifts.id,
+      branchId: shifts.branchId,
+      branchName: branches.name,
+      openedAt: shifts.openedAt,
+      staffNames: shiftStaffNames,
+      canJoin: sql<boolean>`exists (select 1 from ${branchJoinStaff} where ${branchJoinStaff.branchId} = ${shifts.branchId} and ${branchJoinStaff.staffId} = ${staffId})`,
+    })
+    .from(shifts)
+    .innerJoin(branches, eq(branches.id, shifts.branchId))
+    .where(eq(shifts.status, "OPEN"))
+    .orderBy(asc(branches.name));
+  return rows.map((row) => ({ ...row, openedAt: row.openedAt.toISOString() }));
+}
+
+export type RunningShift = Awaited<
+  ReturnType<typeof listRunningShiftsForStaff>
+>[number];
+
+/** Staff ini masih ikut shift OPEN tersebut (pembuka atau anggota)? */
+export async function isActiveShiftMember(
+  executor: DbExecutor,
+  shiftId: string,
+  staffId: string,
+) {
+  const [row] = await executor
+    .select({ staffId: shiftMembers.staffId })
+    .from(shiftMembers)
+    .where(
+      and(
+        eq(shiftMembers.shiftId, shiftId),
+        eq(shiftMembers.staffId, staffId),
+        eq(shiftMembers.isActive, true),
+      ),
+    )
+    .limit(1);
+  return Boolean(row);
+}
+
+/**
+ * Kunci (`FOR UPDATE`) shift OPEN yang diikuti staff. Semua penulisan ke shift
  * (transaksi, pengeluaran, tutup) memakai kunci yang sama agar tidak balapan.
+ * Keanggotaan dibaca setelah kunci didapat supaya orang yang baru keluar
+ * tidak lolos.
  */
 export async function lockOpenShift(
   tx: DbExecutor,
@@ -726,13 +855,13 @@ export async function lockOpenShift(
     .where(
       and(
         eq(shifts.id, shiftId),
-        eq(shifts.staffId, staffId),
         eq(shifts.status, "OPEN"),
       ),
     )
     .for("update")
     .limit(1);
-  return row ?? null;
+  if (!row || !(await isActiveShiftMember(tx, shiftId, staffId))) return null;
+  return row;
 }
 
 /** Jumlah shift yang sudah ditutup tetapi belum diverifikasi setorannya (L13). */
@@ -792,7 +921,10 @@ export async function listSettlementApprovals(
   if (table.q) {
     const pattern = likePattern(table.q);
     clauses.push(
-      or(ilike(users.name, pattern), ilike(branches.name, pattern)) as SQL,
+      or(
+        ilike(shiftStaffNames, pattern),
+        ilike(branches.name, pattern),
+      ) as SQL,
     );
   }
   const where = and(...clauses);
@@ -829,13 +961,12 @@ export async function listSettlementApprovals(
         physicalStockQty: physicalStockQty.mapWith(Number),
         expectedRemainingQty: expectedRemainingQty.mapWith(Number),
         stockDifferenceQty: stockDifferenceQty.mapWith(Number),
-        staffName: users.name,
+        staffName: shiftStaffNames,
         branchName: branches.name,
         businessUnitId: branches.businessUnitId,
         businessUnitName: businessUnits.name,
       })
       .from(shifts)
-      .innerJoin(users, eq(users.id, shifts.staffId))
       .innerJoin(branches, eq(branches.id, shifts.branchId))
       .innerJoin(businessUnits, eq(businessUnits.id, branches.businessUnitId))
       .where(where)
@@ -852,7 +983,6 @@ export async function listSettlementApprovals(
           sql<number>`coalesce(sum(${shifts.closingCash}), 0)`.mapWith(Number),
       })
       .from(shifts)
-      .innerJoin(users, eq(users.id, shifts.staffId))
       .innerJoin(branches, eq(branches.id, shifts.branchId))
       .where(where),
   ]);

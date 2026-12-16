@@ -42,6 +42,7 @@ export function ShiftExpenses({
   categories,
   onAdded,
   onCancelled,
+  showCreator = false,
 }: {
   expenses: ShiftExpense[];
   shiftId?: string;
@@ -49,6 +50,8 @@ export function ShiftExpenses({
   categories?: ExpenseCategoryOption[];
   onAdded?: (expense: ShiftExpense) => void;
   onCancelled?: (expenseId: string) => void;
+  /** Tampilkan penginput; berguna bila shift dijaga lebih dari satu orang. */
+  showCreator?: boolean;
 }) {
   const [categoryId, setCategoryId] = useState("");
   const [description, setDescription] = useState("");
@@ -321,6 +324,9 @@ export function ShiftExpenses({
                     {formatTime(expense.createdAt)}
                     {expense.categoryName ? (
                       <span>· {expense.categoryName}</span>
+                    ) : null}
+                    {showCreator && expense.createdByName ? (
+                      <span>· {expense.createdByName}</span>
                     ) : null}
                     <Badge
                       tone={badge.tone}

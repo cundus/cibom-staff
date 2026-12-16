@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { db, type DbExecutor } from "@/db";
 import {
@@ -14,12 +14,13 @@ import {
   stockAllocationItems,
   stockAllocations,
   transactions,
+  users,
 } from "@/db/schema";
 import { effectiveExpenseLimit } from "@/lib/expense-rules";
 import { formatRupiah, jakartaDateKey } from "@/lib/format";
 import { generateReturnBatchCode } from "@/lib/inventory";
 import { isProofKeyInFolder } from "@/lib/proof-image";
-import { calculateExpectedCash } from "@/lib/shift-cash";
+import { calculateExpectedCash, shiftActivityKey } from "@/lib/shift-cash";
 import type {
   closeShiftSchema,
   forceCloseShiftSchema,
@@ -40,6 +41,13 @@ import {
   receiveOutletDeliveryTx,
   recordShiftOutletRequest,
 } from "./outlet-requests";
+import {
+  assertBranchFree,
+  assertShiftCanReopen,
+  findActiveShiftId,
+  isBranchBusyViolation,
+  isStaffBusyViolation,
+} from "./shift-members";
 
 type OpenShiftInput = z.infer<typeof openShiftSchema>;
 type CloseShiftInput = z.infer<typeof closeShiftSchema>;
@@ -118,6 +126,8 @@ async function openShiftFromAllocation(
       409,
     );
   }
+
+  await assertBranchFree(tx, branchId);
 
   const [branch] = await tx
     .select({
@@ -264,8 +274,9 @@ async function openShiftFromAllocation(
 
 /**
  * Buka shift baru untuk staff: validasi cabang & produk aktif, lalu simpan
- * shift beserta stok awal. Satu staff hanya boleh punya satu shift OPEN
- * (dijaga juga oleh partial unique index).
+ * shift beserta stok awal. Satu staff hanya boleh ikut satu shift OPEN dan
+ * satu cabang hanya boleh punya satu shift OPEN (dijaga juga oleh partial
+ * unique index); orang kedua memakai `joinShift`.
  *
  * Dua mode (H03):
  * - `allocationId` diisi → pakai paket alokasi admin (Pintu 1/2).
@@ -275,12 +286,9 @@ async function openShiftFromAllocation(
 export async function openShift(staffId: string, input: OpenShiftInput) {
   try {
     return await db.transaction(async (tx) => {
-      const [active] = await tx
-        .select({ id: shifts.id })
-        .from(shifts)
-        .where(and(eq(shifts.staffId, staffId), eq(shifts.status, "OPEN")))
-        .limit(1);
-      if (active) throw new ServiceError(ALREADY_OPEN, 409);
+      if (await findActiveShiftId(tx, staffId)) {
+        throw new ServiceError(ALREADY_OPEN, 409);
+      }
 
       if (input.allocationId) {
         return await openShiftFromAllocation(
@@ -300,6 +308,7 @@ export async function openShift(staffId: string, input: OpenShiftInput) {
           400,
         );
       }
+      await assertBranchFree(tx, branchId);
 
       const [branch] = await tx
         .select({
@@ -406,10 +415,16 @@ export async function openShift(staffId: string, input: OpenShiftInput) {
       return shift.id;
     });
   } catch (error) {
-    // Hanya index "satu shift OPEN per staff" yang berarti shift ganda; unique
-    // violation lain adalah bug dan dibiarkan jadi 500 agar tercatat.
-    if (isUniqueViolation(error, "shifts_one_open_per_staff")) {
+    // Dua permintaan bersamaan lolos pengecekan di atas lalu ditahan index;
+    // unique violation lain adalah bug dan dibiarkan jadi 500 agar tercatat.
+    if (isStaffBusyViolation(error)) {
       throw new ServiceError(ALREADY_OPEN, 409);
+    }
+    if (isBranchBusyViolation(error)) {
+      throw new ServiceError(
+        "Cabang ini baru saja dibuka orang lain. Muat ulang halaman untuk bergabung.",
+        409,
+      );
     }
     throw error;
   }
@@ -515,6 +530,9 @@ async function saveStockCounts(
 /**
  * Tutup shift: hitung ulang total dari transaksi & pengeluaran di bawah kunci
  * shift, simpan snapshot, dan hitung selisih kas fisik vs kas seharusnya.
+ * Semua orang di shift itu boleh menutupnya. Bila ada catatan baru sejak layar
+ * tutup dibuka, penutupan ditahan sekali agar uang dan barang dicek ulang;
+ * layar lalu mengirim `activityKey` terbaru sehingga tidak pernah macet.
  */
 export async function closeShift(
   shiftId: string,
@@ -531,6 +549,27 @@ export async function closeShift(
     }
 
     const totals = await getShiftTotals(shiftId, tx);
+    const existingStock = await tx
+      .select({
+        id: shiftStock.id,
+        productName: shiftStock.productName,
+        openingStock: shiftStock.openingStock,
+        restockedQty: shiftStock.restockedQty,
+        soldQty: shiftStock.soldQty,
+      })
+      .from(shiftStock)
+      .where(eq(shiftStock.shiftId, shiftId));
+    if (
+      input.activityKey !== undefined &&
+      input.activityKey !== shiftActivityKey(totals, existingStock)
+    ) {
+      throw new ServiceError(
+        "Ada catatan baru di shift ini sejak layar ini dibuka. Angka sudah diperbarui. Cek ulang uang dan sisa barang, lalu tekan Tutup shift lagi.",
+        409,
+        { activityKey: "Catatan shift berubah" },
+      );
+    }
+
     const expectedCash = calculateExpectedCash(
       shift.openingCash,
       totals.totalCashSales,
@@ -551,16 +590,6 @@ export async function closeShift(
     }
 
     if (input.stockCounts && input.stockCounts.length > 0) {
-      const existingStock = await tx
-        .select({
-          id: shiftStock.id,
-          productName: shiftStock.productName,
-          openingStock: shiftStock.openingStock,
-          restockedQty: shiftStock.restockedQty,
-          soldQty: shiftStock.soldQty,
-        })
-        .from(shiftStock)
-        .where(eq(shiftStock.shiftId, shiftId));
       await saveStockCounts(tx, existingStock, input);
     }
 
@@ -569,6 +598,7 @@ export async function closeShift(
       .set({
         status: "CLOSED",
         closedAt: new Date(),
+        closedById: staffId,
         closingCash: input.closingCash,
         expectedCash,
         cashDifference,
@@ -799,6 +829,7 @@ export async function forceCloseShift(
       .set({
         status: "CLOSED",
         closedAt,
+        closedById: adminId,
         closingCash: input.closingCash,
         expectedCash,
         cashDifference,
@@ -924,23 +955,7 @@ export async function reopenShift(
         );
       }
 
-      const [otherOpen] = await tx
-        .select({ id: shifts.id })
-        .from(shifts)
-        .where(
-          and(
-            eq(shifts.staffId, shift.staffId),
-            eq(shifts.status, "OPEN"),
-            ne(shifts.id, shiftId),
-          ),
-        )
-        .limit(1);
-      if (otherOpen) {
-        throw new ServiceError(
-          "Staff ini sudah punya shift berjalan lain. Tutup shift tersebut dulu.",
-          409,
-        );
-      }
+      await assertShiftCanReopen(tx, shift);
 
       const stockBefore = await tx
         .select({
@@ -966,6 +981,7 @@ export async function reopenShift(
           actualSettlement: null,
           settlementNote: null,
           closedAt: null,
+          closedById: null,
           closingCash: null,
           expectedCash: null,
           cashDifference: null,
@@ -1003,6 +1019,7 @@ export async function reopenShift(
             status: shift.status,
             settlementStatus: shift.settlementStatus,
             closedAt: shift.closedAt?.toISOString() ?? null,
+            closedById: shift.closedById,
             closingCash: shift.closingCash,
             expectedCash: shift.expectedCash,
             cashDifference: shift.cashDifference,
@@ -1052,9 +1069,9 @@ export async function reopenShift(
   } catch (error) {
     // Balapan dengan staff yang membuka shift baru: index satu-shift-OPEN
     // menangkapnya, jadi ubah jadi pesan 409 yang bisa dipahami admin.
-    if (isUniqueViolation(error, "shifts_one_open_per_staff")) {
+    if (isStaffBusyViolation(error) || isBranchBusyViolation(error)) {
       throw new ServiceError(
-        "Staff ini baru saja membuka shift lain. Tutup shift tersebut dulu.",
+        "Staff atau cabang ini baru saja memulai shift lain. Tutup shift tersebut dulu.",
         409,
       );
     }
@@ -1063,7 +1080,7 @@ export async function reopenShift(
 }
 
 /**
- * Catat pengeluaran kas pada shift yang masih OPEN milik staff. Pengeluaran
+ * Catat pengeluaran kas pada shift OPEN yang diikuti staff. Pengeluaran
  * baru berstatus PENDING sampai disetujui admin (AUDIT F01): tetap mengurangi
  * kas di laci, tapi belum mengurangi kewajiban setor final.
  */
@@ -1089,6 +1106,7 @@ export async function addShiftExpense(
           shiftId: shiftExpenses.shiftId,
           categoryId: shiftExpenses.categoryId,
           categoryName: expenseCategories.name,
+          createdByName: users.name,
           description: shiftExpenses.description,
           amount: shiftExpenses.amount,
           receiptPhotoKey: shiftExpenses.receiptPhotoKey,
@@ -1100,6 +1118,7 @@ export async function addShiftExpense(
           createdAt: shiftExpenses.createdAt,
         })
         .from(shiftExpenses)
+        .leftJoin(users, eq(users.id, shiftExpenses.createdById))
         .leftJoin(
           expenseCategories,
           eq(expenseCategories.id, shiftExpenses.categoryId),
@@ -1152,10 +1171,16 @@ export async function addShiftExpense(
         { limitReason: "Tulis alasan pengeluaran besar" },
       );
     }
+    const [creator] = await tx
+      .select({ name: users.name })
+      .from(users)
+      .where(eq(users.id, staffId))
+      .limit(1);
     const [created] = await tx
       .insert(shiftExpenses)
       .values({
         shiftId,
+        createdById: staffId,
         categoryId: input.categoryId,
         description: input.description,
         amount: input.amount,
@@ -1171,6 +1196,7 @@ export async function addShiftExpense(
         shiftId: created.shiftId,
         categoryId: created.categoryId,
         categoryName: category.name,
+        createdByName: creator?.name ?? null,
         description: created.description,
         amount: created.amount,
         receiptPhotoKey: created.receiptPhotoKey,

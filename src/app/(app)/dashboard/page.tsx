@@ -113,6 +113,14 @@ export default async function DashboardPage() {
                   <h2 className="font-display text-lg leading-tight font-bold text-white">
                     {activeShift.branch.name}
                   </h2>
+                  {activeShift.members.length > 1 ? (
+                    <p className="mt-0.5 text-xs text-white/60">
+                      Dijaga{" "}
+                      {activeShift.members
+                        .map((member) => member.name)
+                        .join(" & ")}
+                    </p>
+                  ) : null}
                 </div>
               </div>
 

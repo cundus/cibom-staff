@@ -5,6 +5,7 @@ import {
   getActiveExpenseCategoryOptions,
   getActivePaymentMethods,
   getActiveShift,
+  getLastClosedShift,
   getPendingRestocksForShift,
   getProductOptions,
 } from "@/queries";
@@ -14,6 +15,8 @@ export const metadata: Metadata = {
   title: "Kasir shift",
 };
 
+const TEAMMATE_CLOSE_WINDOW_MS = 15 * 60 * 1000;
+
 export default async function PosPage() {
   const user = await requirePermission("shift:operate");
   const [activeShift, expenseCategories, paymentMethods] = await Promise.all([
@@ -21,7 +24,16 @@ export default async function PosPage() {
     getActiveExpenseCategoryOptions(),
     getActivePaymentMethods(),
   ]);
-  if (!activeShift) redirect("/shift/open");
+  if (!activeShift) {
+    // Teman baru saja menutup shift saat layar kasir ini masih terbuka.
+    const last = await getLastClosedShift(user.id);
+    const closedByTeammate =
+      last?.closedAt &&
+      last.closedById !== user.id &&
+      new Date().getTime() - new Date(last.closedAt).getTime() <
+        TEAMMATE_CLOSE_WINDOW_MS;
+    redirect(closedByTeammate ? `/shifts/${last.id}?closed=1` : "/shift/open");
+  }
 
   const [pendingRestocks, products] = await Promise.all([
     getPendingRestocksForShift(activeShift.id, user.id),
@@ -31,7 +43,7 @@ export default async function PosPage() {
   return (
     <PosScreen
       initialShift={activeShift}
-      staffName={user.name}
+      staffId={user.id}
       expenseCategories={expenseCategories}
       paymentMethods={paymentMethods}
       pendingRestocks={pendingRestocks}

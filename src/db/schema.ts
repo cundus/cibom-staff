@@ -9,6 +9,7 @@ import {
   pgEnum,
   numeric,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -333,6 +334,30 @@ export const branches = pgTable(
   ],
 );
 
+/**
+ * Staff yang diizinkan admin bergabung ke shift berjalan di suatu cabang.
+ * Tidak membatasi siapa yang boleh membuka shift; kosong berarti tidak ada
+ * yang bisa bergabung.
+ */
+export const branchJoinStaff = pgTable(
+  "branch_join_staff",
+  {
+    branchId: uuid("branch_id")
+      .notNull()
+      .references(() => branches.id, { onDelete: "cascade" }),
+    staffId: uuid("staff_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.branchId, table.staffId] }),
+    index("branch_join_staff_staff_idx").on(table.staffId),
+  ],
+);
+
 export const products = pgTable(
   "products",
   {
@@ -623,6 +648,7 @@ export const shifts = pgTable(
   "shifts",
   {
     id: uuid("id").primaryKey().defaultRandom(),
+    /** Pembuka shift. Semua orang yang ikut (termasuk pembuka) ada di `shift_members`. */
     staffId: uuid("staff_id")
       .notNull()
       .references(() => users.id, { onDelete: "restrict" }),
@@ -679,6 +705,10 @@ export const shifts = pgTable(
       .notNull()
       .defaultNow(),
     closedAt: timestamp("closed_at", { withTimezone: true }),
+    /** Orang yang menutup shift: pembuka, anggota, atau admin (tutup paksa). */
+    closedById: uuid("closed_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
     /** Jejak terakhir kali admin membuka kembali shift yang sudah ditutup (R03). */
     reopenedAt: timestamp("reopened_at", { withTimezone: true }),
     reopenedById: uuid("reopened_by_id").references(() => users.id, {
@@ -702,6 +732,9 @@ export const shifts = pgTable(
   (table) => [
     uniqueIndex("shifts_one_open_per_staff")
       .on(table.staffId)
+      .where(sql`${table.status} = 'OPEN'`),
+    uniqueIndex("shifts_one_open_per_branch")
+      .on(table.branchId)
       .where(sql`${table.status} = 'OPEN'`),
     index("shifts_staff_idx").on(table.staffId),
     index("shifts_branch_idx").on(table.branchId),
@@ -746,6 +779,42 @@ export const shifts = pgTable(
 );
 
 /** Kategori pengeluaran yang dikelola admin (L11). */
+/**
+ * Semua orang yang menjalankan shift, termasuk pembukanya. Baris pembuka dan
+ * nilai `isActive` dijaga trigger `shifts_sync_members` (migrasi 0041) saat
+ * shift dibuat atau statusnya berubah, jadi kode aplikasi hanya mengurus
+ * gabung dan keluar.
+ */
+export const shiftMembers = pgTable(
+  "shift_members",
+  {
+    shiftId: uuid("shift_id")
+      .notNull()
+      .references(() => shifts.id, { onDelete: "cascade" }),
+    staffId: uuid("staff_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    /** Shift masih OPEN dan orang ini belum keluar. */
+    isActive: boolean("is_active").notNull(),
+    joinedAt: timestamp("joined_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    /** Terisi bila anggota keluar sebelum shift ditutup. */
+    leftAt: timestamp("left_at", { withTimezone: true }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.shiftId, table.staffId] }),
+    uniqueIndex("shift_members_one_active_per_staff")
+      .on(table.staffId)
+      .where(sql`${table.isActive}`),
+    index("shift_members_staff_idx").on(table.staffId),
+    check(
+      "shift_members_left_not_active",
+      sql`${table.leftAt} is null or not ${table.isActive}`,
+    ),
+  ],
+);
+
 export const expenseCategories = pgTable(
   "expense_categories",
   {
@@ -788,6 +857,10 @@ export const shiftExpenses = pgTable(
     /** Kosong hanya untuk pengeluaran lama sebelum kategori ada. */
     categoryId: uuid("category_id").references(() => expenseCategories.id, {
       onDelete: "restrict",
+    }),
+    /** Penginput pengeluaran; kosong berarti pembuka shift. */
+    createdById: uuid("created_by_id").references(() => users.id, {
+      onDelete: "set null",
     }),
     description: text("description").notNull(),
     amount: integer("amount").notNull(),

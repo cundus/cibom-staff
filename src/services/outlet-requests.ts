@@ -22,6 +22,7 @@ import type {
   outletRequestResolveSchema,
   outletRequestSendSchema,
 } from "@/lib/validation";
+import { shiftHasActiveMember } from "@/queries/shared";
 import { cancelStockAllocationTx, createStockAllocationTx } from "./allocations";
 import {
   AUDIT_ACTIONS,
@@ -683,7 +684,7 @@ export async function receiveOutletDelivery(
     const [shift] = await tx
       .select({ branchId: shifts.branchId })
       .from(shifts)
-      .where(and(eq(shifts.staffId, staffId), eq(shifts.status, "OPEN")))
+      .where(and(shiftHasActiveMember(staffId), eq(shifts.status, "OPEN")))
       .limit(1);
     if (!shift) {
       throw new ServiceError("Buka shift dulu sebelum menerima barang.", 409);

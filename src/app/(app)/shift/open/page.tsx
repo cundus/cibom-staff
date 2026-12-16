@@ -8,6 +8,7 @@ import {
   getAvailableAllocationsForStaff,
   getBranchOptions,
   getProductOptions,
+  listRunningShiftsForStaff,
 } from "@/queries";
 import { listActiveBusinessUnits } from "@/queries/business-units";
 import { listIncomingOutletDeliveries } from "@/queries/outlet-requests";
@@ -29,12 +30,14 @@ export default async function OpenShiftPage() {
     allocations,
     businessUnits,
     deliveries,
+    runningShifts,
   ] = await Promise.all([
     getBranchOptions(),
     getProductOptions(),
     getAvailableAllocationsForStaff(user.id, today),
     listActiveBusinessUnits(),
     listIncomingOutletDeliveries(),
+    listRunningShiftsForStaff(user.id),
   ]);
 
   return (
@@ -44,6 +47,7 @@ export default async function OpenShiftPage() {
       allocations={allocations}
       businessUnits={businessUnits}
       deliveries={deliveries}
+      runningShifts={runningShifts}
       canManageMaster={hasPermission(
         user.role,
         "master:manage",

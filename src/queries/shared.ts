@@ -1,6 +1,33 @@
 import { and, eq, gte, lte, sql, type SQL } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
-import { branches, shiftExpenses, shifts, transactions } from "@/db/schema";
+import {
+  branches,
+  shiftExpenses,
+  shiftMembers,
+  shifts,
+  transactions,
+} from "@/db/schema";
+
+/** Nama semua orang yang menjalankan shift, pembuka lebih dulu ("Ani & Budi"). */
+export const shiftStaffNames = sql<string>`(
+  select string_agg(member_user.name, ' & ' order by (member.staff_id = ${shifts.staffId}) desc, member.joined_at)
+  from shift_members member
+  join users member_user on member_user.id = member.staff_id
+  where member.shift_id = ${shifts.id}
+)`;
+
+/** Shift yang dijalankan staff ini, sebagai pembuka maupun anggota. */
+export function shiftHasMember(staffId: string | AnyPgColumn): SQL {
+  return sql`exists (select 1 from ${shiftMembers} where ${shiftMembers.shiftId} = ${shifts.id} and ${shiftMembers.staffId} = ${staffId})`;
+}
+
+/** Shift OPEN yang sedang diikuti staff ini (belum keluar). */
+export function shiftHasActiveMember(staffId: string): SQL {
+  return sql`exists (select 1 from ${shiftMembers} where ${shiftMembers.shiftId} = ${shifts.id} and ${shiftMembers.staffId} = ${staffId} and ${shiftMembers.isActive})`;
+}
+
+/** Penginput pengeluaran; data tanpa penginput dianggap milik pembuka shift. */
+export const expenseCreatorId = sql<string>`coalesce(${shiftExpenses.createdById}, ${shifts.staffId})`;
 
 /** Filter rentang waktu (sudah dikonversi ke Date) untuk query transaksi. */
 export type DateFilter = {

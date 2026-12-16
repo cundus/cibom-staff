@@ -18,6 +18,7 @@ import {
   expenseCategories,
   products,
   shiftExpenses,
+  shiftMembers,
   shiftStock,
   shifts,
   transactionItems,
@@ -38,9 +39,12 @@ import {
   countedExpense,
   countedTransaction,
   disputedQris,
+  expenseCreatorId,
   likePattern,
   missingQrisReference,
   salesSumColumns,
+  shiftHasMember,
+  shiftStaffNames,
   transactionConditions,
   type ReportFilters,
   type TableQuery,
@@ -56,7 +60,8 @@ function shiftFilterClauses(filters: ReportFilters) {
     ne(shifts.status, "CANCELLED"),
   ];
   if (filters.branchId) clauses.push(eq(shifts.branchId, filters.branchId));
-  if (filters.staffId) clauses.push(eq(shifts.staffId, filters.staffId));
+  // Shift bersama muncul untuk setiap orang yang menjalankannya.
+  if (filters.staffId) clauses.push(shiftHasMember(filters.staffId));
   if (filters.businessUnitId) {
     clauses.push(
       branchUnitCondition(shifts.branchId, filters.businessUnitId),
@@ -78,7 +83,7 @@ const shiftExpenseTotal = sql<number>`(select coalesce(sum(${shiftExpenses.amoun
 const shiftApprovedExpenseTotal = sql<number>`(select coalesce(sum(${shiftExpenses.amount}), 0) from ${shiftExpenses} where ${shiftExpenses.shiftId} = ${shifts.id} and ${approvedExpense})`;
 
 /**
- * Filter pengeluaran: waktu catat dalam rentang, plus cabang/staff shift-nya.
+ * Filter pengeluaran: waktu catat dalam rentang, plus cabang shift dan penginputnya.
  * Pengeluaran yang ditolak tidak ikut kecuali `includeRejected` (untuk daftar).
  */
 function expenseFilterClauses(
@@ -91,7 +96,9 @@ function expenseFilterClauses(
     lte(shiftExpenses.createdAt, to),
   ];
   if (filters.branchId) clauses.push(eq(shifts.branchId, filters.branchId));
-  if (filters.staffId) clauses.push(eq(shifts.staffId, filters.staffId));
+  if (filters.staffId) {
+    clauses.push(eq(expenseCreatorId, filters.staffId));
+  }
   if (filters.businessUnitId) {
     clauses.push(
       branchUnitCondition(shifts.branchId, filters.businessUnitId),
@@ -123,7 +130,7 @@ export async function getReportExpenses(filters: ReportFilters, limit?: number) 
     .from(shiftExpenses)
     .innerJoin(shifts, eq(shifts.id, shiftExpenses.shiftId))
     .innerJoin(branches, eq(branches.id, shifts.branchId))
-    .innerJoin(users, eq(users.id, shifts.staffId))
+    .innerJoin(users, eq(users.id, expenseCreatorId))
     .leftJoin(expenseCategories, eq(expenseCategories.id, shiftExpenses.categoryId))
     .where(and(...expenseFilterClauses(filters, { includeRejected: true })))
     .orderBy(desc(shiftExpenses.createdAt));
@@ -207,7 +214,7 @@ export async function getActiveReportBranches(filters: ReportFilters) {
  * dari transaksi shift tersebut, dan total selisih kas shift yang sudah tutup.
  */
 export async function getShiftTotalsByBranch(filters: ReportFilters) {
-  const shiftSales = sql<number>`(select coalesce(sum(${transactions.total}), 0) from ${transactions} where ${transactions.shiftId} = ${shifts.id} and ${countedTransaction})`;
+  const shiftSales = sql<number>`(select coalesce(sum(${transactions.total}), 0) from ${transactions} where ${transactions.shiftId} = ${shifts.id} and ${countedTransaction}${filters.staffId ? sql` and ${transactions.staffId} = ${filters.staffId}` : sql``})`;
   return db
     .select({
       branchId: shifts.branchId,
@@ -261,11 +268,10 @@ export async function getReportShifts(filters: ReportFilters, limit?: number) {
       totalTransactions: shifts.totalTransactions,
       totalExpenses: shiftExpenseTotal.mapWith(Number),
       reopenCount: shifts.reopenCount,
-      staffName: users.name,
+      staffName: shiftStaffNames,
       branchName: branches.name,
     })
     .from(shifts)
-    .innerJoin(users, eq(users.id, shifts.staffId))
     .innerJoin(branches, eq(branches.id, shifts.branchId))
     .where(and(...shiftFilterClauses(filters)))
     .orderBy(desc(shifts.openedAt));
@@ -325,7 +331,10 @@ export async function listReportShifts(
   if (table.q) {
     const pattern = likePattern(table.q);
     clauses.push(
-      or(ilike(users.name, pattern), ilike(branches.name, pattern)) as SQL,
+      or(
+        ilike(shiftStaffNames, pattern),
+        ilike(branches.name, pattern),
+      ) as SQL,
     );
   }
   const where = and(...clauses);
@@ -336,7 +345,7 @@ export async function listReportShifts(
 
   const sortExpressions: Record<ReportShiftSortKey, SQL | AnyPgColumn> = {
     openedAt: shifts.openedAt,
-    staffName: sql`lower(${users.name})`,
+    staffName: sql`lower(${shiftStaffNames})`,
     branchName: sql`lower(${branches.name})`,
     totalSales,
     totalExpenses: shiftExpenseTotal,
@@ -374,11 +383,10 @@ export async function listReportShifts(
         totalTransactions: totalTransactions.mapWith(Number),
         totalExpenses: shiftExpenseTotal.mapWith(Number),
         netSales: netSales.mapWith(Number),
-        staffName: users.name,
+        staffName: shiftStaffNames,
         branchName: branches.name,
       })
       .from(shifts)
-      .innerJoin(users, eq(users.id, shifts.staffId))
       .innerJoin(branches, eq(branches.id, shifts.branchId))
       .where(where)
       .orderBy(order, desc(shifts.id))
@@ -387,7 +395,6 @@ export async function listReportShifts(
     db
       .select({ count: sql<number>`count(*)`.mapWith(Number) })
       .from(shifts)
-      .innerJoin(users, eq(users.id, shifts.staffId))
       .innerJoin(branches, eq(branches.id, shifts.branchId))
       .where(where),
   ]);
@@ -505,7 +512,7 @@ export async function listReportExpenses(
       .from(shiftExpenses)
       .innerJoin(shifts, eq(shifts.id, shiftExpenses.shiftId))
       .innerJoin(branches, eq(branches.id, shifts.branchId))
-      .innerJoin(users, eq(users.id, shifts.staffId))
+      .innerJoin(users, eq(users.id, expenseCreatorId))
       .leftJoin(expenseCategories, eq(expenseCategories.id, shiftExpenses.categoryId))
       .where(where)
       .orderBy(
@@ -523,7 +530,7 @@ export async function listReportExpenses(
       .from(shiftExpenses)
       .innerJoin(shifts, eq(shifts.id, shiftExpenses.shiftId))
       .innerJoin(branches, eq(branches.id, shifts.branchId))
-      .innerJoin(users, eq(users.id, shifts.staffId))
+      .innerJoin(users, eq(users.id, expenseCreatorId))
       .leftJoin(expenseCategories, eq(expenseCategories.id, shiftExpenses.categoryId))
       .where(where),
   ]);
@@ -819,7 +826,7 @@ export async function getActiveReportStaff(filters: ReportFilters) {
     clauses.push(
       sql`exists (
         select 1 from ${shifts}
-        where ${shifts.staffId} = ${users.id}
+        where ${shiftHasMember(users.id)}
           and ${branchUnitCondition(shifts.branchId, filters.businessUnitId)}
       )`,
     );
@@ -856,11 +863,11 @@ export async function getSalesByStaff(filters: ReportFilters) {
     .groupBy(transactions.staffId, users.name);
 }
 
-/** Total dan jumlah pengeluaran per staff shift, berdasarkan waktu catat. */
+/** Total dan jumlah pengeluaran per penginputnya, berdasarkan waktu catat. */
 export async function getExpenseTotalsByStaff(filters: ReportFilters) {
   return db
     .select({
-      staffId: shifts.staffId,
+      staffId: users.id,
       staffName: users.name,
       totalExpenses:
         sql<number>`coalesce(sum(${shiftExpenses.amount}), 0)`.mapWith(Number),
@@ -868,35 +875,46 @@ export async function getExpenseTotalsByStaff(filters: ReportFilters) {
     })
     .from(shiftExpenses)
     .innerJoin(shifts, eq(shifts.id, shiftExpenses.shiftId))
-    .innerJoin(users, eq(users.id, shifts.staffId))
+    .innerJoin(users, eq(users.id, expenseCreatorId))
     .where(and(...expenseFilterClauses(filters)))
-    .groupBy(shifts.staffId, users.name);
+    .groupBy(users.id);
 }
 
 /**
- * Per staff, untuk shift yang dibuka dalam rentang: jumlah shift, omzet live
- * shift tersebut, serta selisih kas shift selesai (kurang dan lebih dipisah).
+ * Per staff, untuk shift yang dibuka dalam rentang: jumlah shift yang diikuti,
+ * omzet yang dijualnya sendiri di shift tersebut, serta selisih kas shift
+ * selesai (kurang dan lebih dipisah). Selisih shift bersama ditanggung bersama,
+ * jadi muncul penuh di setiap anggotanya dan `sharedCashDifference` memuat
+ * bagian itu; jangan menjumlahkan selisih antar-staff.
  */
 export async function getShiftTotalsByStaff(filters: ReportFilters) {
-  const shiftSales = sql<number>`(select coalesce(sum(${transactions.total}), 0) from ${transactions} where ${transactions.shiftId} = ${shifts.id} and ${countedTransaction})`;
+  const ownSales = sql<number>`(select coalesce(sum(${transactions.total}), 0) from ${transactions} where ${transactions.shiftId} = ${shifts.id} and ${transactions.staffId} = ${shiftMembers.staffId} and ${countedTransaction})`;
   const closed = sql`${shifts.status} = 'CLOSED'`;
+  const shared = sql`(select count(*) from shift_members others where others.shift_id = ${shifts.id}) > 1`;
+  const clauses = shiftFilterClauses(filters);
+  if (filters.staffId) clauses.push(eq(shiftMembers.staffId, filters.staffId));
   return db
     .select({
-      staffId: shifts.staffId,
+      staffId: shiftMembers.staffId,
       staffName: users.name,
       shiftCount: sql<number>`count(*)`.mapWith(Number),
-      shiftSales: sql<number>`coalesce(sum(${shiftSales}), 0)`.mapWith(Number),
+      shiftSales: sql<number>`coalesce(sum(${ownSales}), 0)`.mapWith(Number),
       cashShortage:
         sql<number>`coalesce(sum(${shifts.cashDifference}) filter (where ${closed} and ${shifts.cashDifference} < 0), 0)`.mapWith(Number),
       cashOverage:
         sql<number>`coalesce(sum(${shifts.cashDifference}) filter (where ${closed} and ${shifts.cashDifference} > 0), 0)`.mapWith(Number),
+      sharedCashDifference:
+        sql<number>`coalesce(sum(${shifts.cashDifference}) filter (where ${closed} and ${shared}), 0)`.mapWith(Number),
       varianceShifts:
         sql<number>`count(*) filter (where ${closed} and coalesce(${shifts.cashDifference}, 0) <> 0)`.mapWith(Number),
+      sharedVarianceShifts:
+        sql<number>`count(*) filter (where ${closed} and ${shared} and coalesce(${shifts.cashDifference}, 0) <> 0)`.mapWith(Number),
     })
-    .from(shifts)
-    .innerJoin(users, eq(users.id, shifts.staffId))
-    .where(and(...shiftFilterClauses(filters)))
-    .groupBy(shifts.staffId, users.name);
+    .from(shiftMembers)
+    .innerJoin(shifts, eq(shifts.id, shiftMembers.shiftId))
+    .innerJoin(users, eq(users.id, shiftMembers.staffId))
+    .where(and(...clauses))
+    .groupBy(shiftMembers.staffId, users.name);
 }
 
 /** Penjualan tunai live per shift (subquery kolom). */
@@ -934,14 +952,17 @@ export async function listReportCash(
   if (table.q) {
     const pattern = likePattern(table.q);
     clauses.push(
-      or(ilike(users.name, pattern), ilike(branches.name, pattern)) as SQL,
+      or(
+        ilike(shiftStaffNames, pattern),
+        ilike(branches.name, pattern),
+      ) as SQL,
     );
   }
   const where = and(...clauses);
   const expected = sql`(${shifts.openingCash} + ${shiftCashSales} - ${shiftExpenseTotal})`;
   const sortExpressions: Record<ReportCashSortKey, SQL | AnyPgColumn> = {
     openedAt: shifts.openedAt,
-    staffName: sql`lower(${users.name})`,
+    staffName: sql`lower(${shiftStaffNames})`,
     branchName: sql`lower(${branches.name})`,
     cashSales: shiftCashSales,
     expectedCash: expected,
@@ -973,11 +994,10 @@ export async function listReportCash(
         settlementReceivedDate: shifts.settlementReceivedDate,
         reopenCount: shifts.reopenCount,
         settlementReopenCount: shifts.settlementReopenCount,
-        staffName: users.name,
+        staffName: shiftStaffNames,
         branchName: branches.name,
       })
       .from(shifts)
-      .innerJoin(users, eq(users.id, shifts.staffId))
       .innerJoin(branches, eq(branches.id, shifts.branchId))
       .where(where)
       .orderBy(orderSql(sortExpressions[table.sort ?? "openedAt"], table.dir), desc(shifts.id))
@@ -986,7 +1006,6 @@ export async function listReportCash(
     db
       .select({ count: sql<number>`count(*)`.mapWith(Number) })
       .from(shifts)
-      .innerJoin(users, eq(users.id, shifts.staffId))
       .innerJoin(branches, eq(branches.id, shifts.branchId))
       .where(where),
   ]);

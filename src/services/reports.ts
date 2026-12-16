@@ -377,7 +377,9 @@ export async function getStaffReport(filters: ReportFilters) {
       shiftSales: number;
       cashShortage: number;
       cashOverage: number;
+      sharedCashDifference: number;
       varianceShifts: number;
+      sharedVarianceShifts: number;
     }
   >();
   const ensure = (staffId: string, staffName: string) => {
@@ -394,7 +396,9 @@ export async function getStaffReport(filters: ReportFilters) {
         shiftSales: 0,
         cashShortage: 0,
         cashOverage: 0,
+        sharedCashDifference: 0,
         varianceShifts: 0,
+        sharedVarianceShifts: 0,
       };
       byStaff.set(staffId, row);
     }
@@ -420,7 +424,9 @@ export async function getStaffReport(filters: ReportFilters) {
     row.shiftSales += shift.shiftSales;
     row.cashShortage += shift.cashShortage;
     row.cashOverage += shift.cashOverage;
+    row.sharedCashDifference += shift.sharedCashDifference;
     row.varianceShifts += shift.varianceShifts;
+    row.sharedVarianceShifts += shift.sharedVarianceShifts;
   }
 
   return [...byStaff.values()]
@@ -925,10 +931,10 @@ export async function buildReportCsv(
     case "staff": {
       const rows = await getStaffReport(filters);
       return csvFile(type, filters,
-        ["Staff", "Jumlah shift", "Omzet", "Rata-rata omzet per shift", "Transaksi", "Pengeluaran", "Hasil setelah pengeluaran", "Kas kurang", "Kas lebih", "Total selisih kas", "Shift dengan selisih"],
+        ["Staff", "Jumlah shift", "Omzet", "Rata-rata omzet per shift", "Transaksi", "Pengeluaran", "Hasil setelah pengeluaran", "Kas kurang", "Kas lebih", "Total selisih kas", "Termasuk selisih shift bersama", "Shift dengan selisih"],
         rows.map((r) => [
           r.staffName, r.shiftCount, r.totalSales, r.averagePerShift, r.transactionCount,
-          r.totalExpenses, r.netSales, r.cashShortage, r.cashOverage, r.cashDifference, r.varianceShifts,
+          r.totalExpenses, r.netSales, r.cashShortage, r.cashOverage, r.cashDifference, r.sharedCashDifference, r.varianceShifts,
         ]));
     }
 

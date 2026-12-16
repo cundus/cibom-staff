@@ -42,10 +42,12 @@ import {
 } from "@/lib/format";
 import type { AvailableAllocation } from "@/queries/allocations";
 import type { IncomingOutletDelivery } from "@/queries/outlet-requests";
+import type { RunningShift } from "@/queries/shifts";
 import {
   MasterRequestDialog,
   type MasterRequestBusinessUnitOption,
 } from "./master-request-dialog";
+import { BranchBusyNotice, JoinShiftCard } from "./running-shift-join";
 
 type BranchOption = {
   id: string;
@@ -72,6 +74,8 @@ type OpenShiftFormProps = {
   businessUnits: MasterRequestBusinessUnitOption[];
   /** Barang pendukung dari gudang yang belum dicek, semua cabang. */
   deliveries: IncomingOutletDelivery[];
+  /** Shift yang sedang berjalan; cabangnya tidak bisa dibuka lagi. */
+  runningShifts: RunningShift[];
   /** Admin/Owner boleh menambah master langsung; staff memakai pengajuan. */
   canManageMaster: boolean;
 };
@@ -204,6 +208,7 @@ export function OpenShiftForm({
   allocations,
   businessUnits,
   deliveries,
+  runningShifts,
   canManageMaster,
 }: OpenShiftFormProps) {
   const router = useRouter();
@@ -229,6 +234,7 @@ export function OpenShiftForm({
 
   const selected = allocations.find((allocation) => allocation.id === selectedId);
   const selectedBranch = branches.find((branch) => branch.id === branchId);
+  const busyShift = runningShifts.find((shift) => shift.branchId === branchId);
 
   /**
    * Mode fallback manual hanya menampilkan produk yang cocok dengan unit usaha
@@ -372,6 +378,8 @@ export function OpenShiftForm({
     if (!result.ok) {
       setSubmitError(result.error);
       toast.error(result.error);
+      // Mis. cabang baru saja dibuka teman: tampilkan tombol Gabung shift.
+      if (result.status === 409) router.refresh();
       return;
     }
 
@@ -414,6 +422,8 @@ export function OpenShiftForm({
     if (!result.ok) {
       setSubmitError(result.error);
       toast.error(result.error);
+      // Mis. cabang baru saja dibuka teman: tampilkan tombol Gabung shift.
+      if (result.status === 409) router.refresh();
       return;
     }
 
@@ -432,6 +442,7 @@ export function OpenShiftForm({
 
   const primaryDisabled =
     submitting ||
+    Boolean(busyShift) ||
     (mode === "allocation"
       ? !selected || (!selected.branchId && !branchId)
       : !branchId || manualItems.length === 0);
@@ -465,6 +476,12 @@ export function OpenShiftForm({
               : "Isi cabang dan stok awal secara manual. Shift akan ditandai tanpa alokasi admin."}
           </p>
         </div>
+
+        {runningShifts
+          .filter((shift) => shift.canJoin)
+          .map((shift) => (
+            <JoinShiftCard key={shift.id} shift={shift} />
+          ))}
 
         {mode === "allocation" && selected ? (
           <div className="space-y-4">
@@ -609,6 +626,7 @@ export function OpenShiftForm({
                   ) : null}
                 </div>
               )}
+              {busyShift ? <BranchBusyNotice shift={busyShift} /> : null}
             </section>
 
             <section className="card overflow-hidden">
@@ -810,6 +828,7 @@ export function OpenShiftForm({
                     + produk bersama.
                   </p>
                 ) : null}
+                {busyShift ? <BranchBusyNotice shift={busyShift} /> : null}
               </div>
               {branches.length === 0 ? (
                 <p className="mt-2 text-xs text-berry">

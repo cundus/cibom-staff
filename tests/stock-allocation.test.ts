@@ -438,6 +438,8 @@ test("Pintu 2: override PENDING, buka shift isi bagian kosong, cancel + audit", 
       "p2staffb",
     );
     const branchId = await makeBranch(pool, fixture, "Alokasi Pintu 2");
+    // Cabang yang shift-nya berjalan tidak bisa dibuka lagi.
+    const secondBranchId = await makeBranch(pool, fixture, "Alokasi Kedua");
     const productA = await makeProduct(pool, fixture, "Produk P2 A");
     const productB = await makeProduct(pool, fixture, "Produk P2 B");
     const adminCookie = await cookie(admin.id);
@@ -568,7 +570,7 @@ test("Pintu 2: override PENDING, buka shift isi bagian kosong, cancel + audit", 
     const openedStaffOnly = await request("/api/shifts", {
       method: "POST",
       cookie: await cookie(staffB.id),
-      body: { allocationId: staffOnlyId, branchId, openingCash: 0 },
+      body: { allocationId: staffOnlyId, branchId: secondBranchId, openingCash: 0 },
     });
     assert.equal(
       openedStaffOnly.status,
@@ -580,7 +582,7 @@ test("Pintu 2: override PENDING, buka shift isi bagian kosong, cancel + audit", 
       "SELECT branch_id, status FROM stock_allocations WHERE id = $1",
       [staffOnlyId],
     );
-    assert.equal(filledBranch.branch_id, branchId, "cabang dilengkapi Pintu 2");
+    assert.equal(filledBranch.branch_id, secondBranchId, "cabang dilengkapi Pintu 2");
     assert.equal(filledBranch.status, "RECEIVED");
 
     // Cancel hanya boleh saat PENDING.
@@ -654,6 +656,8 @@ test("KEEP_ADMIN mempertahankan angka admin dan fallback manual ditandai anomali
       "kafallback",
     );
     const branchId = await makeBranch(pool, fixture, "Alokasi Keep Admin");
+    // Cabang yang shift-nya berjalan tidak bisa dibuka lagi.
+    const fallbackBranchId = await makeBranch(pool, fixture, "Alokasi Manual");
     const productId = await makeProduct(pool, fixture, "Produk Keep Admin");
     const adminCookie = await cookie(admin.id);
 
@@ -711,7 +715,7 @@ test("KEEP_ADMIN mempertahankan angka admin dan fallback manual ditandai anomali
       method: "POST",
       cookie: await cookie(fallbackStaff.id),
       body: {
-        branchId,
+        branchId: fallbackBranchId,
         openingCash: 75_000,
         items: [{ productId, openingStock: 6 }],
       },

@@ -188,7 +188,11 @@ export default async function CloseShiftPage() {
               </div>
             </section>
 
-            <ShiftExpenses expenses={shift.expenses} shiftId={shift.id} />
+            <ShiftExpenses
+              expenses={shift.expenses}
+              shiftId={shift.id}
+              showCreator={shift.members.length > 1}
+            />
 
             <section className="card overflow-hidden">
               <div className="flex items-center justify-between border-b border-line/80 px-4 py-3.5 sm:px-5">
@@ -230,7 +234,8 @@ export default async function CloseShiftPage() {
 
             <div className="flex items-center gap-2 px-1 text-xs text-muted-foreground">
               <CalendarDays className="size-4 shrink-0" />
-              Dibuka {formatTime(shift.openedAt)} · {shift.staff.name} ·{" "}
+              Dibuka {formatTime(shift.openedAt)} · {" "}
+              {shift.members.map((member) => member.name).join(" & ")} ·{" "}
               {shift.branch.name}
             </div>
           </div>
@@ -254,6 +259,7 @@ export default async function CloseShiftPage() {
                       }
                 }
                 expectedCash={shift.expectedCash}
+                activityKey={shift.activityKey}
                 stock={shift.stock.map((item) => ({
                   id: item.id,
                   productName: item.productName,

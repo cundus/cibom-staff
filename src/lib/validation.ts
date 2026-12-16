@@ -225,6 +225,8 @@ export const branchSchema = z.object({
 
 export const branchUpdateSchema = branchSchema.extend({
   isActive: z.boolean(),
+  /** Staff yang boleh bergabung ke shift cabang ini; kosong = tidak diubah. */
+  joinStaffIds: z.array(z.uuid("Staff tidak valid")).max(100).optional(),
 });
 
 export const productSchema = z.object({
@@ -548,6 +550,8 @@ export const closeShiftSchema = z.object({
   notes: z.string().trim().max(500, "Catatan maksimal 500 karakter").optional(),
   /** Barang untuk besok; form staff selalu mengisinya. */
   outletRequest: outletRequestInputSchema.optional(),
+  /** Isi shift yang dilihat penutup (`shiftActivityKey`); kosong = tidak dicek. */
+  activityKey: z.string().max(200).optional(),
 });
 
 const reversalReason = z
@@ -795,7 +799,10 @@ export const expenseCancelSchema = z.object({ reason: reversalReason });
 export const shiftCancelSchema = z.object({ reason: reversalReason });
 
 /** Admin menutup paksa shift yang masih OPEN (AUDIT F05). */
-export const forceCloseShiftSchema = closeShiftSchema.omit({ outletRequest: true }).extend({
+export const forceCloseShiftSchema = closeShiftSchema.omit({
+  outletRequest: true,
+  activityKey: true,
+}).extend({
   reason: reversalReason,
 });
 

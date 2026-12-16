@@ -140,6 +140,7 @@ async function seedShift(options: SeedShiftOptions) {
     .insert(shifts)
     .values({
       staffId: options.staffId,
+      closedById: options.active ? null : options.staffId,
       branchId: options.branchId,
       status: options.active ? "OPEN" : "CLOSED",
       settlementStatus: options.active ? null : "PENDING",
@@ -665,6 +666,7 @@ async function main() {
   await db.insert(shiftExpenses).values([
     {
       shiftId: activeShift.id,
+      createdById: activeShift.staffId,
       categoryId: categoryId("Es & air"),
       description: "Beli es batu 2 bal",
       amount: 12_000,
@@ -672,6 +674,7 @@ async function main() {
     },
     {
       shiftId: activeShift.id,
+      createdById: activeShift.staffId,
       categoryId: categoryId("Kemasan"),
       description: "Plastik kresek dan sedotan",
       amount: 18_500,
@@ -679,6 +682,7 @@ async function main() {
     },
     {
       shiftId: activeShift.id,
+      createdById: activeShift.staffId,
       categoryId: categoryId("Es & air"),
       description: "Beli galon & es batu tambahan akhir pekan",
       amount: 45_000,

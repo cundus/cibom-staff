@@ -10,6 +10,7 @@ import {
   users,
 } from "@/db/schema";
 import type { RestockRequestItem } from "@/db/schema";
+import { shiftHasActiveMember, shiftStaffNames } from "./shared";
 
 /**
  * Antrian request restock PENDING untuk panel admin (H05). Item sudah berupa
@@ -33,7 +34,7 @@ export async function listPendingRestockRequests() {
     })
     .from(restockRequests)
     .innerJoin(shifts, eq(shifts.id, restockRequests.shiftId))
-    .innerJoin(users, eq(users.id, shifts.staffId))
+    .innerJoin(users, eq(users.id, restockRequests.requestedById))
     .innerJoin(branches, eq(branches.id, shifts.branchId))
     .innerJoin(businessUnits, eq(businessUnits.id, branches.businessUnitId))
     .where(
@@ -67,7 +68,7 @@ export async function getPendingRestocksForShift(
     .where(
       and(
         eq(shifts.id, shiftId),
-        eq(shifts.staffId, staffId),
+        shiftHasActiveMember(staffId),
         eq(shifts.status, "OPEN"),
       ),
     )
@@ -138,17 +139,16 @@ export async function getOpenShiftOptionsForRestock() {
     .select({
       id: shifts.id,
       openedAt: shifts.openedAt,
-      staffName: users.name,
+      staffName: shiftStaffNames,
       branchName: branches.name,
       businessUnitId: branches.businessUnitId,
       businessUnitName: businessUnits.name,
     })
     .from(shifts)
-    .innerJoin(users, eq(users.id, shifts.staffId))
     .innerJoin(branches, eq(branches.id, shifts.branchId))
     .innerJoin(businessUnits, eq(businessUnits.id, branches.businessUnitId))
     .where(eq(shifts.status, "OPEN"))
-    .orderBy(asc(branches.name), asc(users.name));
+    .orderBy(asc(branches.name), asc(shiftStaffNames));
 
   return rows.map((row) => ({
     ...row,

@@ -25,6 +25,8 @@ test("staff and admin can cancel pending expenses, but only on open shifts", asy
   const otherStaffId = randomUUID();
   const adminId = randomUUID();
   const branchId = randomUUID();
+  // Satu cabang hanya boleh punya satu shift OPEN.
+  const otherBranchId = randomUUID();
   const shiftId = randomUUID();
   const otherShiftId = randomUUID();
   const ownExpenseId = randomUUID();
@@ -69,12 +71,13 @@ test("staff and admin can cancel pending expenses, but only on open shifts", asy
         [id, role],
       );
     }
-    await pool.query("INSERT INTO branches (id, name) VALUES ($1::uuid, 'Cancel QA')", [
+    await pool.query("INSERT INTO branches (id, name) VALUES ($1::uuid, 'Cancel QA'), ($2::uuid, 'Cancel QA 2')", [
       branchId,
+      otherBranchId,
     ]);
     await pool.query(
-      "INSERT INTO shifts (id, staff_id, branch_id, opening_cash) VALUES ($1,$2,$3,100000), ($4,$5,$3,100000)",
-      [shiftId, staffId, branchId, otherShiftId, otherStaffId],
+      "INSERT INTO shifts (id, staff_id, branch_id, opening_cash) VALUES ($1,$2,$3,100000), ($4,$5,$6,100000)",
+      [shiftId, staffId, branchId, otherShiftId, otherStaffId, otherBranchId],
     );
     await pool.query(
       `INSERT INTO shift_expenses
@@ -188,7 +191,7 @@ test("staff and admin can cancel pending expenses, but only on open shifts", asy
     await pool.query("DELETE FROM shifts WHERE id = ANY($1::uuid[])", [
       [shiftId, otherShiftId],
     ]);
-    await pool.query("DELETE FROM branches WHERE id = $1", [branchId]);
+    await pool.query("DELETE FROM branches WHERE id = ANY($1::uuid[])", [[branchId, otherBranchId]]);
     await pool.query("DELETE FROM users WHERE id = ANY($1::uuid[])", [
       [staffId, otherStaffId, adminId],
     ]);
@@ -204,6 +207,8 @@ test("admin can cancel a wrongly opened empty shift and reports ignore it", asyn
   const staff3Id = randomUUID();
   const adminId = randomUUID();
   const branchId = randomUUID();
+  const salesBranchId = randomUUID();
+  const expenseBranchId = randomUUID();
   const shiftId = randomUUID();
   const closedShiftId = randomUUID();
   const salesShiftId = randomUUID();
@@ -235,8 +240,10 @@ test("admin can cancel a wrongly opened empty shift and reports ignore it", asyn
         [id, role],
       );
     }
-    await pool.query("INSERT INTO branches (id, name) VALUES ($1::uuid, 'Shift Cancel QA')", [
+    await pool.query("INSERT INTO branches (id, name) VALUES ($1::uuid, 'Shift Cancel QA'), ($2::uuid, 'Shift Cancel QA 2'), ($3::uuid, 'Shift Cancel QA 3')", [
       branchId,
+      salesBranchId,
+      expenseBranchId,
     ]);
     await pool.query(
       "INSERT INTO products (id, name, category, sell_price) VALUES ($1::uuid, 'Produk Cancel QA', 'Snack', 5000)",
@@ -255,15 +262,15 @@ test("admin can cancel a wrongly opened empty shift and reports ignore it", asyn
     );
     await pool.query(
       "INSERT INTO shifts (id, staff_id, branch_id, opening_cash) VALUES ($1,$2,$3,100000)",
-      [salesShiftId, staff2Id, branchId],
+      [salesShiftId, staff2Id, salesBranchId],
     );
     await pool.query(
       "INSERT INTO transactions (id, shift_id, staff_id, branch_id, invoice_number, payment_method, total, cash_received) VALUES ($1,$2,$3,$4,'CANCEL-QA-TRX','CASH',5000,5000)",
-      [transactionId, salesShiftId, staff2Id, branchId],
+      [transactionId, salesShiftId, staff2Id, salesBranchId],
     );
     await pool.query(
       "INSERT INTO shifts (id, staff_id, branch_id, opening_cash) VALUES ($1,$2,$3,100000)",
-      [expenseShiftId, staff3Id, branchId],
+      [expenseShiftId, staff3Id, expenseBranchId],
     );
     await pool.query(
       "INSERT INTO shift_expenses (id, shift_id, description, amount) VALUES ($1,$2,'Pengeluaran QA',5000)",
@@ -332,12 +339,21 @@ test("admin can cancel a wrongly opened empty shift and reports ignore it", asyn
     await pool.query("DELETE FROM shifts WHERE id = $1", [replacementId]);
 
     const today = jakartaDateKey();
-    const stats = await getReportShiftStats({
-      fromKey: today,
-      toKey: today,
-      branchId,
-    });
-    assert.equal(stats.totalShifts, 3, "cancelled shift is excluded from reports");
+    const shiftCounts = await Promise.all(
+      [branchId, salesBranchId, expenseBranchId].map(async (id) => {
+        const stats = await getReportShiftStats({
+          fromKey: today,
+          toKey: today,
+          branchId: id,
+        });
+        return stats.totalShifts;
+      }),
+    );
+    assert.deepEqual(
+      shiftCounts,
+      [1, 1, 1],
+      "cancelled shift is excluded from reports",
+    );
 
     const detail = await fetch(`${base}/shifts/${shiftId}`, {
       headers: { Cookie: admin },
@@ -364,7 +380,7 @@ test("admin can cancel a wrongly opened empty shift and reports ignore it", asyn
       [shiftId, closedShiftId, salesShiftId, expenseShiftId],
     ]);
     await pool.query("DELETE FROM products WHERE id = $1", [productId]);
-    await pool.query("DELETE FROM branches WHERE id = $1", [branchId]);
+    await pool.query("DELETE FROM branches WHERE id = ANY($1::uuid[])", [[branchId, salesBranchId, expenseBranchId]]);
     await pool.query("DELETE FROM users WHERE id = ANY($1::uuid[])", [
       [staffId, staff2Id, staff3Id, adminId],
     ]);

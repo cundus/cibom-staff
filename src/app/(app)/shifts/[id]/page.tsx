@@ -103,7 +103,7 @@ export default async function ShiftDetailPage({
     "reversal:manage",
     user.permissions,
   );
-  // Staff penjualan hanya boleh melihat shift miliknya; filter di query.
+  // Staff penjualan hanya boleh melihat shift yang diikutinya; filter di query.
   const txPage = parseShiftTxPage(query.txPage ?? query.page);
   const shift = await getShiftDetail(
     id,
@@ -111,9 +111,12 @@ export default async function ShiftDetailPage({
     { txPage },
   );
   if (!shift) notFound();
-  // Staff hanya boleh mengoreksi transaksi shift miliknya yang masih OPEN (H06).
+  // Staff hanya boleh mengoreksi transaksi di shift OPEN yang diikutinya (H06).
   const canCorrectOwnTransactions =
-    canOperate && shift.status === "OPEN" && shift.staff.id === user.id;
+    canOperate &&
+    shift.status === "OPEN" &&
+    shift.members.some((member) => member.id === user.id && member.isActive);
+  const isShared = shift.members.length > 1;
   const closedParam = Array.isArray(query.closed)
     ? query.closed[0]
     : query.closed;
@@ -203,7 +206,9 @@ export default async function ShiftDetailPage({
           <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-leaf" />
           <div>
             <p className="text-sm font-bold text-leaf">
-              Shift berhasil ditutup!
+              {shift.closedByName
+                ? `Shift sudah ditutup oleh ${shift.closedByName}`
+                : "Shift berhasil ditutup!"}
             </p>
             <p className="mt-0.5 text-sm leading-relaxed text-[#4f7d67]">
               Semua transaksi dan hitungan kas sudah tersimpan. Ringkasan ini
@@ -305,7 +310,7 @@ export default async function ShiftDetailPage({
             <span className="size-1 rounded-full bg-[#cdbcaa]" />
             <span className="flex items-center gap-1.5">
               <UserRound className="size-3.5" />
-              {shift.staff.name}
+              {shift.staffNames}
             </span>
             <span className="size-1 rounded-full bg-[#cdbcaa]" />
             <span>{shift.transactionTotalCount} transaksi</span>
@@ -353,7 +358,7 @@ export default async function ShiftDetailPage({
           {canManageReversal && isClosed && shift.settlementStatus === "PENDING" ? (
             <ReopenShiftActions
               shiftId={shift.id}
-              staffName={shift.staff.name}
+              staffName={shift.staffNames}
               closingCash={shift.closingCash ?? 0}
             />
           ) : null}
@@ -364,13 +369,13 @@ export default async function ShiftDetailPage({
           shift.expenses.length === 0 ? (
             <CancelShiftActions
               shiftId={shift.id}
-              staffName={shift.staff.name}
+              staffName={shift.staffNames}
             />
           ) : null}
           {canManageReversal && shift.status === "OPEN" ? (
             <ForceCloseShiftDialog
               shiftId={shift.id}
-              staffName={shift.staff.name}
+              staffName={shift.staffNames}
               expectedCash={shift.expectedCash ?? 0}
               stock={shift.stock.map(({ id, productName, remaining }) => ({
                 id,
@@ -467,6 +472,57 @@ export default async function ShiftDetailPage({
             />
           </section>
 
+          {isShared ? (
+            <section className="card overflow-hidden">
+              <div className="border-b border-line/80 px-4 py-3.5 sm:px-5">
+                <h2 className="font-display text-base font-bold text-ink">
+                  Penjualan per orang
+                </h2>
+                <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+                  Jumlahnya sama dengan total omzet shift. Uang di satu laci,
+                  jadi selisih kas ditanggung bersama.
+                </p>
+              </div>
+              <div className="divide-y divide-line/70">
+                {shift.members.map((member) => (
+                  <div
+                    key={member.id}
+                    className="flex items-start justify-between gap-3 px-4 py-3 sm:px-5"
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <Avatar name={member.name} size="sm" />
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-ink">
+                          {member.name}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {member.isOpener
+                            ? "Membuka shift"
+                            : `Gabung ${formatTime(member.joinedAt)}`}
+                          {member.leftAt
+                            ? ` · keluar ${formatTime(member.leftAt)}`
+                            : ""}{" "}
+                          · {member.totalTransactions} transaksi
+                        </p>
+                      </div>
+                    </div>
+                    <div className="shrink-0 text-right">
+                      <p className="text-sm font-bold text-ink">
+                        {formatRupiah(member.totalSales)}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        Tunai {formatRupiah(member.totalCashSales)}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        QRIS {formatRupiah(member.totalQrisSales)}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          ) : null}
+
           <section className="card overflow-hidden">
             <div className="flex items-center justify-between border-b border-line/80 px-4 py-3.5 sm:px-5">
               <div>
@@ -494,6 +550,7 @@ export default async function ShiftDetailPage({
                           {formatTime(transaction.createdAt)}
                           <span className="text-xs font-normal text-muted-foreground">
                             {transaction.invoiceNumber}
+                            {isShared ? ` · ${transaction.staffName}` : ""}
                           </span>
                           {transaction.paymentMethod === "QRIS" ? (
                             <span className="text-xs font-normal text-muted-foreground">
@@ -651,7 +708,7 @@ export default async function ShiftDetailPage({
         </div>
 
         <div className="space-y-4">
-          <ShiftExpenses expenses={shift.expenses} />
+          <ShiftExpenses expenses={shift.expenses} showCreator={isShared} />
           <section className="card p-4 sm:p-5">
             <h2 className="font-display text-base font-bold text-ink">
               Rekonsiliasi kas
@@ -827,7 +884,7 @@ export default async function ShiftDetailPage({
                           <div className="no-print border-t border-dashed border-line pt-2">
                             <ReopenSettlementActions
                               shiftId={shift.id}
-                              staffName={shift.staff.name}
+                              staffName={shift.staffNames}
                               actualSettlement={shift.actualSettlement ?? 0}
                               finalObligation={finalObligation}
                             />
@@ -841,7 +898,7 @@ export default async function ShiftDetailPage({
                         </span>
                         <SettlementReviewActions
                           shiftId={shift.id}
-                          staffName={shift.staff.name}
+                          staffName={shift.staffNames}
                           branchName={shift.branch.name}
                           openedAt={shift.openedAt}
                           closingCash={shift.closingCash ?? 0}
@@ -970,17 +1027,19 @@ export default async function ShiftDetailPage({
             <h2 className="font-display text-base font-bold text-ink">
               Info shift
             </h2>
-            <div className="mt-3 flex items-center gap-2.5">
-              <Avatar name={shift.staff.name} size="sm" />
-              <div className="min-w-0">
-                <p className="truncate text-sm font-semibold text-ink">
-                  {shift.staff.name}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  @{shift.staff.username}
-                </p>
+            {shift.members.map((member) => (
+              <div key={member.id} className="mt-3 flex items-center gap-2.5">
+                <Avatar name={member.name} size="sm" />
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold text-ink">
+                    {member.name}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    @{member.username}
+                  </p>
+                </div>
               </div>
-            </div>
+            ))}
             <div className="mt-3 space-y-2 border-t border-dashed border-line pt-3 text-xs">
               <div className="flex justify-between gap-2">
                 <span className="text-muted-foreground">Cabang</span>
@@ -1000,6 +1059,14 @@ export default async function ShiftDetailPage({
                   {shift.closedAt ? formatDateTime(shift.closedAt) : "—"}
                 </span>
               </div>
+              {isClosed && shift.closedByName ? (
+                <div className="flex justify-between gap-2">
+                  <span className="text-muted-foreground">Ditutup oleh</span>
+                  <span className="text-right font-semibold text-ink">
+                    {shift.closedByName}
+                  </span>
+                </div>
+              ) : null}
               <div className="flex justify-between gap-2">
                 <span className="text-muted-foreground">Produk tersisa</span>
                 <span className="text-right font-semibold text-ink">

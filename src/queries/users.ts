@@ -1,7 +1,11 @@
 import { and, desc, eq, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { shifts, users } from "@/db/schema";
-import { branchUnitCondition } from "./shared";
+import { shiftMembers, shifts, transactions, users } from "@/db/schema";
+import {
+  branchUnitCondition,
+  countedTransaction,
+  shiftHasMember,
+} from "./shared";
 import {
   canManageUserRole,
   type Permission,
@@ -33,13 +37,16 @@ export async function getStaffList(
       .orderBy(desc(users.createdAt)),
     db
       .select({
-        staffId: shifts.staffId,
+        staffId: shiftMembers.staffId,
         totalShifts: sql<number>`count(*)`.mapWith(Number),
+        // Omzet shift selesai yang dijual staff ini sendiri, supaya shift
+        // bersama tidak terhitung ganda.
         totalSales:
-          sql<number>`coalesce(sum(${shifts.totalSales}), 0)`.mapWith(Number),
+          sql<number>`coalesce(sum(case when ${shifts.status} = 'CLOSED' then (select sum(${transactions.total}) from ${transactions} where ${transactions.shiftId} = ${shifts.id} and ${transactions.staffId} = ${shiftMembers.staffId} and ${countedTransaction}) end), 0)`.mapWith(Number),
       })
-      .from(shifts)
-      .groupBy(shifts.staffId),
+      .from(shiftMembers)
+      .innerJoin(shifts, eq(shifts.id, shiftMembers.shiftId))
+      .groupBy(shiftMembers.staffId),
   ]);
 
   const countsByStaff = new Map(
@@ -56,6 +63,15 @@ export async function getStaffList(
 }
 
 export type StaffMember = Awaited<ReturnType<typeof getStaffList>>[number];
+
+/** Staff penjualan aktif yang bisa diizinkan bergabung ke shift cabang. */
+export async function getJoinableStaffOptions() {
+  return db
+    .select({ id: users.id, name: users.name, username: users.username })
+    .from(users)
+    .where(and(eq(users.role, "STAFF_PENJUALAN"), eq(users.isActive, true)))
+    .orderBy(users.name);
+}
 
 /** Semua akun staff (aktif & nonaktif) untuk label/filter laporan. */
 export async function getStaffOptions() {
@@ -75,7 +91,7 @@ export async function countActiveStaff(businessUnitId?: string) {
     clauses.push(
       sql`exists (
         select 1 from ${shifts}
-        where ${shifts.staffId} = ${users.id}
+        where ${shiftHasMember(users.id)}
           and ${branchUnitCondition(shifts.branchId, businessUnitId)}
       )`,
     );

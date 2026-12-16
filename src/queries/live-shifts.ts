@@ -9,12 +9,12 @@ import {
   shifts,
   stockAllocations,
   transactions,
-  users,
 } from "@/db/schema";
 import { CASH_TO_QRIS_ANOMALY_THRESHOLD } from "@/lib/payment-method";
 import {
   branchUnitCondition,
   cashToQrisChangeCount as cashToQrisChangeCountSql,
+  shiftStaffNames,
 } from "./shared";
 
 /** Batas sisa stok yang dianggap menipis (H09). */
@@ -99,7 +99,7 @@ export async function getLiveOpenShifts(
         businessUnitId: branches.businessUnitId,
         businessUnitName: businessUnits.name,
         staffId: shifts.staffId,
-        staffName: users.name,
+        staffName: shiftStaffNames,
         openedAt: shifts.openedAt,
         openingCash: shifts.openingCash,
         isFallbackAllocation: shifts.isFallbackAllocation,
@@ -189,7 +189,6 @@ export async function getLiveOpenShifts(
         )`.mapWith(Number),
       })
       .from(shifts)
-      .innerJoin(users, eq(users.id, shifts.staffId))
       .innerJoin(branches, eq(branches.id, shifts.branchId))
       .innerJoin(businessUnits, eq(businessUnits.id, branches.businessUnitId))
       .where(and(...shiftClauses))

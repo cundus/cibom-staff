@@ -8,7 +8,12 @@ import {
   shifts,
   users,
 } from "@/db/schema";
-import { likePattern, branchUnitCondition, type TableQuery } from "./shared";
+import {
+  branchUnitCondition,
+  expenseCreatorId,
+  likePattern,
+  type TableQuery,
+} from "./shared";
 
 /** Kategori aktif untuk pilihan staff saat mencatat pengeluaran. */
 export async function getActiveExpenseCategoryOptions() {
@@ -180,7 +185,7 @@ export async function listExpenseApprovals(
       })
       .from(shiftExpenses)
       .innerJoin(shifts, eq(shifts.id, shiftExpenses.shiftId))
-      .innerJoin(users, eq(users.id, shifts.staffId))
+      .innerJoin(users, eq(users.id, expenseCreatorId))
       .innerJoin(branches, eq(branches.id, shifts.branchId))
       .innerJoin(businessUnits, eq(businessUnits.id, branches.businessUnitId))
       .leftJoin(expenseCategories, eq(expenseCategories.id, shiftExpenses.categoryId))
@@ -198,7 +203,7 @@ export async function listExpenseApprovals(
       })
       .from(shiftExpenses)
       .innerJoin(shifts, eq(shifts.id, shiftExpenses.shiftId))
-      .innerJoin(users, eq(users.id, shifts.staffId))
+      .innerJoin(users, eq(users.id, expenseCreatorId))
       .innerJoin(branches, eq(branches.id, shifts.branchId))
       .leftJoin(expenseCategories, eq(expenseCategories.id, shiftExpenses.categoryId))
       .where(where),

@@ -28,7 +28,10 @@ type BranchForm = {
   address: string;
   businessUnitId: string;
   isActive: boolean;
+  joinStaffIds: string[];
 };
+
+type StaffOption = { id: string; name: string; username?: string };
 
 type BranchResponse = {
   branch: {
@@ -45,14 +48,18 @@ const emptyForm: BranchForm = {
   address: "",
   businessUnitId: "",
   isActive: true,
+  joinStaffIds: [],
 };
 
 export function BranchManager({
   initialBranches,
   businessUnits,
+  staffOptions,
 }: {
   initialBranches: BranchRow[];
   businessUnits: BusinessUnitListItem[];
+  /** Staff penjualan aktif yang bisa diizinkan bergabung ke shift. */
+  staffOptions: StaffOption[];
 }) {
   const router = useRouter();
   const [branches, setBranches] = useState(initialBranches);
@@ -69,6 +76,23 @@ export function BranchManager({
   const [saving, setSaving] = useState(false);
 
   const activeCount = branches.filter((branch) => branch.isActive).length;
+
+  // Staff nonaktif yang masih terdaftar tetap tampil agar bisa dilepas.
+  const joinChoices: StaffOption[] = [
+    ...staffOptions,
+    ...(editing?.joinStaff ?? []).filter(
+      (person) => !staffOptions.some((option) => option.id === person.id),
+    ),
+  ];
+
+  function toggleJoinStaff(id: string) {
+    setForm((current) => ({
+      ...current,
+      joinStaffIds: current.joinStaffIds.includes(id)
+        ? current.joinStaffIds.filter((item) => item !== id)
+        : [...current.joinStaffIds, id],
+    }));
+  }
 
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -108,6 +132,7 @@ export function BranchManager({
       address: branch.address ?? "",
       businessUnitId: branch.businessUnitId,
       isActive: branch.isActive,
+      joinStaffIds: branch.joinStaff.map((person) => person.id),
     });
     setFields({});
     setError(null);
@@ -130,7 +155,10 @@ export function BranchManager({
       address: form.address.trim() || undefined,
       businessUnitId: form.businessUnitId,
     };
-    if (editing) payload.isActive = form.isActive;
+    if (editing) {
+      payload.isActive = form.isActive;
+      payload.joinStaffIds = form.joinStaffIds;
+    }
 
     const result = editing
       ? await apiRequest<BranchResponse>(`/api/admin/branches/${editing.id}`, {
@@ -167,6 +195,9 @@ export function BranchManager({
                   savedUnit?.name ?? branch.businessUnitName,
                 businessUnitCode:
                   savedUnit?.code ?? branch.businessUnitCode,
+                joinStaff: joinChoices
+                  .filter((person) => form.joinStaffIds.includes(person.id))
+                  .map(({ id, name }) => ({ id, name })),
               }
             : branch,
         ),
@@ -183,6 +214,7 @@ export function BranchManager({
           createdByName: null,
           totalShifts: 0,
           totalSales: 0,
+          joinStaff: [],
         }].sort((a, b) => a.name.localeCompare(b.name)),
       );
       toast.success("Cabang baru ditambahkan.");
@@ -367,6 +399,15 @@ export function BranchManager({
                   </div>
                 </div>
 
+                {branch.joinStaff.length > 0 ? (
+                  <p className="mt-2.5 text-xs leading-relaxed text-muted-foreground">
+                    Boleh gabung shift:{" "}
+                    <span className="font-semibold text-ink">
+                      {branch.joinStaff.map((person) => person.name).join(", ")}
+                    </span>
+                  </p>
+                ) : null}
+
                 <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-dashed border-line pt-2.5">
                   <span className="text-xs text-muted-foreground">
                     Dibuat {formatDate(branch.createdAt)}
@@ -511,6 +552,50 @@ export function BranchManager({
               className="min-h-[72px]"
             />
           </Field>
+
+          {editing ? (
+            <fieldset className="rounded-xl border border-line bg-[#fffaf3] px-3.5 py-3">
+              <legend className="sr-only">Boleh bergabung shift</legend>
+              <p className="text-sm font-semibold text-ink">
+                Boleh bergabung shift
+              </p>
+              <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+                Untuk cabang yang dijaga berdua, centang semua orang yang
+                bertugas di sini. Siapa pun yang lebih dulu membuka, temannya
+                bisa bergabung. Kosongkan bila cabang dijaga satu orang.
+              </p>
+              {joinChoices.length > 0 ? (
+                <div className="mt-2 max-h-52 divide-y divide-line/70 overflow-y-auto">
+                  {joinChoices.map((person) => (
+                    <label
+                      key={person.id}
+                      className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm text-ink"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={form.joinStaffIds.includes(person.id)}
+                        onChange={() => toggleJoinStaff(person.id)}
+                        className="size-5 shrink-0 accent-[#c05621]"
+                      />
+                      <span className="min-w-0 truncate font-semibold">
+                        {person.name}
+                      </span>
+                      <span className="shrink-0 text-xs text-muted-foreground">
+                        {person.username ? `@${person.username}` : "nonaktif"}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              ) : (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  Belum ada akun staff penjualan yang aktif.
+                </p>
+              )}
+              {fields.joinStaffIds ? (
+                <p className="field-error">{fields.joinStaffIds}</p>
+              ) : null}
+            </fieldset>
+          ) : null}
 
           {editing ? (
             <div className="flex items-center justify-between rounded-xl border border-line bg-[#fffaf3] px-3.5 py-3">

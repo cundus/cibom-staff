@@ -18,7 +18,7 @@ import type {
   restockRequestCreateSchema,
   restockSendSchema,
 } from "@/lib/validation";
-import { lockOpenShift } from "@/queries/shifts";
+import { isActiveShiftMember, lockOpenShift } from "@/queries/shifts";
 import {
   AUDIT_ACTIONS,
   AUDIT_ENTITY_TYPES,
@@ -130,7 +130,7 @@ async function loadRestockProducts(
 }
 
 /**
- * Staff meminta restock selama shift OPEN miliknya (arah 1, H05). Item
+ * Staff meminta restock selama shift OPEN yang diikutinya (arah 1, H05). Item
  * disimpan sebagai JSONB snapshot nama produk agar admin melihat nama yang
  * sama walau master berubah.
  */
@@ -499,6 +499,22 @@ export async function confirmRestockAllocation(
   staffId: string,
 ) {
   return db.transaction(async (tx) => {
+    // Kunci shift lebih dulu, urutan yang sama dengan tutup shift, supaya tidak
+    // saling menunggu saat satu orang menerima restock dan temannya menutup.
+    await tx
+      .select({ id: shifts.id })
+      .from(shifts)
+      .where(
+        inArray(
+          shifts.id,
+          tx
+            .select({ id: stockAllocations.shiftId })
+            .from(stockAllocations)
+            .where(eq(stockAllocations.id, allocationId)),
+        ),
+      )
+      .for("update");
+
     const [allocation] = await tx
       .select()
       .from(stockAllocations)
@@ -532,7 +548,6 @@ export async function confirmRestockAllocation(
       .select({
         id: shifts.id,
         status: shifts.status,
-        staffId: shifts.staffId,
         branchId: shifts.branchId,
       })
       .from(shifts)
@@ -543,7 +558,10 @@ export async function confirmRestockAllocation(
     if (!shift) {
       throw new ServiceError("Shift terkait restock ini tidak ditemukan.", 409);
     }
-    if (shift.staffId !== staffId) {
+    if (
+      shift.status === "OPEN" &&
+      !(await isActiveShiftMember(tx, shift.id, staffId))
+    ) {
       throw new ServiceError("Kiriman restock ini milik shift staff lain.", 403);
     }
     if (shift.status !== "OPEN") {

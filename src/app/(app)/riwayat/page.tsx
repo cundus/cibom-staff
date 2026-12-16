@@ -42,11 +42,11 @@ export default async function HistoryPage() {
     history.length >= HISTORY_LIMIT ? `Dari ${HISTORY_LIMIT} shift terakhir` : undefined;
   const closedShifts = history.filter((shift) => shift.status === "CLOSED");
   const totalSales = closedShifts.reduce(
-    (sum, shift) => sum + shift.totalSales,
+    (sum, shift) => sum + shift.ownSales,
     0,
   );
   const totalTransactions = closedShifts.reduce(
-    (sum, shift) => sum + shift.totalTransactions,
+    (sum, shift) => sum + shift.ownTransactions,
     0,
   );
   const mismatchCount = closedShifts.filter(
@@ -76,7 +76,7 @@ export default async function HistoryPage() {
             Riwayat shift
           </h1>
           <p className="mt-1.5 max-w-md text-sm text-muted-foreground">
-            Semua shift yang sudah kamu tutup, lengkap dengan omzet dan selisih
+            Semua shift yang kamu jalankan, lengkap dengan omzet dan selisih
             kasnya.
           </p>
         </div>
@@ -118,7 +118,7 @@ export default async function HistoryPage() {
 
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-3">
         <Summary
-          label="Total omzet"
+          label="Omzet kamu"
           value={formatRupiah(totalSales)}
           icon={<Banknote className="size-4" />}
           className="col-span-2 sm:col-span-1"
@@ -131,7 +131,7 @@ export default async function HistoryPage() {
           hint={scopeHint}
         />
         <Summary
-          label="Transaksi"
+          label="Transaksi kamu"
           value={`${totalTransactions}`}
           icon={<ReceiptText className="size-4" />}
           hint={scopeHint}
@@ -226,6 +226,12 @@ export default async function HistoryPage() {
                           <span>{shift.totalTransactions} transaksi</span>
                           <span className="size-0.5 rounded-full bg-[#cdbcaa]" />
                           <span>{shift.totalItemsSold} item</span>
+                          {shift.memberCount > 1 ? (
+                            <span className="basis-full">
+                              {shift.staffNames} · omzet kamu{" "}
+                              {formatRupiah(shift.ownSales)}
+                            </span>
+                          ) : null}
                         </p>
                       </div>
 

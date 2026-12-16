@@ -15,6 +15,7 @@ import {
   type Role,
 } from "@/lib/permissions";
 import { isExpenseCategoryNameTaken } from "@/queries/expenses";
+import { isActiveShiftMember } from "@/queries/shifts";
 import {
   AUDIT_ACTIONS,
   AUDIT_ENTITY_TYPES,
@@ -342,7 +343,6 @@ export async function cancelExpense(
     const [shift] = await tx
       .select({
         id: shifts.id,
-        staffId: shifts.staffId,
         status: shifts.status,
       })
       .from(shifts)
@@ -352,16 +352,19 @@ export async function cancelExpense(
     if (!shift) {
       throw new ServiceError("Shift asal pengeluaran tidak ditemukan.", 409);
     }
-    if (
-      !hasPermission(actor.role, "reversal:manage", actor.permissions) &&
-      shift.staffId !== actor.id
-    ) {
-      throw new ServiceError("Kamu hanya bisa membatalkan pengeluaran shift milikmu.", 403);
-    }
     if (shift.status !== "OPEN") {
       throw new ServiceError(
         "Shift sudah ditutup. Buka kembali shift dulu sebelum membatalkan pengeluaran.",
         409,
+      );
+    }
+    if (
+      !hasPermission(actor.role, "reversal:manage", actor.permissions) &&
+      !(await isActiveShiftMember(tx, shift.id, actor.id))
+    ) {
+      throw new ServiceError(
+        "Kamu hanya bisa membatalkan pengeluaran di shift yang kamu ikuti.",
+        403,
       );
     }
 

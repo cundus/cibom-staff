@@ -1,6 +1,12 @@
 import { and, eq, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { branches, businessUnits, shifts, users } from "@/db/schema";
+import {
+  branches,
+  branchJoinStaff,
+  businessUnits,
+  shifts,
+  users,
+} from "@/db/schema";
 
 /** Cabang aktif untuk dropdown (buka shift, dsb.). */
 export async function getBranchOptions() {
@@ -34,7 +40,7 @@ export async function getAllBranchOptions() {
 }
 
 export async function getBranchList() {
-  const [rows, counts] = await Promise.all([
+  const [rows, counts, joinStaff] = await Promise.all([
     db
       .select({
         id: branches.id,
@@ -60,6 +66,15 @@ export async function getBranchList() {
       })
       .from(shifts)
       .groupBy(shifts.branchId),
+    db
+      .select({
+        branchId: branchJoinStaff.branchId,
+        id: users.id,
+        name: users.name,
+      })
+      .from(branchJoinStaff)
+      .innerJoin(users, eq(users.id, branchJoinStaff.staffId))
+      .orderBy(users.name),
   ]);
 
   const countsByBranch = new Map(counts.map((row) => [row.branchId, row]));
@@ -69,6 +84,10 @@ export async function getBranchList() {
     createdAt: row.createdAt.toISOString(),
     totalShifts: countsByBranch.get(row.id)?.totalShifts ?? 0,
     totalSales: countsByBranch.get(row.id)?.totalSales ?? 0,
+    /** Staff yang boleh bergabung ke shift cabang ini. */
+    joinStaff: joinStaff
+      .filter((person) => person.branchId === row.id)
+      .map(({ id, name }) => ({ id, name })),
   }));
 }
 
