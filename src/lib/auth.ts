@@ -7,6 +7,11 @@ import { SignJWT, jwtVerify } from "jose";
 import { db } from "@/db";
 import { users, type User } from "@/db/schema";
 import {
+  getCachedAuthUser,
+  setCachedAuthUser,
+  type CachedSessionUser,
+} from "@/lib/auth-cache";
+import {
   hasAnyPermission,
   hasPermission,
   homePathForRole,
@@ -84,17 +89,40 @@ export const getSession = cache(async () => {
 });
 
 /** User sesi beserta permission efektif dari database (bukan hanya bawaan). */
-export type AuthUser = User & { permissions: readonly Permission[] };
+export type AuthUser = Omit<User, "passwordHash"> & {
+  permissions: readonly Permission[];
+};
+
+const sessionUserColumns = {
+  id: users.id,
+  name: users.name,
+  username: users.username,
+  email: users.email,
+  phone: users.phone,
+  role: users.role,
+  isActive: users.isActive,
+  mustChangePassword: users.mustChangePassword,
+  sessionVersion: users.sessionVersion,
+  createdAt: users.createdAt,
+  updatedAt: users.updatedAt,
+};
 
 export const getCurrentUser = cache(async (): Promise<AuthUser | null> => {
   const session = await getSession();
   if (!session) return null;
 
-  const [user] = await db
-    .select()
-    .from(users)
-    .where(eq(users.id, session.userId))
-    .limit(1);
+  let user: CachedSessionUser | undefined = getCachedAuthUser(session.userId);
+  if (!user) {
+    const [row] = await db
+      .select(sessionUserColumns)
+      .from(users)
+      .where(eq(users.id, session.userId))
+      .limit(1);
+    if (row) {
+      user = row;
+      setCachedAuthUser(row);
+    }
+  }
 
   if (!user || !user.isActive) return null;
   if (user.sessionVersion !== session.version) return null;

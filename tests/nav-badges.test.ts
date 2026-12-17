@@ -5,8 +5,81 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { Pool } from "pg";
 import { NAV_BADGE_HREFS, formatBadgeCount } from "../src/lib/nav-badges";
+import {
+  getCachedAuthUser,
+  invalidateAuthUserCache,
+  setCachedAuthUser,
+  type CachedSessionUser,
+} from "../src/lib/auth-cache";
 
 const NAV_BADGE_HREF_SET = new Set<string>(Object.values(NAV_BADGE_HREFS));
+
+function cachedUser(id: string): CachedSessionUser {
+  const timestamp = new Date("2026-01-01T00:00:00.000Z");
+  return {
+    id,
+    name: "Test User",
+    username: `user-${id}`,
+    email: null,
+    phone: null,
+    role: "ADMIN",
+    isActive: true,
+    mustChangePassword: false,
+    sessionVersion: 0,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  };
+}
+
+test("auth cache menyimpan dan menginvalidasi data user sesi", () => {
+  invalidateAuthUserCache();
+
+  const first = cachedUser("user-1");
+  const second = cachedUser("user-2");
+  setCachedAuthUser(first);
+  setCachedAuthUser(second);
+
+  assert.equal(getCachedAuthUser("user-1"), first);
+  assert.equal(getCachedAuthUser("user-2"), second);
+
+  invalidateAuthUserCache("user-1");
+  assert.equal(getCachedAuthUser("user-1"), undefined);
+  assert.equal(getCachedAuthUser("user-2"), second);
+
+  invalidateAuthUserCache();
+  assert.equal(getCachedAuthUser("user-2"), undefined);
+});
+
+test("auth cache kedaluwarsa setelah TTL 30 detik", () => {
+  invalidateAuthUserCache();
+  const originalNow = Date.now;
+  let now = originalNow();
+  Date.now = () => now;
+
+  try {
+    setCachedAuthUser(cachedUser("ttl-user"));
+    assert.ok(getCachedAuthUser("ttl-user"));
+
+    now += 30_001;
+    assert.equal(getCachedAuthUser("ttl-user"), undefined);
+  } finally {
+    Date.now = originalNow;
+    invalidateAuthUserCache();
+  }
+});
+
+test("auth cache membatasi 500 entri dan menghapus yang tertua", () => {
+  invalidateAuthUserCache();
+
+  for (let i = 0; i <= 500; i += 1) {
+    setCachedAuthUser(cachedUser(`limit-${i}`));
+  }
+
+  assert.equal(getCachedAuthUser("limit-0"), undefined);
+  assert.ok(getCachedAuthUser("limit-1"));
+  assert.ok(getCachedAuthUser("limit-500"));
+  invalidateAuthUserCache();
+});
 
 test("formatBadgeCount menyembunyikan 0 dan memadatkan di atas 99", () => {
   assert.equal(formatBadgeCount(0), null);

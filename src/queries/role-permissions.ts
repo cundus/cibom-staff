@@ -28,20 +28,52 @@ function samePermissions(
   return a.length === b.length && a.every((permission, i) => permission === b[i]);
 }
 
+const ROLE_PERMISSION_CACHE_TTL_MS = 60_000;
+
+type StoredRolePermission = {
+  role: Role;
+  permissions: Permission[];
+};
+
+let rolePermissionCache: {
+  rows: StoredRolePermission[];
+  expiresAt: number;
+} | null = null;
+
+/** Hapus cache lintas request setelah override permission role berubah. */
+export function invalidateRolePermissionCache(): void {
+  rolePermissionCache = null;
+}
+
+async function readRolePermissionRows(): Promise<StoredRolePermission[]> {
+  const now = Date.now();
+  if (rolePermissionCache && rolePermissionCache.expiresAt > now) {
+    return rolePermissionCache.rows;
+  }
+
+  const rows = await db
+    .select({
+      role: rolePermissions.role,
+      permissions: rolePermissions.permissions,
+    })
+    .from(rolePermissions);
+
+  rolePermissionCache = {
+    rows,
+    expiresAt: now + ROLE_PERMISSION_CACHE_TTL_MS,
+  };
+  return rows;
+}
+
 /**
  * Permission efektif semua role: gabungan override `role_permissions` dengan
  * bawaan `ROLE_PERMISSIONS`, lalu dinormalisasi (anti-lockout + urutan stabil).
- * Di-cache per request agar navigasi, halaman, dan guard API tidak bolak-balik
- * membaca tabel yang sama.
+ * Di-cache per request (React `cache`) dan lintas request (TTL 60 detik) agar
+ * navigasi, halaman, dan guard API tidak bolak-balik membaca tabel yang sama.
  */
 export const getRolePermissionMap = cache(
   async (): Promise<Record<Role, readonly Permission[]>> => {
-    const rows = await db
-      .select({
-        role: rolePermissions.role,
-        permissions: rolePermissions.permissions,
-      })
-      .from(rolePermissions);
+    const rows = await readRolePermissionRows();
 
     const stored = new Map<Role, readonly Permission[]>(
       rows.map((row) => [row.role, row.permissions]),

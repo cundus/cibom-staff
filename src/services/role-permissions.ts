@@ -8,6 +8,7 @@ import {
   type Permission,
   type Role,
 } from "@/lib/permissions";
+import { invalidateRolePermissionCache } from "@/queries/role-permissions";
 import {
   AUDIT_ACTIONS,
   AUDIT_ENTITY_TYPES,
@@ -53,7 +54,7 @@ export async function updateRolePermissions(
 
   const nextPermissions = normalizeRolePermissions(role, permissions);
 
-  return db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     const beforePermissions =
       (await readStoredPermissions(tx, role)) ?? [...ROLE_PERMISSIONS[role]];
     const updatedAt = new Date();
@@ -94,6 +95,8 @@ export async function updateRolePermissions(
       updatedAt: updatedAt.toISOString(),
     };
   });
+  invalidateRolePermissionCache();
+  return result;
 }
 
 /**
@@ -110,7 +113,7 @@ export async function resetRolePermissions(
 
   const defaultPermissions = normalizeRolePermissions(role, ROLE_PERMISSIONS[role]);
 
-  return db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     const beforePermissions =
       (await readStoredPermissions(tx, role)) ?? [...ROLE_PERMISSIONS[role]];
 
@@ -137,4 +140,6 @@ export async function resetRolePermissions(
       updatedAt: null,
     };
   });
+  invalidateRolePermissionCache();
+  return result;
 }

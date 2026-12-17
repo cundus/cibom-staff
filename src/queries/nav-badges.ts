@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import {
   kitchenRequests,
@@ -16,12 +16,10 @@ import { NAV_BADGE_HREFS } from "@/lib/nav-badges";
 
 /**
  * Jumlah item yang menunggu aksi Admin/Owner untuk setiap menu persetujuan,
- * alokasi stok, permintaan dapur dan gerobak, dan verifikasi pendaftaran staff. Query hanya dijalankan bila
- * user punya permission terkait; role lain langsung mendapat `{}` tanpa
- * menyentuh database.
- *
- * Semua hitungan memakai `COUNT(*)` ringan dan berjalan paralel, memanfaatkan
- * partial index `PENDING`/`DISCREPANCY` yang sudah ada.
+ * alokasi stok, permintaan dapur dan gerobak, dan verifikasi pendaftaran staff.
+ * Semua kelompok permission yang aktif dihitung dalam satu query SELECT
+ * dengan scalar subquery, sehingga tidak ada round-trip paralel ke database.
+ * Role tanpa permission terkait langsung mendapat `{}` tanpa menyentuh DB.
  */
 export async function getPendingNavBadges(
   role: Role,
@@ -44,96 +42,76 @@ export async function getPendingNavBadges(
   );
   if (!canManageApprovals && !canManageStaff && !canManageInventory) return {};
 
-  const [approvals, pendingRegistrations, pendingKitchenRequests, openOutletRequests] = await Promise.all([
-    canManageApprovals
-      ? Promise.all([
-          db
-            .select({ value: sql<number>`count(*)`.mapWith(Number) })
-            .from(shiftExpenses)
-            .where(eq(shiftExpenses.status, "PENDING")),
-          db
-            .select({ value: sql<number>`count(*)`.mapWith(Number) })
-            .from(transactions)
-            .where(
-              and(
-                eq(transactions.status, "COMPLETED"),
-                eq(transactions.qrisStatus, "PENDING"),
-              ),
-            ),
-          db
-            .select({ value: sql<number>`count(*)`.mapWith(Number) })
-            .from(shifts)
-            .where(eq(shifts.settlementStatus, "PENDING")),
-          db
-            .select({ value: sql<number>`count(*)`.mapWith(Number) })
-            .from(masterRequests)
-            .where(eq(masterRequests.status, "PENDING")),
-          db
-            .select({ value: sql<number>`count(*)`.mapWith(Number) })
-            .from(stockAllocations)
-            .where(eq(stockAllocations.status, "DISCREPANCY")),
-          db
-            .select({ value: sql<number>`count(*)`.mapWith(Number) })
-            .from(restockRequests)
-            .innerJoin(shifts, eq(shifts.id, restockRequests.shiftId))
-            .where(
-              and(
-                eq(restockRequests.status, "PENDING"),
-                eq(shifts.status, "OPEN"),
-              ),
-            ),
-        ])
-      : Promise.resolve(null),
-    canManageStaff
-      ? db
-          .select({ value: sql<number>`count(*)`.mapWith(Number) })
-          .from(staffRegistrations)
-          .where(eq(staffRegistrations.status, "PENDING"))
-      : Promise.resolve(null),
-    canManageInventory
-      ? db
-          .select({ value: sql<number>`count(*)`.mapWith(Number) })
-          .from(kitchenRequests)
-          .where(eq(kitchenRequests.status, "PENDING"))
-      : Promise.resolve(null),
-    canManageInventory
-      ? db
-          .select({ value: sql<number>`count(*)`.mapWith(Number) })
-          .from(outletRequests)
-          .where(inArray(outletRequests.status, ["PENDING", "DISCREPANCY"]))
-      : Promise.resolve(null),
-  ]);
+  const selects: SQL[] = [];
 
-  const countOf = (rows: { value: number }[] | null) => rows?.[0]?.value ?? 0;
+  if (canManageApprovals) {
+    selects.push(
+      sql`(SELECT count(*)::int FROM ${shiftExpenses} WHERE ${shiftExpenses.status} = 'PENDING') AS pending_expenses`,
+      sql`(SELECT count(*)::int FROM ${transactions} WHERE ${transactions.status} = 'COMPLETED' AND ${transactions.qrisStatus} = 'PENDING') AS pending_qris`,
+      sql`(SELECT count(*)::int FROM ${shifts} WHERE ${shifts.settlementStatus} = 'PENDING') AS pending_settlements`,
+      sql`(SELECT count(*)::int FROM ${masterRequests} WHERE ${masterRequests.status} = 'PENDING') AS pending_master_requests`,
+      sql`(SELECT count(*)::int FROM ${stockAllocations} WHERE ${stockAllocations.status} = 'DISCREPANCY') AS discrepancy_allocations`,
+      sql`(SELECT count(*)::int FROM ${restockRequests} INNER JOIN ${shifts} ON ${shifts.id} = ${restockRequests.shiftId} WHERE ${restockRequests.status} = 'PENDING' AND ${shifts.status} = 'OPEN') AS pending_restock_requests`,
+    );
+  }
+
+  if (canManageStaff) {
+    selects.push(
+      sql`(SELECT count(*)::int FROM ${staffRegistrations} WHERE ${staffRegistrations.status} = 'PENDING') AS pending_staff_registrations`,
+    );
+  }
+
+  if (canManageInventory) {
+    selects.push(
+      sql`(SELECT count(*)::int FROM ${kitchenRequests} WHERE ${kitchenRequests.status} = 'PENDING') AS pending_kitchen_requests`,
+      sql`(SELECT count(*)::int FROM ${outletRequests} WHERE ${outletRequests.status} IN ('PENDING', 'DISCREPANCY')) AS open_outlet_requests`,
+    );
+  }
+
+  const result = await db.execute(
+    sql`SELECT ${sql.join(selects, sql`, `)}`,
+  );
+  const row = result.rows[0];
+
+  const count = (key: string): number => {
+    const value = row?.[key];
+    if (typeof value === "number") {
+      return Number.isFinite(value) ? value : 0;
+    }
+    if (typeof value === "string") {
+      const parsed = Number(value);
+      return Number.isFinite(parsed) ? parsed : 0;
+    }
+    return 0;
+  };
 
   const badges: Record<string, number> = {};
   const put = (href: string, value: number) => {
     if (Number.isFinite(value) && value > 0) badges[href] = value;
   };
 
-  if (approvals) {
-    const [
-      pendingExpenses,
-      pendingQris,
-      pendingSettlements,
-      pendingMasterRequests,
-      discrepancyAllocations,
-      pendingRestockRequests,
-    ] = approvals;
-
-    put(NAV_BADGE_HREFS.expenses, countOf(pendingExpenses));
-    put(NAV_BADGE_HREFS.qris, countOf(pendingQris));
-    put(NAV_BADGE_HREFS.settlements, countOf(pendingSettlements));
-    put(NAV_BADGE_HREFS.masterRequests, countOf(pendingMasterRequests));
+  if (canManageApprovals) {
+    put(NAV_BADGE_HREFS.expenses, count("pending_expenses"));
+    put(NAV_BADGE_HREFS.qris, count("pending_qris"));
+    put(NAV_BADGE_HREFS.settlements, count("pending_settlements"));
+    put(NAV_BADGE_HREFS.masterRequests, count("pending_master_requests"));
     put(
       NAV_BADGE_HREFS.allocations,
-      countOf(discrepancyAllocations) + countOf(pendingRestockRequests),
+      count("discrepancy_allocations") + count("pending_restock_requests"),
     );
   }
 
-  put(NAV_BADGE_HREFS.kitchenRequests, countOf(pendingKitchenRequests));
-  put(NAV_BADGE_HREFS.outletRequests, countOf(openOutletRequests));
-  put(NAV_BADGE_HREFS.staffRegistrations, countOf(pendingRegistrations));
+  if (canManageInventory) {
+    put(NAV_BADGE_HREFS.kitchenRequests, count("pending_kitchen_requests"));
+    put(NAV_BADGE_HREFS.outletRequests, count("open_outlet_requests"));
+  }
+
+  if (canManageStaff) {
+    put(
+      NAV_BADGE_HREFS.staffRegistrations,
+      count("pending_staff_registrations"),
+    );
+  }
 
   return badges;
 }

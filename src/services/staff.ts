@@ -8,6 +8,9 @@ import {
   type Permission,
   type Role,
 } from "@/lib/permissions";
+import {
+  invalidateAuthUserCache,
+} from "@/lib/auth-cache";
 import { normalizeEmail, normalizePhone } from "@/lib/normalize";
 import { hashPassword, DEFAULT_INITIAL_PASSWORD } from "@/lib/password";
 import type { staffCreateSchema, staffUpdateSchema } from "@/lib/validation";
@@ -155,7 +158,7 @@ export async function updateStaff(
     ? await hashPassword(input.password)
     : null;
 
-  return db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     const [existing] = await tx
       .select({
         name: users.name,
@@ -295,6 +298,8 @@ export async function updateStaff(
 
     return { ...staff, createdAt: staff.createdAt.toISOString() };
   });
+  invalidateAuthUserCache(id);
+  return result;
 }
 
 function staffUpdateReason(
@@ -321,7 +326,7 @@ function staffUpdateReason(
  * Bisa dipakai kapan saja, termasuk saat staff masih punya shift berjalan.
  */
 export async function revokeStaffSessions(id: string, actor: StaffActor) {
-  return db.transaction(async (tx) => {
+  await db.transaction(async (tx) => {
     const [target] = await tx
       .select({
         role: users.role,
@@ -363,6 +368,7 @@ export async function revokeStaffSessions(id: string, actor: StaffActor) {
       tx,
     );
   });
+  invalidateAuthUserCache(id);
 }
 
 /**
@@ -387,7 +393,7 @@ export async function resetStaffPassword(id: string, actor: StaffActor) {
 
   const passwordHash = await hashPassword(DEFAULT_INITIAL_PASSWORD);
 
-  return db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     const [existing] = await tx
       .select({
         role: users.role,
@@ -443,6 +449,8 @@ export async function resetStaffPassword(id: string, actor: StaffActor) {
 
     return { ...staff, createdAt: staff.createdAt.toISOString() };
   });
+  invalidateAuthUserCache(id);
+  return result;
 }
 
 /**
@@ -460,7 +468,7 @@ export async function changeOwnPassword(userId: string, newPassword: string) {
 
   const passwordHash = await hashPassword(newPassword);
 
-  return db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     const [existing] = await tx
       .select({
         role: users.role,
@@ -523,5 +531,7 @@ export async function changeOwnPassword(userId: string, newPassword: string) {
       sessionVersion: existing.sessionVersion + 1,
     };
   });
+  invalidateAuthUserCache(userId);
+  return result;
 }
 

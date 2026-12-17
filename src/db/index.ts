@@ -18,6 +18,20 @@ if (poolUrl.hostname === "db.prisma.io") {
   poolUrl.hostname = "pooled.db.prisma.io";
 }
 
+function parsePositiveInt(value: string | undefined): number | undefined {
+  if (!value) return undefined;
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
+}
+
+const isPrismaPooled = poolUrl.hostname === "pooled.db.prisma.io";
+const defaultMax = isPrismaPooled ? 5 : 15;
+const defaultIdleTimeoutMillis = isPrismaPooled ? 5_000 : 30_000;
+const max = parsePositiveInt(process.env.DB_POOL_MAX) ?? defaultMax;
+const idleTimeoutMillis =
+  parsePositiveInt(process.env.DB_POOL_IDLE_TIMEOUT_MS) ??
+  defaultIdleTimeoutMillis;
+
 const globalForDb = globalThis as unknown as {
   cibomPool: Pool | undefined;
 };
@@ -26,14 +40,12 @@ const pool =
   globalForDb.cibomPool ??
   new Pool({
     connectionString: poolUrl.href,
-    max: 5,
-    idleTimeoutMillis: 5_000,
+    max,
+    idleTimeoutMillis,
     connectionTimeoutMillis: 15_000,
   });
 
-if (process.env.NODE_ENV !== "production") {
-  globalForDb.cibomPool = pool;
-}
+globalForDb.cibomPool = pool;
 
 export const db = drizzle(pool, { schema });
 export { pool };
