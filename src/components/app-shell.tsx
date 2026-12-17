@@ -2,7 +2,8 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { toast } from "sonner";
 import {
   ChevronDown,
   Menu,
@@ -38,6 +39,10 @@ import {
   hasPermission,
   type Permission,
 } from "@/lib/permissions";
+import {
+  playNotificationSound,
+  unlockNotificationSound,
+} from "@/lib/notification-sound";
 import { syncPush } from "@/lib/push-client";
 
 export type ShellUser = {
@@ -217,6 +222,7 @@ export function AppShell({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
+  const router = useRouter();
   // Aman tanpa <Suspense>: layout (app) selalu dinamis (membaca cookie sesi),
   // jadi tidak pernah diprerender statis.
   const searchParams = useSearchParams();
@@ -288,6 +294,54 @@ export function AppShell({
   useEffect(() => {
     syncPush().catch(() => {});
   }, [user.id]);
+
+  // Suara notifikasi custom global + toast saat aplikasi sedang terbuka.
+  useEffect(() => {
+    const cleanupUnlock = unlockNotificationSound();
+
+    function handleMessage(event: MessageEvent) {
+      const data = event.data as unknown;
+      const isRefresh = data === "refresh-badges";
+      const isPush =
+        typeof data === "object" &&
+        data !== null &&
+        (data as { type?: unknown }).type === "push-received";
+      if (!isRefresh && !isPush) return;
+
+      playNotificationSound();
+
+      if (isPush && document.visibilityState === "visible") {
+        const payload = data as {
+          title?: unknown;
+          body?: unknown;
+          url?: unknown;
+        };
+        const title =
+          typeof payload.title === "string" ? payload.title : "CIBOM";
+        const body =
+          typeof payload.body === "string"
+            ? payload.body
+            : "Ada permintaan baru. Buka aplikasi.";
+        const url = typeof payload.url === "string" ? payload.url : "/";
+
+        toast(title, {
+          description: body,
+          action: {
+            label: "Buka",
+            onClick: () => {
+              if (url.startsWith("/")) router.push(url);
+            },
+          },
+        });
+      }
+    }
+
+    navigator.serviceWorker?.addEventListener("message", handleMessage);
+    return () => {
+      cleanupUnlock();
+      navigator.serviceWorker?.removeEventListener("message", handleMessage);
+    };
+  }, [router]);
 
   // Shortcut Ctrl+B / Cmd+B untuk toggle sidebar desktop.
   useEffect(() => {

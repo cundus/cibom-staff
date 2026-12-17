@@ -19,13 +19,24 @@ self.addEventListener("push", (event) => {
         icon: "/icons/icon-192.png",
         badge: "/icons/badge-96.png",
         tag: data.tag,
+        ...(data.tag ? { renotify: true } : {}),
+        silent: false,
+        vibrate: [200, 100, 200],
         data: { url: data.url || "/" },
       }),
-      // Aplikasi yang sedang terbuka langsung memperbarui angka merahnya.
+      // Aplikasi yang sedang terbuka langsung memperbarui angka merahnya
+      // dan memutar suara notifikasi.
       self.clients
         .matchAll({ type: "window", includeUncontrolled: true })
         .then((windows) => {
-          for (const client of windows) client.postMessage("refresh-badges");
+          for (const client of windows) {
+            client.postMessage({
+              type: "push-received",
+              title: data.title || "CIBOM",
+              body: data.body || "Ada permintaan baru. Buka aplikasi.",
+              url: data.url || "/",
+            });
+          }
         }),
     ]),
   );

@@ -29,7 +29,15 @@ export function useNavBadges(
       }
     }
     function handleMessage(event: MessageEvent) {
-      if (event.data === "refresh-badges") void refresh();
+      const data = event.data as unknown;
+      if (
+        data === "refresh-badges" ||
+        (typeof data === "object" &&
+          data !== null &&
+          (data as { type?: unknown }).type === "push-received")
+      ) {
+        void refresh();
+      }
     }
 
     let active = true;
