@@ -2,8 +2,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { toast } from "sonner";
+import { usePathname, useSearchParams } from "next/navigation";
 import {
   ChevronDown,
   Menu,
@@ -222,7 +221,6 @@ export function AppShell({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
-  const router = useRouter();
   // Aman tanpa <Suspense>: layout (app) selalu dinamis (membaca cookie sesi),
   // jadi tidak pernah diprerender statis.
   const searchParams = useSearchParams();
@@ -295,7 +293,7 @@ export function AppShell({
     syncPush().catch(() => {});
   }, [user.id]);
 
-  // Suara notifikasi custom global + toast saat aplikasi sedang terbuka.
+  // Suara notifikasi custom global saat aplikasi sedang terbuka.
   useEffect(() => {
     const cleanupUnlock = unlockNotificationSound();
 
@@ -309,31 +307,6 @@ export function AppShell({
       if (!isRefresh && !isPush) return;
 
       playNotificationSound();
-
-      if (isPush && document.visibilityState === "visible") {
-        const payload = data as {
-          title?: unknown;
-          body?: unknown;
-          url?: unknown;
-        };
-        const title =
-          typeof payload.title === "string" ? payload.title : "CIBOM";
-        const body =
-          typeof payload.body === "string"
-            ? payload.body
-            : "Ada permintaan baru. Buka aplikasi.";
-        const url = typeof payload.url === "string" ? payload.url : "/";
-
-        toast(title, {
-          description: body,
-          action: {
-            label: "Buka",
-            onClick: () => {
-              if (url.startsWith("/")) router.push(url);
-            },
-          },
-        });
-      }
     }
 
     navigator.serviceWorker?.addEventListener("message", handleMessage);
@@ -341,7 +314,7 @@ export function AppShell({
       cleanupUnlock();
       navigator.serviceWorker?.removeEventListener("message", handleMessage);
     };
-  }, [router]);
+  }, []);
 
   // Shortcut Ctrl+B / Cmd+B untuk toggle sidebar desktop.
   useEffect(() => {
