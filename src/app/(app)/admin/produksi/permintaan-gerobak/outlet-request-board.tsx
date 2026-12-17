@@ -1,9 +1,9 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  ChevronDown,
   CircleAlert,
   CirclePlus,
   PackageOpen,
@@ -32,7 +32,59 @@ import {
   parseOutletQty,
 } from "@/lib/inventory";
 import { OUTLET_REQUEST_STATUS } from "@/lib/outlet-requests";
+import { cn } from "@/lib/utils";
 import type { OutletMaterial, OutletRequestRow } from "@/queries/outlet-requests";
+
+type OutletRequestStatus = OutletRequestRow["status"];
+
+export type BoardTab = "DISCREPANCY" | "PENDING" | "SENT" | "HISTORY";
+
+type OpenStatus = Exclude<BoardTab, "HISTORY">;
+
+const BOARD_TABS: readonly { tab: BoardTab; label: string }[] = [
+  { tab: "DISCREPANCY", label: "Ada selisih" },
+  { tab: "PENDING", label: "Menunggu gudang" },
+  { tab: "SENT", label: "Sudah dikirim" },
+  { tab: "HISTORY", label: "Riwayat" },
+];
+
+const EMPTY_STATE_COPY: Record<
+  OutletRequestStatus,
+  { title: string; description: string }
+> = {
+  DISCREPANCY: {
+    title: "Tidak ada selisih",
+    description: "Semua kiriman yang dicek staff sudah sesuai.",
+  },
+  PENDING: {
+    title: "Tidak ada permintaan menunggu",
+    description: "Permintaan baru tampil di sini setelah staff menutup shift.",
+  },
+  SENT: {
+    title: "Tidak ada kiriman berjalan",
+    description: "Barang yang dikirim dan belum dicek staff tampil di sini.",
+  },
+  RECEIVED: {
+    title: "Belum ada yang diterima",
+    description: "Permintaan yang sudah dicek dan sesuai staff tampil di sini.",
+  },
+  REJECTED: {
+    title: "Belum ada yang ditolak",
+    description: "Permintaan yang ditolak gudang tampil di sini.",
+  },
+  NOT_NEEDED: {
+    title: "Tidak ada yang tidak butuh barang",
+    description: "Permintaan tanpa kebutuhan barang tampil di sini.",
+  },
+  CANCELLED: {
+    title: "Belum ada yang diganti",
+    description: "Permintaan yang diganti permintaan baru tampil di sini.",
+  },
+  VOID: {
+    title: "Belum ada kiriman dibatalkan",
+    description: "Kiriman yang dibatalkan gudang tampil di sini.",
+  },
+};
 
 type RequestItem = OutletRequestRow["items"][number];
 type BranchOption = { id: string; name: string; businessUnitId: string };
@@ -568,7 +620,11 @@ function ItemQty({ item }: { item: RequestItem }) {
 }
 
 export function OutletRequestBoard({
-  requests,
+  openRequests,
+  historyTotal,
+  historyContent,
+  activeTab,
+  tabHrefs,
   branches,
   products,
   materials,
@@ -577,7 +633,11 @@ export function OutletRequestBoard({
   today,
   canSend,
 }: {
-  requests: OutletRequestRow[];
+  openRequests: OutletRequestRow[];
+  historyTotal: number;
+  historyContent: ReactNode;
+  activeTab: BoardTab;
+  tabHrefs: Record<BoardTab, string>;
   branches: BranchOption[];
   products: ProductOption[];
   materials: OutletMaterial[];
@@ -599,23 +659,20 @@ export function OutletRequestBoard({
     router.refresh();
   }
 
-  const sections = [
-    {
-      title: "Selisih perlu diputuskan",
-      rows: requests.filter((request) => request.status === "DISCREPANCY"),
-    },
-    {
-      title: "Menunggu dikirim",
-      rows: requests.filter((request) => request.status === "PENDING"),
-    },
-    {
-      title: "Dalam perjalanan",
-      rows: requests.filter((request) => request.status === "SENT"),
-    },
-  ];
-  const history = requests.filter(
-    (request) => !["DISCREPANCY", "PENDING", "SENT"].includes(request.status),
-  );
+  const counts: Record<OpenStatus, number> = {
+    DISCREPANCY: openRequests.filter(
+      (request) => request.status === "DISCREPANCY",
+    ).length,
+    PENDING: openRequests.filter((request) => request.status === "PENDING")
+      .length,
+    SENT: openRequests.filter((request) => request.status === "SENT").length,
+  };
+  const activeRows =
+    activeTab === "HISTORY"
+      ? []
+      : openRequests.filter((request) => request.status === activeTab);
+  const emptyCopy =
+    activeTab === "HISTORY" ? null : EMPTY_STATE_COPY[activeTab];
 
   function actions(request: OutletRequestRow) {
     if (request.status === "PENDING") {
@@ -745,33 +802,59 @@ export function OutletRequestBoard({
         Buat permintaan cabang
       </Button>
 
-      {sections.map(({ title, rows }) =>
-        rows.length > 0 ? (
-          <section key={title} className="space-y-3">
-            <h2 className="font-display text-base font-bold text-ink">
-              {title} ({formatNumber(rows.length)})
-            </h2>
-            <div className="grid gap-3 lg:grid-cols-2">{rows.map(card)}</div>
-          </section>
-        ) : null,
-      )}
-      {sections.every(({ rows }) => rows.length === 0) ? (
-        <EmptyState
-          icon={<PackageOpen className="size-5" />}
-          title="Tidak ada permintaan yang berjalan"
-          description="Permintaan baru tampil di sini setelah staff menutup shift."
-        />
-      ) : null}
+      <div
+        role="tablist"
+        aria-label="Filter status permintaan gerobak"
+        className="flex flex-wrap gap-1.5"
+      >
+        {BOARD_TABS.map(({ tab, label }) => {
+          const active = tab === activeTab;
+          const count = tab === "HISTORY" ? historyTotal : counts[tab];
+          return (
+            <Link
+              key={tab}
+              href={tabHrefs[tab]}
+              scroll={false}
+              role="tab"
+              aria-selected={active}
+              className={cn(
+                "inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition",
+                active
+                  ? "border-espresso bg-espresso text-white"
+                  : "border-line bg-white text-muted-foreground hover:border-[#d8c5b4] hover:text-ink",
+              )}
+            >
+              {label}
+              <span
+                className={cn(
+                  "rounded-full px-1.5 py-0.5 text-[11px] leading-none font-semibold tabular-nums",
+                  active
+                    ? "bg-white/20 text-white"
+                    : tab === "DISCREPANCY" && count > 0
+                      ? "bg-berry-soft text-berry"
+                      : "bg-muted text-muted-foreground",
+                )}
+              >
+                {formatNumber(count)}
+              </span>
+            </Link>
+          );
+        })}
+      </div>
 
-      {history.length > 0 ? (
-        <details className="group space-y-3" open>
-          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between font-display text-base font-bold text-ink">
-            Riwayat
-            <ChevronDown className="size-4 text-muted-foreground transition group-open:rotate-180" />
-          </summary>
-          <div className="grid gap-3 lg:grid-cols-2">{history.map(card)}</div>
-        </details>
-      ) : null}
+      <div role="tabpanel">
+        {activeTab === "HISTORY" ? (
+          historyContent
+        ) : activeRows.length > 0 ? (
+          <div className="grid gap-3 lg:grid-cols-2">{activeRows.map(card)}</div>
+        ) : emptyCopy ? (
+          <EmptyState
+            icon={<PackageOpen className="size-5" />}
+            title={emptyCopy.title}
+            description={emptyCopy.description}
+          />
+        ) : null}
+      </div>
 
       {dialog?.kind === "create" ? (
         <CreateModal

@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  ChevronDown,
   CircleAlert,
   CirclePlus,
   PackageOpen,
@@ -20,7 +20,8 @@ import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
 import { PageHeader } from "@/components/ui/page-header";
 import { apiRequest } from "@/lib/client-api";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, formatNumber } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import {
   formatStockQty,
   parsePurchaseQty,
@@ -33,6 +34,13 @@ import type {
   KitchenRequestRow,
 } from "@/queries/kitchen-requests";
 import type { ProductionFormProduct } from "@/queries/production-batches";
+
+export type KitchenBoardTab = "PENDING" | "HISTORY";
+
+const BOARD_TABS: readonly { tab: KitchenBoardTab; label: string }[] = [
+  { tab: "PENDING", label: "Menunggu gudang" },
+  { tab: "HISTORY", label: "Riwayat" },
+];
 
 type Units = Pick<
   KitchenMaterial,
@@ -603,19 +611,64 @@ const REASON_COPY: Record<
   },
 };
 
+export function VoidKitchenDeliveryButton({
+  requestId,
+}: {
+  requestId: string;
+}) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const copy = REASON_COPY.void;
+
+  return (
+    <>
+      <Button
+        type="button"
+        size="sm"
+        variant="ghost"
+        className="text-berry hover:bg-berry-soft"
+        onClick={() => setOpen(true)}
+      >
+        Batalkan kiriman
+      </Button>
+      <ReversalDialog
+        open={open}
+        onClose={() => setOpen(false)}
+        title={copy.title}
+        warning={copy.warning}
+        reasonPlaceholder={copy.placeholder}
+        confirmLabel={copy.confirm}
+        actionTone="danger"
+        endpoint={`/api/production/requests/${requestId}/void`}
+        method="POST"
+        successMessage={copy.success}
+        onSuccess={() => router.refresh()}
+      />
+    </>
+  );
+}
+
 /**
  * Permintaan barang dapur ke gudang. `side` menentukan tombol yang tampil:
  * dapur membuat dan membatalkan permintaan, gudang mengirim atau menolak.
  */
 export function KitchenRequestBoard({
   side,
-  requests,
+  pendingRequests,
+  historyTotal,
+  historyContent,
+  activeTab,
+  tabHrefs,
   materials = [],
   products = [],
   canOperate,
 }: {
   side: "KITCHEN" | "WAREHOUSE";
-  requests: KitchenRequestRow[];
+  pendingRequests: KitchenRequestRow[];
+  historyTotal: number;
+  historyContent: ReactNode;
+  activeTab: KitchenBoardTab;
+  tabHrefs: Record<KitchenBoardTab, string>;
   materials?: KitchenMaterial[];
   products?: ProductionFormProduct[];
   canOperate: boolean;
@@ -629,8 +682,6 @@ export function KitchenRequestBoard({
   } | null>(null);
 
   const isKitchen = side === "KITCHEN";
-  const pending = requests.filter((request) => request.status === "PENDING");
-  const history = requests.filter((request) => request.status !== "PENDING");
   const copy = reasoning ? REASON_COPY[reasoning.action] : null;
 
   function saved() {
@@ -752,12 +803,51 @@ export function KitchenRequestBoard({
         </Button>
       ) : null}
 
-      <section className="space-y-3">
-        <h2 className="font-display text-base font-bold text-ink">
-          Menunggu gudang
-        </h2>
-        {pending.length > 0 ? (
-          <div className="grid gap-3 lg:grid-cols-2">{pending.map(card)}</div>
+      <div
+        role="tablist"
+        aria-label="Filter status permintaan dapur"
+        className="flex flex-wrap gap-1.5"
+      >
+        {BOARD_TABS.map(({ tab, label }) => {
+          const active = tab === activeTab;
+          const count = tab === "HISTORY" ? historyTotal : pendingRequests.length;
+          return (
+            <Link
+              key={tab}
+              href={tabHrefs[tab]}
+              scroll={false}
+              role="tab"
+              aria-selected={active}
+              className={cn(
+                "inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition",
+                active
+                  ? "border-espresso bg-espresso text-white"
+                  : "border-line bg-white text-muted-foreground hover:border-[#d8c5b4] hover:text-ink",
+              )}
+            >
+              {label}
+              <span
+                className={cn(
+                  "rounded-full px-1.5 py-0.5 text-[11px] leading-none font-semibold tabular-nums",
+                  active
+                    ? "bg-white/20 text-white"
+                    : "bg-muted text-muted-foreground",
+                )}
+              >
+                {formatNumber(count)}
+              </span>
+            </Link>
+          );
+        })}
+      </div>
+
+      <div role="tabpanel">
+        {activeTab === "HISTORY" ? (
+          historyContent
+        ) : pendingRequests.length > 0 ? (
+          <div className="grid gap-3 lg:grid-cols-2">
+            {pendingRequests.map(card)}
+          </div>
         ) : (
           <EmptyState
             icon={<PackageOpen className="size-5" />}
@@ -769,17 +859,7 @@ export function KitchenRequestBoard({
             }
           />
         )}
-      </section>
-
-      {history.length > 0 ? (
-        <details className="group space-y-3" open={!isKitchen || undefined}>
-          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between font-display text-base font-bold text-ink">
-            Riwayat
-            <ChevronDown className="size-4 text-muted-foreground transition group-open:rotate-180" />
-          </summary>
-          <div className="grid gap-3 lg:grid-cols-2">{history.map(card)}</div>
-        </details>
-      ) : null}
+      </div>
 
       {creating ? (
         <CreateRequestModal

@@ -1,4 +1,17 @@
-import { and, asc, desc, eq, gte, inArray, ne, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gte,
+  ilike,
+  inArray,
+  ne,
+  not,
+  or,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/db";
 import {
@@ -10,9 +23,55 @@ import {
   stockAllocations,
   users,
 } from "@/db/schema";
+import type { TableState } from "@/lib/data-table";
+import { likePattern } from "./shared";
 
 /** Jumlah riwayat yang sudah selesai di halaman permintaan. */
 const HISTORY_LIMIT = 60;
+
+const OPEN_OUTLET_REQUEST_STATUSES = ["PENDING", "SENT", "DISCREPANCY"] as const;
+
+export const OUTLET_REQUEST_HISTORY_STATUSES = [
+  "RECEIVED",
+  "REJECTED",
+  "NOT_NEEDED",
+  "CANCELLED",
+  "VOID",
+] as const;
+export type OutletRequestHistoryStatus =
+  (typeof OUTLET_REQUEST_HISTORY_STATUSES)[number];
+
+export const OUTLET_REQUEST_HISTORY_SORT_KEYS = [
+  "createdAt",
+  "neededDate",
+  "handledAt",
+  "branchName",
+  "status",
+] as const;
+export type OutletRequestHistorySortKey =
+  (typeof OUTLET_REQUEST_HISTORY_SORT_KEYS)[number];
+
+const outletRequestedBy = alias(users, "outlet_requested_by");
+const outletHandledBy = alias(users, "outlet_handled_by");
+const outletReceivedBy = alias(users, "outlet_received_by");
+
+const outletRequestColumns = {
+  id: outletRequests.id,
+  status: outletRequests.status,
+  branchId: outletRequests.branchId,
+  branchName: branches.name,
+  neededDate: outletRequests.neededDate,
+  note: outletRequests.note,
+  createdAt: outletRequests.createdAt,
+  requestedByName: outletRequestedBy.name,
+  handledByName: outletHandledBy.name,
+  handledAt: outletRequests.handledAt,
+  handleNote: outletRequests.handleNote,
+  receivedByName: outletReceivedBy.name,
+  receivedAt: outletRequests.receivedAt,
+  receiveNote: outletRequests.receiveNote,
+  resolveNote: outletRequests.resolveNote,
+};
 
 /**
  * Biaya barang pendukung yang dibebankan ke cabang (rupiah) untuk satu baris
@@ -69,48 +128,34 @@ async function listItems(requestIds: string[]) {
   }));
 }
 
-/** Permintaan yang masih berjalan, lalu riwayat terbaru yang sudah selesai. */
-export async function listOutletRequests() {
-  const requestedBy = alias(users, "outlet_requested_by");
-  const handledBy = alias(users, "outlet_handled_by");
-  const receivedBy = alias(users, "outlet_received_by");
-  const isOpen = sql`${outletRequests.status} in ('PENDING', 'SENT', 'DISCREPANCY')`;
+function outletRequestQuery() {
+  return db
+    .select(outletRequestColumns)
+    .from(outletRequests)
+    .innerJoin(branches, eq(branches.id, outletRequests.branchId))
+    .leftJoin(outletRequestedBy, eq(outletRequestedBy.id, outletRequests.requestedById))
+    .leftJoin(outletHandledBy, eq(outletHandledBy.id, outletRequests.handledById))
+    .leftJoin(outletReceivedBy, eq(outletReceivedBy.id, outletRequests.receivedById));
+}
 
-  const base = () =>
-    db
-      .select({
-        id: outletRequests.id,
-        status: outletRequests.status,
-        branchId: outletRequests.branchId,
-        branchName: branches.name,
-        neededDate: outletRequests.neededDate,
-        note: outletRequests.note,
-        createdAt: outletRequests.createdAt,
-        requestedByName: requestedBy.name,
-        handledByName: handledBy.name,
-        handledAt: outletRequests.handledAt,
-        handleNote: outletRequests.handleNote,
-        receivedByName: receivedBy.name,
-        receivedAt: outletRequests.receivedAt,
-        receiveNote: outletRequests.receiveNote,
-        resolveNote: outletRequests.resolveNote,
-      })
-      .from(outletRequests)
-      .innerJoin(branches, eq(branches.id, outletRequests.branchId))
-      .leftJoin(requestedBy, eq(requestedBy.id, outletRequests.requestedById))
-      .leftJoin(handledBy, eq(handledBy.id, outletRequests.handledById))
-      .leftJoin(receivedBy, eq(receivedBy.id, outletRequests.receivedById));
+function outletRequestCountQuery() {
+  return db
+    .select({ count: sql<number>`count(*)`.mapWith(Number) })
+    .from(outletRequests)
+    .innerJoin(branches, eq(branches.id, outletRequests.branchId))
+    .leftJoin(outletRequestedBy, eq(outletRequestedBy.id, outletRequests.requestedById))
+    .leftJoin(outletHandledBy, eq(outletHandledBy.id, outletRequests.handledById))
+    .leftJoin(outletReceivedBy, eq(outletReceivedBy.id, outletRequests.receivedById));
+}
 
-  const [open, history] = await Promise.all([
-    base().where(isOpen).orderBy(asc(outletRequests.createdAt)),
-    base()
-      .where(sql`not ${isOpen}`)
-      .orderBy(desc(outletRequests.createdAt))
-      .limit(HISTORY_LIMIT),
-  ]);
-  const rows = [...open, ...history];
-  const items = await listItems(rows.map((row) => row.id));
-
+function serializeOutletRequests<
+  T extends {
+    id: string;
+    createdAt: Date;
+    handledAt: Date | null;
+    receivedAt: Date | null;
+  },
+>(rows: T[], items: Awaited<ReturnType<typeof listItems>>) {
   return rows.map((row) => ({
     ...row,
     createdAt: row.createdAt.toISOString(),
@@ -120,9 +165,109 @@ export async function listOutletRequests() {
   }));
 }
 
+/** Permintaan yang masih berjalan, lalu riwayat terbaru yang sudah selesai. */
+export async function listOutletRequests() {
+  const isOpen = inArray(outletRequests.status, [
+    ...OPEN_OUTLET_REQUEST_STATUSES,
+  ]);
+  const [open, history] = await Promise.all([
+    outletRequestQuery().where(isOpen).orderBy(asc(outletRequests.createdAt)),
+    outletRequestQuery()
+      .where(not(isOpen))
+      .orderBy(desc(outletRequests.createdAt))
+      .limit(HISTORY_LIMIT),
+  ]);
+  const rows = [...open, ...history];
+  const items = await listItems(rows.map((row) => row.id));
+
+  return serializeOutletRequests(rows, items);
+}
+
 export type OutletRequestRow = Awaited<
   ReturnType<typeof listOutletRequests>
 >[number];
+
+/** Semua permintaan yang masih berjalan (tanpa batas), terlama dulu. */
+export async function listOpenOutletRequests() {
+  const rows = await outletRequestQuery()
+    .where(
+      inArray(outletRequests.status, [...OPEN_OUTLET_REQUEST_STATUSES]),
+    )
+    .orderBy(asc(outletRequests.createdAt));
+  const items = await listItems(rows.map((row) => row.id));
+
+  return serializeOutletRequests(rows, items);
+}
+
+function historySearchCondition(q: string) {
+  const pattern = likePattern(q);
+  return or(
+    ilike(branches.name, pattern),
+    ilike(outletRequestedBy.name, pattern),
+    ilike(outletHandledBy.name, pattern),
+    ilike(outletReceivedBy.name, pattern),
+    ilike(outletRequests.note, pattern),
+    ilike(outletRequests.handleNote, pattern),
+    ilike(outletRequests.receiveNote, pattern),
+    ilike(outletRequests.resolveNote, pattern),
+  ) as SQL;
+}
+
+function historySortColumn(key: OutletRequestHistorySortKey) {
+  switch (key) {
+    case "neededDate":
+      return outletRequests.neededDate;
+    case "handledAt":
+      return outletRequests.handledAt;
+    case "branchName":
+      return branches.name;
+    case "status":
+      return outletRequests.status;
+    case "createdAt":
+    default:
+      return outletRequests.createdAt;
+  }
+}
+
+/** Riwayat permintaan selesai dengan filter status, pencarian, dan halaman. */
+export async function listOutletRequestHistory(
+  table: TableState<OutletRequestHistorySortKey>,
+  filters?: { status?: OutletRequestHistoryStatus },
+) {
+  const historyCondition = inArray(outletRequests.status, [
+    ...OUTLET_REQUEST_HISTORY_STATUSES,
+  ]);
+  const statusCondition = filters?.status
+    ? eq(outletRequests.status, filters.status)
+    : historyCondition;
+  const clauses: SQL[] = [statusCondition];
+  if (table.q) clauses.push(historySearchCondition(table.q));
+  const where = and(...clauses);
+  const sortColumn = table.sort ? historySortColumn(table.sort) : null;
+  const orderBy = sortColumn
+    ? table.dir === "asc"
+      ? asc(sortColumn)
+      : desc(sortColumn)
+    : desc(outletRequests.createdAt);
+
+  const [rows, [totalRow], [totalHistoryRow]] = await Promise.all([
+    outletRequestQuery()
+      .where(where)
+      .orderBy(orderBy)
+      .limit(table.pageSize)
+      .offset(table.offset),
+    outletRequestCountQuery().where(where),
+    outletRequestCountQuery().where(historyCondition),
+  ]);
+
+  const items = await listItems(rows.map((row) => row.id));
+
+  return {
+    rows: serializeOutletRequests(rows, items),
+    total: totalRow?.count ?? 0,
+    totalHistory: totalHistoryRow?.count ?? 0,
+  };
+}
 
 /** Barang pendukung yang boleh diminta gerobak, tanpa stok dan harga. */
 export async function listOutletMaterials() {
