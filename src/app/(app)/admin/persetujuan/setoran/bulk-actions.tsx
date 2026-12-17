@@ -120,7 +120,10 @@ export function SettlementBulkActions({
       toast.warning(message);
     }
 
-    if (result.data.succeeded.length > 0) {
+    if (
+      result.data.succeeded.length > 0 ||
+      result.data.failed.length > 0
+    ) {
       setOpen(false);
       clear();
       router.refresh();

@@ -90,6 +90,12 @@ export function SettlementReviewActions({
     });
     setSaving(false);
     if (!result.ok) {
+      if (result.status === 409) {
+        toast.error(result.error);
+        setOpen(false);
+        router.refresh();
+        return;
+      }
       setError(result.fields?.note ?? result.error);
       return;
     }

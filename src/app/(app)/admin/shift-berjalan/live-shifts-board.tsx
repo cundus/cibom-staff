@@ -181,6 +181,15 @@ export function LiveShiftsBoard({
     setRestockSending(false);
 
     if (!result.ok) {
+      if (
+        result.status === 409 &&
+        (!result.fields || Object.keys(result.fields).length === 0)
+      ) {
+        toast.error(result.error);
+        setRestockTarget(null);
+        router.refresh();
+        return;
+      }
       setRestockError(result.error);
       return;
     }

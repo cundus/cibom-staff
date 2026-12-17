@@ -221,6 +221,15 @@ function MasterRequestManagerBody({
     setSaving(null);
 
     if (!result.ok) {
+      if (
+        result.status === 409 &&
+        (!result.fields || Object.keys(result.fields).length === 0)
+      ) {
+        toast.error(result.error);
+        setApproveRow(null);
+        router.refresh();
+        return;
+      }
       setError(result.error);
       setFields(result.fields ?? {});
       return;
@@ -251,6 +260,15 @@ function MasterRequestManagerBody({
     setSaving(null);
 
     if (!result.ok) {
+      if (
+        result.status === 409 &&
+        (!result.fields || Object.keys(result.fields).length === 0)
+      ) {
+        toast.error(result.error);
+        setRejectRow(null);
+        router.refresh();
+        return;
+      }
       setError(result.fields?.note ?? result.error);
       setFields(result.fields ?? {});
       return;
@@ -308,7 +326,10 @@ function MasterRequestManagerBody({
       toast.warning(message);
     }
 
-    if (result.data.succeeded.length > 0) {
+    if (
+      result.data.succeeded.length > 0 ||
+      result.data.failed.length > 0
+    ) {
       setBulkDecision(null);
       setBulkNote("");
       clear();

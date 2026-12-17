@@ -36,6 +36,12 @@ export function ExpenseReviewActions({
     });
     setSaving(null);
     if (!result.ok) {
+      if (result.status === 409) {
+        toast.error(result.error);
+        setRejectOpen(false);
+        router.refresh();
+        return;
+      }
       if (decision === "REJECTED") setError(result.fields?.note ?? result.error);
       else toast.error(result.error);
       return;

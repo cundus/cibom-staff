@@ -308,6 +308,11 @@ function SendModal({
     );
     setSaving(false);
     if (!result.ok) {
+      if (result.status === 409) {
+        toast.error(result.error);
+        onSaved();
+        return;
+      }
       setError(result.error);
       return;
     }
@@ -474,6 +479,11 @@ function ResolveModal({
     );
     setSaving(false);
     if (!result.ok) {
+      if (result.status === 409) {
+        toast.error(result.error);
+        onSaved();
+        return;
+      }
       setError(result.error);
       return;
     }

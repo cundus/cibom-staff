@@ -437,6 +437,15 @@ export function StaffManager({
     setApproveSaving(false);
 
     if (!result.ok) {
+      if (
+        result.status === 409 &&
+        (!result.fields || Object.keys(result.fields).length === 0)
+      ) {
+        toast.error(result.error);
+        setApproving(null);
+        router.refresh();
+        return;
+      }
       setApproveError(result.error);
       setApproveFields(result.fields ?? {});
       return;
@@ -488,6 +497,15 @@ export function StaffManager({
     setRejectSaving(false);
 
     if (!result.ok) {
+      if (
+        result.status === 409 &&
+        (!result.fields || Object.keys(result.fields).length === 0)
+      ) {
+        toast.error(result.error);
+        setRejecting(null);
+        router.refresh();
+        return;
+      }
       setRejectError(result.error);
       setRejectFields(result.fields ?? {});
       return;

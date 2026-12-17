@@ -54,6 +54,12 @@ export function QrisReviewActions({
     setSaving(null);
     if (!result.ok) {
       const msg = result.fields?.note ?? result.fields?.reference ?? result.error;
+      if (result.status === 409) {
+        toast.error(msg);
+        setModalMode(null);
+        router.refresh();
+        return;
+      }
       if (modalMode) setError(msg);
       else toast.error(msg);
       return;

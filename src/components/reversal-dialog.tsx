@@ -96,6 +96,7 @@ function ReversalDialogContent({
 
     if (!result.ok) {
       setError(reversalErrorMessage(result));
+      if (result.status === 409) router.refresh();
       return;
     }
 

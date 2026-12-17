@@ -565,6 +565,15 @@ export function AllocationsManager({
     setCancelSaving(false);
 
     if (!result.ok) {
+      if (
+        result.status === 409 &&
+        (!result.fields || Object.keys(result.fields).length === 0)
+      ) {
+        toast.error(result.error);
+        setCancelTarget(null);
+        router.refresh();
+        return;
+      }
       setCancelError(result.error);
       return;
     }
@@ -686,6 +695,15 @@ export function AllocationsManager({
     setSendSaving(false);
 
     if (!result.ok) {
+      if (
+        result.status === 409 &&
+        (!result.fields || Object.keys(result.fields).length === 0)
+      ) {
+        toast.error(result.error);
+        setSendOpen(false);
+        router.refresh();
+        return;
+      }
       setSendError(result.error);
       return;
     }
@@ -730,6 +748,15 @@ export function AllocationsManager({
     setRejectSaving(false);
 
     if (!result.ok) {
+      if (
+        result.status === 409 &&
+        (!result.fields || Object.keys(result.fields).length === 0)
+      ) {
+        toast.error(result.error);
+        setRejectTarget(null);
+        router.refresh();
+        return;
+      }
       setRejectError(result.error);
       return;
     }
@@ -782,6 +809,16 @@ export function AllocationsManager({
     setResolveSaving(null);
 
     if (!result.ok) {
+      if (
+        result.status === 409 &&
+        (!result.fields || Object.keys(result.fields).length === 0)
+      ) {
+        toast.error(result.error);
+        setResolveId(null);
+        setResolveDetail(null);
+        router.refresh();
+        return;
+      }
       setResolveError(result.error);
       return;
     }
