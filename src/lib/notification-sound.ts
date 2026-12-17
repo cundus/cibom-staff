@@ -1,8 +1,8 @@
 /**
  * Suara notifikasi global untuk seluruh client. Ganti file
- * `public/sounds/notification.wav` untuk mengganti nada custom.
+ * `public/sounds/cibom-notif.mp3` untuk mengganti nada custom.
  */
-export const NOTIFICATION_SOUND_URL = "/sounds/notification.wav";
+export const NOTIFICATION_SOUND_URL = "/sounds/cibom-notif.mp3";
 
 let audioContext: AudioContext | null = null;
 
