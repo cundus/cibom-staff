@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Link2, Trash2, Unlink } from "lucide-react";
+import { Link2, Maximize2, Trash2, Unlink } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/field";
@@ -62,6 +62,7 @@ export function EmployeeDetail({
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [accountId, setAccountId] = useState("");
+  const [photoOpen, setPhotoOpen] = useState(false);
 
   const person = {
     name: employee.fullName,
@@ -125,12 +126,37 @@ export function EmployeeDetail({
   ];
 
   return (
-    <Modal open onClose={onClose} title={employee.fullName}>
+    <Modal
+      open
+      // Esc juga sampai ke modal ini; saat foto besar terbuka, tutup fotonya saja.
+      onClose={() => (photoOpen ? setPhotoOpen(false) : onClose())}
+      title={employee.fullName}
+    >
       <div className="space-y-5">
-        <EmployeePhoto
-          employee={employee}
-          className="mx-auto block aspect-square w-44"
-        />
+        <button
+          type="button"
+          onClick={() => setPhotoOpen(true)}
+          aria-label={`Lihat foto ${employee.fullName} ukuran penuh`}
+          className="group relative mx-auto block w-44 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+        >
+          <EmployeePhoto employee={employee} className="block aspect-square w-44" />
+          <span className="absolute right-2 bottom-2 grid size-8 place-items-center rounded-full bg-espresso/60 text-white transition group-hover:bg-espresso/80">
+            <Maximize2 className="size-4" />
+          </span>
+        </button>
+        <Modal
+          open={photoOpen}
+          onClose={() => setPhotoOpen(false)}
+          title={`Foto ${employee.fullName}`}
+          size="lg"
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={proofFileUrl(employee.photoKey)}
+            alt={`Foto ${employee.fullName}`}
+            className="mx-auto max-h-[75dvh] w-auto max-w-full rounded-xl object-contain"
+          />
+        </Modal>
 
         <section className="rounded-2xl border border-line bg-[#fffaf3] p-3.5">
           <h3 className="text-sm font-bold text-ink">Akun aplikasi</h3>
