@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { cn } from "@/lib/format";
@@ -15,6 +15,26 @@ type ModalProps = {
   size?: "sm" | "md" | "lg";
   mobileSheet?: boolean;
 };
+
+// Modal bisa bertumpuk (mis. foto besar di dalam detail karyawan). Menyimpan
+// nilai overflow "sebelumnya" per modal gagal bila urutan buka/tutupnya
+// bersilang: halaman tertinggal terkunci dan tidak bisa di-scroll. Hitung saja
+// berapa modal yang terbuka, dan lepas kunci saat yang terakhir tertutup.
+let openModalCount = 0;
+let overflowBeforeLock = "";
+
+function lockBodyScroll() {
+  if (openModalCount === 0) {
+    overflowBeforeLock = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+  }
+  openModalCount += 1;
+}
+
+function unlockBodyScroll() {
+  openModalCount = Math.max(0, openModalCount - 1);
+  if (openModalCount === 0) document.body.style.overflow = overflowBeforeLock;
+}
 
 const sizeClasses = {
   sm: "sm:max-w-md",
@@ -33,20 +53,23 @@ export function Modal({
   mobileSheet = true,
 }: ModalProps) {
   const titleId = useId();
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     if (!open) return;
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    lockBodyScroll();
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") onCloseRef.current();
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => {
-      document.body.style.overflow = previous;
+      unlockBodyScroll();
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 
