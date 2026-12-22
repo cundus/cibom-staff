@@ -22,7 +22,12 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useNavBadges } from "@/components/use-nav-badges";
 import { cn } from "@/lib/format";
-import { NAV_BADGE_PERMISSIONS, formatBadgeCount } from "@/lib/nav-badges";
+import {
+  FOLLOW_UP_HREF,
+  NAV_BADGE_PERMISSIONS,
+  formatBadgeCount,
+  sumPendingBadges,
+} from "@/lib/nav-badges";
 import {
   getMobileNavForRole,
   getNavForRole,
@@ -246,12 +251,15 @@ export function AppShell({
     hasAnyPermission(user.role, NAV_BADGE_PERMISSIONS, user.permissions),
   );
   const groups = getNavForRole(user.role, user.permissions);
-  const badgeCount = (href: string) => {
+  const rawBadgeCount = (href: string) => {
     const value = navBadges?.[href];
     return typeof value === "number" && Number.isFinite(value) && value > 0
       ? Math.trunc(value)
       : 0;
   };
+  const totalPendingBadges = sumPendingBadges(navBadges);
+  const badgeCount = (href: string) =>
+    href === FOLLOW_UP_HREF ? totalPendingBadges : rawBadgeCount(href);
   /** Badge item = milik sendiri + seluruh sub-menu (untuk parent collapsed). */
   const badgeCountForItem = (item: NavItem) =>
     badgeCount(item.href) +
@@ -261,9 +269,23 @@ export function AppShell({
     ) ?? 0);
   const badgeCountForGroup = (group: NavGroup) =>
     group.items.reduce((sum, item) => sum + badgeCountForItem(item), 0);
-  /** Total antrian yang tampil di sheet Menu (termasuk sub-menu). */
+  /**
+   * Total antrian yang tampil di sheet Menu (termasuk sub-menu). Memakai badge
+   * mentah dan mengabaikan item gabungan agar tidak terhitung dua kali.
+   */
   const menuBadgeTotal = groups.reduce(
-    (sum, group) => sum + badgeCountForGroup(group),
+    (sum, group) =>
+      sum +
+      group.items.reduce(
+        (itemSum, item) =>
+          itemSum +
+          (item.href === FOLLOW_UP_HREF ? 0 : rawBadgeCount(item.href)) +
+          (item.children?.reduce(
+            (childSum, child) => childSum + rawBadgeCount(child.href),
+            0,
+          ) ?? 0),
+        0,
+      ),
     0,
   );
   const { primary: mobileItems, needsMenu } = getMobileNavForRole(
@@ -801,6 +823,7 @@ export function AppShell({
             >
               {mobileItems.map((item) => {
                 const active = isNavActive(item, pathname);
+                const count = badgeCount(item.href);
                 return (
                   <Link
                     key={item.href}
@@ -813,11 +836,19 @@ export function AppShell({
                   >
                     <span
                       className={cn(
-                        "grid h-7 min-w-11 place-items-center rounded-full transition",
+                        "relative grid h-7 min-w-11 place-items-center rounded-full transition",
                         active && "bg-brand-soft",
                       )}
                     >
                       <item.icon className="size-[19px]" strokeWidth={2.1} />
+                      {count > 0 ? (
+                        <span
+                          aria-label={`${count} antrian menunggu tindakan`}
+                          className="absolute -top-1 right-0.5 inline-flex min-w-[18px] items-center justify-center rounded-full bg-brand px-1 text-xs leading-[18px] font-bold text-white shadow-[0_2px_6px_rgba(43,27,18,0.25)]"
+                        >
+                          {formatBadgeCount(count)}
+                        </span>
+                      ) : null}
                     </span>
                     <span className="max-w-full truncate">
                       {item.shortLabel ?? item.label}

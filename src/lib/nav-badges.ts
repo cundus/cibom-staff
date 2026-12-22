@@ -17,12 +17,103 @@ export const NAV_BADGE_HREFS = {
   staffRegistrations: "/admin/staff",
 } as const;
 
+/** Halaman gabungan seluruh antrian yang perlu ditindak lanjuti. */
+export const FOLLOW_UP_HREF = "/admin/tindak-lanjut";
+
 /** Cukup salah satu izin ini untuk melihat angka merah di menu. */
 export const NAV_BADGE_PERMISSIONS: readonly Permission[] = [
   "approvals:manage",
   "users:manage_staff",
   "inventory:manage",
 ];
+
+/**
+ * Metadata aksi antrian dalam urutan prioritas operasional untuk halaman
+ * "Perlu Tindak Lanjut".
+ */
+export const FOLLOW_UP_ACTIONS = [
+  {
+    href: NAV_BADGE_HREFS.allocations,
+    label: "Alokasi stok",
+    description: "Permintaan restock & selisih kiriman dagangan",
+  },
+  {
+    href: NAV_BADGE_HREFS.outletRequests,
+    label: "Permintaan gerobak",
+    description: "Permintaan barang gerobak & selisih kiriman",
+  },
+  {
+    href: NAV_BADGE_HREFS.kitchenRequests,
+    label: "Permintaan dapur",
+    description: "Permintaan bahan baku dari dapur ke gudang",
+  },
+  {
+    href: NAV_BADGE_HREFS.expenses,
+    label: "Pengeluaran",
+    description: "Pengeluaran shift menunggu persetujuan",
+  },
+  {
+    href: NAV_BADGE_HREFS.qris,
+    label: "Rekonsiliasi QRIS",
+    description: "Transaksi QRIS menunggu pencocokan mutasi",
+  },
+  {
+    href: NAV_BADGE_HREFS.settlements,
+    label: "Setoran shift",
+    description: "Setoran tutup shift menunggu verifikasi",
+  },
+  {
+    href: NAV_BADGE_HREFS.masterRequests,
+    label: "Pengajuan master",
+    description: "Pengajuan produk atau cabang baru",
+  },
+  {
+    href: NAV_BADGE_HREFS.staffRegistrations,
+    label: "Pendaftaran staff",
+    description: "Pendaftaran akun staff menunggu verifikasi",
+  },
+] as const;
+
+/** Jumlahkan seluruh badge valid (> 0) dari peta antrian. */
+export function sumPendingBadges(
+  badges: Record<string, number> | undefined,
+): number {
+  if (!badges) return 0;
+  let total = 0;
+  for (const value of Object.values(badges)) {
+    if (typeof value !== "number" || !Number.isFinite(value)) continue;
+    const rounded = Math.trunc(value);
+    if (rounded > 0) total += rounded;
+  }
+  return total;
+}
+
+/** Daftar aksi antrian yang memiliki count > 0 sesuai urutan prioritas. */
+export function buildFollowUpItems(
+  badges: Record<string, number> | undefined,
+) {
+  const items: Array<{
+    href: string;
+    label: string;
+    description: string;
+    count: number;
+  }> = [];
+  if (!badges) return items;
+  for (const action of FOLLOW_UP_ACTIONS) {
+    const value = badges[action.href];
+    if (typeof value !== "number" || !Number.isFinite(value)) continue;
+    const count = Math.trunc(value);
+    if (count > 0) {
+      items.push({
+        href: action.href,
+        label: action.label,
+        description: action.description,
+        count,
+      });
+    }
+  }
+  return items;
+}
 
 /**
  * Format angka badge untuk ditampilkan. Nilai `<= 0` (atau tidak valid)

@@ -1544,10 +1544,10 @@ export function AllocationsManager({
             setOverrideDetail(null);
           }
         }}
-        title="Override alokasi stok"
+        title="Ubah kiriman stok"
         description={
           overrideDetail
-            ? `Alokasi ${allocationDateLabel(overrideDetail.allocationDate)} masih PENDING dan boleh diubah.`
+            ? `Kiriman ${allocationDateLabel(overrideDetail.allocationDate)} belum diterima dan masih bisa diubah.`
             : "Mengambil rincian alokasi…"
         }
         size="lg"
@@ -2365,7 +2365,7 @@ function AllocationActions({
             onClick={() => onOverride(row)}
             className="min-h-11 sm:min-h-8"
           >
-            Override
+            Ubah kiriman
           </Button>
           <Button
             variant="danger"

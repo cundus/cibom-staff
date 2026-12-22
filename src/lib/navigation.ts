@@ -1,6 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 import {
   Activity,
+  BellRing,
   Building2,
   CalendarDays,
   CalendarRange,
@@ -33,6 +34,7 @@ import {
   WalletCards,
   Warehouse,
 } from "lucide-react";
+import { FOLLOW_UP_HREF, NAV_BADGE_PERMISSIONS } from "@/lib/nav-badges";
 import {
   hasAnyPermission,
   hasPermission,
@@ -92,6 +94,22 @@ export const REPORT_FILTER_PARAMS = [
  * sidebar desktop, bottom nav mobile, dan sheet "Menu" mengikuti otomatis.
  */
 export const navGroups: NavGroup[] = [
+  // ---- Utama (admin/owner/developer) ----
+  {
+    id: "tindak-lanjut",
+    label: "Utama",
+    items: [
+      {
+        href: FOLLOW_UP_HREF,
+        label: "Perlu Tindak Lanjut",
+        shortLabel: "Tindak",
+        icon: BellRing,
+        permissions: NAV_BADGE_PERMISSIONS,
+        mobile: true,
+      },
+    ],
+  },
+
   // ---- Staff penjualan ----
   {
     id: "jualan",
@@ -389,7 +407,6 @@ export const navGroups: NavGroup[] = [
         label: "Produk",
         icon: Cookie,
         permission: "master:manage",
-        mobile: true,
       },
       {
         href: "/admin/produksi/bahan-baku",

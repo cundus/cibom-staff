@@ -4,7 +4,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Pool } from "pg";
-import { NAV_BADGE_HREFS, formatBadgeCount } from "../src/lib/nav-badges";
+import {
+  FOLLOW_UP_ACTIONS,
+  NAV_BADGE_HREFS,
+  buildFollowUpItems,
+  formatBadgeCount,
+  sumPendingBadges,
+} from "../src/lib/nav-badges";
 import {
   getCachedAuthUser,
   invalidateAuthUserCache,
@@ -89,6 +95,55 @@ test("formatBadgeCount menyembunyikan 0 dan memadatkan di atas 99", () => {
   assert.equal(formatBadgeCount(99), "99");
   assert.equal(formatBadgeCount(100), "99+");
   assert.equal(formatBadgeCount(1234), "99+");
+});
+
+test("sumPendingBadges menjumlahkan angka valid dan mengabaikan nilai tidak valid", () => {
+  assert.equal(sumPendingBadges(undefined), 0);
+  assert.equal(sumPendingBadges({}), 0);
+  assert.equal(
+    sumPendingBadges({
+      [NAV_BADGE_HREFS.allocations]: 10,
+      [NAV_BADGE_HREFS.expenses]: 2.9,
+      [NAV_BADGE_HREFS.qris]: 0,
+      [NAV_BADGE_HREFS.settlements]: -3,
+      [NAV_BADGE_HREFS.staffRegistrations]: Number.NaN,
+      [NAV_BADGE_HREFS.masterRequests]: Number.POSITIVE_INFINITY,
+    }),
+    12,
+  );
+});
+
+test("buildFollowUpItems hanya menyertakan item count > 0 sesuai urutan dan label", () => {
+  assert.deepEqual(buildFollowUpItems(undefined), []);
+  assert.deepEqual(
+    buildFollowUpItems({
+      [NAV_BADGE_HREFS.allocations]: 0,
+      [NAV_BADGE_HREFS.expenses]: -1,
+      [NAV_BADGE_HREFS.qris]: Number.NaN,
+    }),
+    [],
+  );
+
+  const items = buildFollowUpItems({
+    [NAV_BADGE_HREFS.staffRegistrations]: 1,
+    [NAV_BADGE_HREFS.expenses]: 4,
+    [NAV_BADGE_HREFS.allocations]: 10,
+    [NAV_BADGE_HREFS.settlements]: 0,
+  });
+
+  assert.deepEqual(
+    items.map((item) => ({ href: item.href, label: item.label, count: item.count })),
+    [
+      { href: NAV_BADGE_HREFS.allocations, label: "Alokasi stok", count: 10 },
+      { href: NAV_BADGE_HREFS.expenses, label: "Pengeluaran", count: 4 },
+      { href: NAV_BADGE_HREFS.staffRegistrations, label: "Pendaftaran staff", count: 1 },
+    ],
+  );
+  for (const item of items) {
+    const action = FOLLOW_UP_ACTIONS.find((entry) => entry.href === item.href);
+    assert.ok(action);
+    assert.equal(item.description, action.description);
+  }
 });
 
 test("getPendingNavBadges mengembalikan {} tanpa permission approvals:manage", async (t) => {
