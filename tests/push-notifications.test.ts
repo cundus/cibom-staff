@@ -77,17 +77,20 @@ test("penerima dan isi notifikasi", async (t) => {
   }
   const push = await import("../src/services/push-subscriptions");
   const notif = await import("../src/services/admin-notifications");
+  const staffNotif = await import("../src/services/staff-notifications");
 
   const tag = `ZZ ${randomUUID().slice(0, 8)}`;
-  const [owner, admin, staff] = await db
+  const [owner, admin, staff, productionStaff] = await db
     .insert(s.users)
     .values(
-      (["OWNER", "ADMIN", "STAFF_PENJUALAN"] as const).map((role) => ({
-        name: `${tag} ${role}`,
-        username: `zz-${randomUUID().slice(0, 8)}`,
-        passwordHash: "x",
-        role,
-      })),
+      (["OWNER", "ADMIN", "STAFF_PENJUALAN", "STAFF_PRODUKSI"] as const).map(
+        (role) => ({
+          name: `${tag} ${role}`,
+          username: `zz-${randomUUID().slice(0, 8)}`,
+          passwordHash: "x",
+          role,
+        }),
+      ),
     )
     .returning();
   const endpoint = (name: string) =>
@@ -111,22 +114,42 @@ test("penerima dan isi notifikasi", async (t) => {
 
   const cleanups: (() => Promise<unknown>)[] = [
     () =>
-      db.delete(s.users).where(inArray(s.users.id, [owner.id, admin.id, staff.id])),
+      db
+        .delete(s.users)
+        .where(
+          inArray(s.users.id, [
+            owner.id,
+            admin.id,
+            staff.id,
+            productionStaff.id,
+          ]),
+        ),
   ];
   t.after(async () => {
     for (const cleanup of cleanups.reverse()) await cleanup();
     await pool.end();
   });
 
-  await t.test("owner dan admin saja, per perangkat", async () => {
-    await push.savePushSubscription(owner.id, device("o1"));
-    await push.savePushSubscription(owner.id, device("o2"));
-    await push.savePushSubscription(admin.id, device("a1"));
-    await assert.rejects(push.savePushSubscription(staff.id, device("s1")), {
-      status: 403,
-    });
-    assert.deepEqual(await recipients(), ["a1", "o1", "o2"]);
-  });
+  await t.test(
+    "staff penjualan boleh aktifkan notifikasi, staff produksi ditolak",
+    async () => {
+      await push.savePushSubscription(owner.id, device("o1"));
+      await push.savePushSubscription(owner.id, device("o2"));
+      await push.savePushSubscription(admin.id, device("a1"));
+      await push.savePushSubscription(staff.id, device("s1"));
+      await assert.rejects(
+        push.savePushSubscription(productionStaff.id, device("p1")),
+        { status: 403 },
+      );
+      assert.equal(push.canReceivePush("STAFF_PENJUALAN"), true);
+      assert.equal(push.canReceivePush("STAFF_PRODUKSI"), false);
+      assert.equal(push.isAdminPushRole("STAFF_PENJUALAN"), false);
+      assert.equal(push.isAdminPushRole("OWNER"), true);
+      assert.equal(push.isAdminPushRole("ADMIN"), true);
+      // Kiriman admin tetap hanya ke owner/admin, bukan staff penjualan.
+      assert.deepEqual(await recipients(), ["a1", "o1", "o2"]);
+    },
+  );
 
   await t.test("izin yang dicabut di HP dihapus dari daftar", async () => {
     assert.deepEqual(await recipients(["o2"]), ["a1", "o1", "o2"]);
@@ -165,6 +188,10 @@ test("penerima dan isi notifikasi", async (t) => {
       return "sent";
     });
     assert.equal(sent.length, 1);
+    assert.equal(
+      sent[0]?.body,
+      "Berhasil. Notifikasi penting akan muncul seperti ini.",
+    );
     await assert.rejects(
       push.sendTestPush(admin.id, endpoint("o1"), async () => "sent"),
       { status: 410 },
@@ -380,4 +407,203 @@ test("penerima dan isi notifikasi", async (t) => {
     assert.equal(pengajuan?.title, "Pengajuan cabang baru");
     assert.match(pengajuan!.body, /mengajukan cabang: Cabang Baru$/);
   });
+
+  await t.test(
+    "pushToUsers hanya ke user target aktif dengan sesi cocok",
+    async () => {
+      const [target, other] = await db
+        .insert(s.users)
+        .values(
+          ["target", "lain"].map((suffix) => ({
+            name: `${tag} ${suffix}`,
+            username: `zz-${randomUUID().slice(0, 8)}`,
+            passwordHash: "x",
+            role: "STAFF_PENJUALAN" as const,
+          })),
+        )
+        .returning();
+      cleanups.push(async () => {
+        await db
+          .delete(s.users)
+          .where(inArray(s.users.id, [target.id, other.id]));
+      });
+
+      await push.savePushSubscription(target.id, device("t1"));
+      await push.savePushSubscription(other.id, device("x1"));
+
+      async function collect(targetIds: readonly string[]) {
+        const sent: string[] = [];
+        await push.pushToUsers(targetIds, payload, async (targetDevice) => {
+          if (targetDevice.endpoint.includes(tag.slice(3))) {
+            sent.push(targetDevice.endpoint.split("-").at(-1)!);
+          }
+          return "sent";
+        });
+        return sent.sort();
+      }
+
+      // Duplikat ID tidak menggandakan kiriman; user lain tidak ikut.
+      assert.deepEqual(await collect([target.id, target.id]), ["t1"]);
+      assert.deepEqual(await collect([target.id]), ["t1"]);
+
+      await db
+        .update(s.users)
+        .set({ isActive: false })
+        .where(eq(s.users.id, target.id));
+      assert.deepEqual(await collect([target.id]), []);
+
+      await db
+        .update(s.users)
+        .set({ isActive: true, sessionVersion: 1 })
+        .where(eq(s.users.id, target.id));
+      assert.deepEqual(await collect([target.id]), []);
+    },
+  );
+
+  await t.test(
+    "notifikasi restock hanya ke anggota shift aktif",
+    async () => {
+      const [memberA, memberB, former] = await db
+        .insert(s.users)
+        .values(
+          ["A", "B", "C"].map((suffix) => ({
+            name: `${tag} Restock ${suffix}`,
+            username: `zz-${randomUUID().slice(0, 8)}`,
+            passwordHash: "x",
+            role: "STAFF_PENJUALAN" as const,
+          })),
+        )
+        .returning();
+      const [unit] = await db
+        .insert(s.businessUnits)
+        .values({ code: `${tag} R`, name: `${tag} Restock` })
+        .returning();
+      const [branch] = await db
+        .insert(s.branches)
+        .values({ name: `${tag} Cabang Restock`, businessUnitId: unit.id })
+        .returning();
+      const [shift] = await db
+        .insert(s.shifts)
+        .values({ staffId: memberA.id, branchId: branch.id, openingCash: 0 })
+        .returning();
+      await db.insert(s.shiftMembers).values([
+        { shiftId: shift.id, staffId: memberB.id, isActive: true },
+        {
+          shiftId: shift.id,
+          staffId: former.id,
+          isActive: false,
+          leftAt: new Date(),
+        },
+      ]);
+      const products = await db
+        .insert(s.products)
+        .values([
+          { name: `${tag} Restock P1`, sellPrice: 1000, hpp: 500 },
+          { name: `${tag} Restock P2`, sellPrice: 2000, hpp: 1000 },
+        ])
+        .returning();
+      const [allocation] = await db
+        .insert(s.stockAllocations)
+        .values({
+          allocationDate: jakartaDateKey(),
+          type: "RESTOCK",
+          branchId: branch.id,
+          staffId: shift.staffId,
+          shiftId: shift.id,
+          status: "PENDING",
+          note: "pagi ya",
+          createdById: admin.id,
+        })
+        .returning();
+      await db.insert(s.stockAllocationItems).values([
+        {
+          allocationId: allocation.id,
+          productId: products[0].id,
+          productName: products[0].name,
+          unitPrice: 1000,
+          unitHpp: 500,
+          allocatedQty: 20,
+        },
+        {
+          allocationId: allocation.id,
+          productId: products[1].id,
+          productName: products[1].name,
+          unitPrice: 2000,
+          unitHpp: 1000,
+          allocatedQty: 5,
+        },
+      ]);
+      cleanups.push(async () => {
+        await db
+          .delete(s.stockAllocations)
+          .where(eq(s.stockAllocations.branchId, branch.id));
+        await db.delete(s.shifts).where(eq(s.shifts.id, shift.id));
+        await db
+          .delete(s.products)
+          .where(
+            inArray(
+              s.products.id,
+              products.map((product) => product.id),
+            ),
+          );
+        await db.delete(s.branches).where(eq(s.branches.id, branch.id));
+        await db
+          .delete(s.businessUnits)
+          .where(eq(s.businessUnits.id, unit.id));
+        await db
+          .delete(s.users)
+          .where(inArray(s.users.id, [memberA.id, memberB.id, former.id]));
+      });
+
+      const notification = await staffNotif.restockSentNotification(
+        allocation.id,
+        admin.id,
+      );
+      assert.ok(notification);
+      assert.deepEqual(
+        [...notification.userIds].sort(),
+        [memberA.id, memberB.id].sort(),
+      );
+      assert.equal(notification.title, `Restock dikirim: ${branch.name}`);
+      assert.ok(
+        notification.body.startsWith(`${admin.name} mengirim `),
+        notification.body,
+      );
+      assert.ok(
+        notification.body.includes(`${products[0].name} 20`),
+        notification.body,
+      );
+      assert.ok(
+        notification.body.includes(`${products[1].name} 5`),
+        notification.body,
+      );
+      assert.ok(notification.body.endsWith(". Catatan: pagi ya"));
+      assert.equal(notification.url, "/shift/pos");
+      assert.equal(notification.tag, `restock-sent-${allocation.id}`);
+
+      const withoutActor = await staffNotif.restockSentNotification(
+        allocation.id,
+        memberA.id,
+      );
+      assert.deepEqual(withoutActor?.userIds, [memberB.id]);
+
+      await db
+        .update(s.stockAllocations)
+        .set({ status: "RECEIVED" })
+        .where(eq(s.stockAllocations.id, allocation.id));
+      assert.equal(
+        await staffNotif.restockSentNotification(allocation.id, admin.id),
+        null,
+      );
+
+      await db
+        .update(s.stockAllocations)
+        .set({ status: "PENDING", type: "INITIAL" })
+        .where(eq(s.stockAllocations.id, allocation.id));
+      assert.equal(
+        await staffNotif.restockSentNotification(allocation.id, admin.id),
+        null,
+      );
+    },
+  );
 });

@@ -24,7 +24,13 @@ async function readStatus(): Promise<Status> {
 }
 
 /** Tombol notifikasi untuk HP atau komputer yang sedang dipakai. */
-export function PushNotificationCard({ publicKey }: { publicKey: string }) {
+export function PushNotificationCard({
+  publicKey,
+  isAdmin = true,
+}: {
+  publicKey: string;
+  isAdmin?: boolean;
+}) {
   const [status, setStatus] = useState<Status>("checking");
   const [busy, setBusy] = useState<"toggle" | "test" | null>(null);
 
@@ -87,8 +93,9 @@ export function PushNotificationCard({ publicKey }: { publicKey: string }) {
         {status === "off" ? <Badge tone="neutral">Belum aktif</Badge> : null}
       </div>
       <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-        Kabar langsung saat gerobak atau dapur meminta barang, barang yang
-        diterima tidak sesuai, dan ada pengajuan produk atau cabang baru.
+        {isAdmin
+          ? "Kabar langsung saat gerobak atau dapur meminta barang, barang yang diterima tidak sesuai, dan ada pengajuan produk atau cabang baru."
+          : "Kabar langsung saat admin mengirim restock ke shift cabang kamu."}
       </p>
 
       {status === "install" ? <InstallGuide /> : null}

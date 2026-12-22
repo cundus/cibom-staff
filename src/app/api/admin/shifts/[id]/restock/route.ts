@@ -6,9 +6,11 @@ import {
   validationError,
   withRouteErrors,
 } from "@/lib/api";
+import { notifyStaff } from "@/lib/notify-staff";
 import { requireApiPermission } from "@/lib/auth";
 import { isUuid, restockSendSchema } from "@/lib/validation";
 import { sendRestockAllocation } from "@/services/restock";
+import { restockSentNotification } from "@/services/staff-notifications";
 
 /** Admin mengirim alokasi restock ke shift OPEN (H05). */
 export const POST = withRouteErrors(async function POST(
@@ -32,6 +34,7 @@ export const POST = withRouteErrors(async function POST(
       parsed.data,
       auth.user.id,
     );
+    notifyStaff(() => restockSentNotification(allocation.id, auth.user.id));
     return NextResponse.json({ allocation }, { status: 201 });
   } catch (error) {
     return handleRouteError(error);

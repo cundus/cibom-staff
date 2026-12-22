@@ -10,11 +10,18 @@ import { ServiceError } from "./errors";
 
 type SubscriptionInput = z.infer<typeof pushSubscriptionSchema>;
 
-/** Role yang boleh menerima notifikasi permintaan barang. */
-const NOTIFIED_ROLES: Role[] = ["OWNER", "ADMIN"];
+/** Role yang menerima notifikasi penting untuk admin. */
+const ADMIN_NOTIFIED_ROLES: Role[] = ["OWNER", "ADMIN"];
+
+/** Role yang boleh mengaktifkan notifikasi di perangkat. */
+const PUSH_ENABLED_ROLES: Role[] = ["OWNER", "ADMIN", "STAFF_PENJUALAN"];
+
+export function isAdminPushRole(role: Role) {
+  return ADMIN_NOTIFIED_ROLES.includes(role);
+}
 
 export function canReceivePush(role: Role) {
-  return NOTIFIED_ROLES.includes(role);
+  return PUSH_ENABLED_ROLES.includes(role);
 }
 
 /** Aktifkan notifikasi di perangkat ini untuk user yang sedang login. */
@@ -28,7 +35,10 @@ export async function savePushSubscription(
     .where(eq(users.id, userId))
     .limit(1);
   if (!user || !canReceivePush(user.role)) {
-    throw new ServiceError("Notifikasi hanya untuk owner dan admin.", 403);
+    throw new ServiceError(
+      "Notifikasi belum tersedia untuk peran akun ini.",
+      403,
+    );
   }
   const values = {
     userId,
@@ -113,7 +123,7 @@ export async function pushToAdmins(
   send: typeof sendPush = sendPush,
 ) {
   const permissionMap = await getRolePermissionMap();
-  const roles = NOTIFIED_ROLES.filter((role) =>
+  const roles = ADMIN_NOTIFIED_ROLES.filter((role) =>
     permissions.every((permission) =>
       hasPermission(role, permission, permissionMap[role]),
     ),
@@ -126,6 +136,31 @@ export async function pushToAdmins(
     .where(
       and(
         inArray(users.role, roles),
+        eq(users.isActive, true),
+        eq(users.sessionVersion, pushSubscriptions.sessionVersion),
+      ),
+    );
+  await sendToDevices(devices, payload, send);
+}
+
+/**
+ * Kirim ke perangkat semua user yang dipilih, hanya yang akunnya masih aktif
+ * dan sesinya sama dengan langganan perangkatnya.
+ */
+export async function pushToUsers(
+  userIds: readonly string[],
+  payload: PushPayload,
+  send: typeof sendPush = sendPush,
+) {
+  const uniqueUserIds = [...new Set(userIds)];
+  if (uniqueUserIds.length === 0) return;
+  const devices = await db
+    .select(deviceColumns)
+    .from(pushSubscriptions)
+    .innerJoin(users, eq(users.id, pushSubscriptions.userId))
+    .where(
+      and(
+        inArray(users.id, uniqueUserIds),
         eq(users.isActive, true),
         eq(users.sessionVersion, pushSubscriptions.sessionVersion),
       ),
@@ -152,7 +187,7 @@ export async function sendTestPush(
     devices,
     {
       title: "Tes notifikasi CIBOM",
-      body: "Berhasil. Permintaan barang akan muncul seperti ini.",
+      body: "Berhasil. Notifikasi penting akan muncul seperti ini.",
       url: "/profil",
       tag: "tes",
     },

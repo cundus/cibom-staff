@@ -298,7 +298,21 @@ export function PosScreen({
       () => router.refresh(),
       isShared ? 20_000 : 60_000,
     );
-    return () => window.clearInterval(timer);
+    function handleMessage(event: MessageEvent) {
+      const data = event.data as unknown;
+      if (
+        typeof data === "object" &&
+        data !== null &&
+        (data as { type?: unknown }).type === "push-received"
+      ) {
+        router.refresh();
+      }
+    }
+    navigator.serviceWorker?.addEventListener("message", handleMessage);
+    return () => {
+      window.clearInterval(timer);
+      navigator.serviceWorker?.removeEventListener("message", handleMessage);
+    };
   }, [router, isShared]);
 
   const categories = useMemo(

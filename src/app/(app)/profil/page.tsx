@@ -133,7 +133,7 @@ export default async function ProfilePage() {
       </section>
 
       {canReceivePush(user.role) ? (
-        <PushNotificationCard publicKey={vapidKeys().publicKey} />
+        <PushNotificationCard publicKey={vapidKeys().publicKey} isAdmin={isAdmin} />
       ) : null}
 
       <section className="card p-4 sm:p-5">

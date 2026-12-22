@@ -2,7 +2,7 @@ import { after } from "next/server";
 import type { ApiUser } from "@/lib/auth";
 import { isPrivilegedRole } from "@/lib/permissions";
 import type { AdminNotification } from "@/services/admin-notifications";
-import { canReceivePush, pushToAdmins } from "@/services/push-subscriptions";
+import { isAdminPushRole, pushToAdmins } from "@/services/push-subscriptions";
 
 type Built = AdminNotification | null;
 
@@ -16,7 +16,7 @@ export function notifyAdmins(
   actor: Pick<ApiUser, "role">,
   build: () => Promise<Built | Built[]>,
 ) {
-  if (canReceivePush(actor.role) || isPrivilegedRole(actor.role)) return;
+  if (isAdminPushRole(actor.role) || isPrivilegedRole(actor.role)) return;
   after(async () => {
     try {
       for (const notification of [await build()].flat()) {
