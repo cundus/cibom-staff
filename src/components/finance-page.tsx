@@ -164,6 +164,7 @@ export function FinanceFilterBar({
         </summary>
 
         <form
+          key={`${filters.fromKey}|${filters.toKey}|${filters.businessUnitId ?? ""}|${filters.branchId ?? ""}`}
           method="get"
           action={pathname}
           className="mt-3 hidden gap-2.5 group-open:grid sm:mt-0 sm:grid sm:grid-cols-2 lg:grid-cols-[repeat(4,minmax(0,1fr))_auto]"
@@ -247,6 +248,12 @@ export function FinanceFilterBar({
               {selectedBranch.name}
             </span>
           ) : null}
+          <Link
+            href={href(filters.fromKey, filters.toKey, false)}
+            className="ml-1 text-xs font-semibold text-brand hover:underline"
+          >
+            Reset filter
+          </Link>
         </div>
       ) : null}
     </section>

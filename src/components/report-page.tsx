@@ -134,6 +134,7 @@ export function ReportFilterBar({
         </summary>
 
         <form
+          key={`${fromKey}|${toKey}|${filters.businessUnitId ?? ""}|${filters.branchId ?? ""}|${filters.staffId ?? ""}`}
           method="get"
           action={pathname}
           className="mt-3 hidden gap-2.5 group-open:grid sm:mt-0 sm:grid sm:grid-cols-2 lg:grid-cols-[repeat(5,minmax(0,1fr))_auto]"
@@ -231,6 +232,12 @@ export function ReportFilterBar({
           {selectedUnit ? <Badge tone="brand">{selectedUnit.name}</Badge> : null}
           {selectedBranch ? <Badge tone="brand">{selectedBranch.name}</Badge> : null}
           {selectedStaff ? <Badge tone="neutral">{selectedStaff.name}</Badge> : null}
+          <Link
+            href={href({ from: fromKey, to: toKey, keepEntity: false })}
+            className="ml-1 text-xs font-semibold text-brand hover:underline"
+          >
+            Reset filter
+          </Link>
         </div>
       ) : null}
       {rangeWarning ? (

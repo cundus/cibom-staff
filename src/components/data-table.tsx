@@ -10,6 +10,7 @@ import {
   Search,
   X,
 } from "lucide-react";
+import { DataTableRow } from "@/components/data-table-row";
 import { buttonClass } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/field";
@@ -59,9 +60,10 @@ export type DataTableProps<T> = {
   searchParams: RawSearchParams;
   getRowKey: (row: T) => string;
   /**
-   * Seluruh baris menjadi link. Kolom pertama yang dibungkus link, jadi jangan
-   * taruh link di kolom pertama; elemen interaktif di kolom lain perlu
-   * `className: "relative z-10"` agar tetap bisa diklik.
+   * Seluruh baris menjadi link: kolom pertama dibungkus link dan klik di baris
+   * memicu navigasi. Jangan taruh link di kolom pertama; elemen interaktif di
+   * kolom lain seperti `a` atau `button` tetap bisa diklik tanpa memicu
+   * navigasi baris.
    */
   getRowHref?: (row: T) => string;
   title?: ReactNode;
@@ -260,12 +262,10 @@ export function DataTable<T>({
             {rows.map((row, index) => {
               const rowHref = getRowHref?.(row);
               return (
-                <TableRow
+                <DataTableRow
                   key={getRowKey(row)}
-                  className={cn(
-                    "border-line/70 hover:bg-[#fffaf3]",
-                    rowHref && "relative",
-                  )}
+                  href={rowHref}
+                  className="border-line/70 hover:bg-[#fffaf3]"
                 >
                   {columns.map((column, columnIndex) => {
                     const content = column.cell(row, index);
@@ -282,7 +282,7 @@ export function DataTable<T>({
                         {rowHref && columnIndex === 0 ? (
                           <Link
                             href={rowHref}
-                            className="after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-brand/40 focus-visible:after:ring-inset"
+                            className="block focus-visible:rounded focus-visible:ring-2 focus-visible:ring-brand/40 focus-visible:outline-none"
                           >
                             {content}
                           </Link>
@@ -292,7 +292,7 @@ export function DataTable<T>({
                       </TableCell>
                     );
                   })}
-                </TableRow>
+                </DataTableRow>
               );
             })}
           </TableBody>

@@ -247,6 +247,7 @@ export default async function ReportMonthlyPage({
           </summary>
 
           <form
+            key={`${year}|${filters.businessUnitId ?? ""}|${filters.branchId ?? ""}|${filters.staffId ?? ""}`}
             method="get"
             action={PATHNAME}
             className="mt-3 hidden gap-2.5 group-open:grid sm:mt-0 sm:grid sm:grid-cols-2 lg:grid-cols-[repeat(4,minmax(0,1fr))_auto]"

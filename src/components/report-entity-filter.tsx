@@ -33,6 +33,21 @@ export function ReportEntityFilterFields({
     initialBusinessUnitId ?? "",
   );
   const [branchId, setBranchId] = useState(initialBranchId ?? "");
+  const [prevInitial, setPrevInitial] = useState({
+    businessUnitId: initialBusinessUnitId ?? "",
+    branchId: initialBranchId ?? "",
+  });
+
+  const nextUnit = initialBusinessUnitId ?? "";
+  const nextBranch = initialBranchId ?? "";
+  if (
+    prevInitial.businessUnitId !== nextUnit ||
+    prevInitial.branchId !== nextBranch
+  ) {
+    setPrevInitial({ businessUnitId: nextUnit, branchId: nextBranch });
+    setBusinessUnitId(nextUnit);
+    setBranchId(nextBranch);
+  }
 
   const branchOptions = businessUnitId
     ? branches.filter((branch) => branch.businessUnitId === businessUnitId)
