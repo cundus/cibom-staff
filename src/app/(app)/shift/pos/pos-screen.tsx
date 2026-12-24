@@ -153,8 +153,15 @@ type SaleResponse = {
   }[];
 };
 
+/** Jeda pengecekan penanda isi shift: jaga berdua dan jaga sendiri. */
+const SHARED_CHECK_MS = 60_000;
+const SOLO_CHECK_MS = 180_000;
+/** Muat ulang penuh walau penanda sama, agar perubahan data master terbawa. */
+const FULL_REFRESH_MS = 15 * 60_000;
+
 export function PosScreen({
   initialShift,
+  version,
   staffId,
   expenseCategories,
   paymentMethods,
@@ -162,6 +169,8 @@ export function PosScreen({
   products: restockProducts,
 }: {
   initialShift: OpenShiftData;
+  /** Penanda isi shift saat halaman dimuat (`getActiveShiftVersion`). */
+  version: string | null;
   staffId: string;
   expenseCategories: ExpenseCategoryOption[];
   paymentMethods: ActivePaymentMethodOption[];
@@ -291,13 +300,27 @@ export function PosScreen({
   const [paying, setPaying] = useState(false);
   const [paymentError, setPaymentError] = useState<string | null>(null);
 
-  // Kiriman restock baru dari admin ikut muncul tanpa staff harus reload. Saat
-  // jaga berdua, stok lebih sering disegarkan agar penjualan teman terlihat.
+  // Penjualan teman dan kiriman restock ikut muncul tanpa staff harus reload.
+  // Yang dicek berkala hanya penanda isi shift; halaman dimuat ulang bila
+  // penandanya berubah, atau sesekali agar perubahan data master ikut terbawa.
   useEffect(() => {
-    const timer = window.setInterval(
-      () => router.refresh(),
-      isShared ? 20_000 : 60_000,
-    );
+    let active = true;
+    let checking = false;
+    const loadedAt = Date.now();
+
+    async function check() {
+      if (checking || document.visibilityState !== "visible") return;
+      checking = true;
+      const result = await apiRequest<{ version: string | null }>(
+        "/api/shifts/active/version",
+      );
+      checking = false;
+      if (!active) return;
+      const changed = result.ok
+        ? result.data.version !== version
+        : result.status === 401 || result.status === 403;
+      if (changed || Date.now() - loadedAt >= FULL_REFRESH_MS) router.refresh();
+    }
     function handleMessage(event: MessageEvent) {
       const data = event.data as unknown;
       if (
@@ -305,15 +328,24 @@ export function PosScreen({
         data !== null &&
         (data as { type?: unknown }).type === "push-received"
       ) {
-        router.refresh();
+        void check();
       }
     }
+
+    const timer = window.setInterval(
+      check,
+      isShared ? SHARED_CHECK_MS : SOLO_CHECK_MS,
+    );
+    document.addEventListener("visibilitychange", check);
     navigator.serviceWorker?.addEventListener("message", handleMessage);
     return () => {
+      active = false;
       window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", check);
       navigator.serviceWorker?.removeEventListener("message", handleMessage);
     };
-  }, [router, isShared]);
+    // `initialShift` baru berarti halaman baru dimuat: hitung ulang waktunya.
+  }, [router, isShared, version, initialShift]);
 
   const categories = useMemo(
     () => ["Semua", ...Array.from(new Set(stock.map((item) => item.category)))],
@@ -693,7 +725,6 @@ export function PosScreen({
       changeAmount: sale.transaction.changeAmount,
       qrisReference: sale.transaction.qrisReference,
     });
-    if (isShared) router.refresh();
   }
 
   function finishSuccess() {

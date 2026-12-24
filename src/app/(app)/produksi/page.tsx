@@ -3,8 +3,8 @@ import { requirePermission } from "@/lib/auth";
 import { jakartaDateKey } from "@/lib/format";
 import { hasPermission } from "@/lib/permissions";
 import { addDays } from "@/lib/report-filters";
-import { listActiveBusinessUnits } from "@/queries/business-units";
 import { getProductionOverview } from "@/queries/production";
+import { getCachedBusinessUnits } from "@/queries/master-cache";
 import {
   getKitchenStockSummary,
   getProductionDailySummary,
@@ -53,7 +53,7 @@ export default async function ProductionPage() {
     getKitchenStockSummary(),
     getProductionDailySummary(today),
     getProductionFormOptions(),
-    listActiveBusinessUnits(),
+    getCachedBusinessUnits(),
   ]);
 
   return (

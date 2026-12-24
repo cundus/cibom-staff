@@ -35,8 +35,8 @@ import {
 } from "@/lib/inventory";
 import { addDays, parseReportFilters } from "@/lib/report-filters";
 import { cn } from "@/lib/utils";
-import { listActiveBusinessUnits } from "@/queries/business-units";
 import { getConsumablesReport } from "@/queries/inventory-reports";
+import { getCachedBusinessUnits } from "@/queries/master-cache";
 
 export const metadata: Metadata = {
   title: "Biaya consumables",
@@ -75,7 +75,7 @@ export default async function ConsumablesReportPage({
       toKey: filters.toKey,
       businessUnitId: filters.businessUnitId,
     }),
-    listActiveBusinessUnits(),
+    getCachedBusinessUnits(),
   ]);
 
   return (

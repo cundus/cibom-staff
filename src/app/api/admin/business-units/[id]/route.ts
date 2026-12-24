@@ -8,6 +8,7 @@ import {
 } from "@/lib/api";
 import { requireApiPermission } from "@/lib/auth";
 import { businessUnitUpdateSchema, isUuid } from "@/lib/validation";
+import { refreshMasterData } from "@/queries/master-cache";
 import { updateBusinessUnit } from "@/services/business-units";
 
 export const PATCH = withRouteErrors(async function PATCH(
@@ -36,6 +37,7 @@ export const PATCH = withRouteErrors(async function PATCH(
       parsed.data,
       auth.user.id,
     );
+    refreshMasterData();
     return NextResponse.json({ businessUnit });
   } catch (error) {
     return handleRouteError(error);

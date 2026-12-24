@@ -13,6 +13,7 @@ import { productSchema } from "@/lib/validation";
 import { getBranchBusinessUnit } from "@/queries/branches";
 import { getBusinessUnitById } from "@/queries/business-units";
 import { listActiveProducts } from "@/queries/products";
+import { refreshMasterData } from "@/queries/master-cache";
 import { createProduct } from "@/services/products";
 
 /** Tambah master langsung hanya untuk Admin/Owner; staff memakai pengajuan (H08). */
@@ -90,6 +91,7 @@ export const POST = withRouteErrors(async function POST(request: Request) {
 
   try {
     const product = await createProduct(input, user.id);
+    refreshMasterData();
     if (!canViewHpp) {
       const { id, name, category, sellPrice } = product;
       return NextResponse.json(

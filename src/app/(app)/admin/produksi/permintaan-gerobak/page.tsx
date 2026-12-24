@@ -19,7 +19,6 @@ import { formatOutletQty } from "@/lib/inventory";
 import { OUTLET_REQUEST_STATUS } from "@/lib/outlet-requests";
 import { hasPermission } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
-import { getBranchOptions, getProductOptions } from "@/queries";
 import {
   listOpenOutletRequests,
   listOutletMaterials,
@@ -29,6 +28,10 @@ import {
   type OutletRequestHistoryStatus,
   type OutletRequestRow,
 } from "@/queries/outlet-requests";
+import {
+  getCachedBranchOptions,
+  getCachedProductOptions,
+} from "@/queries/master-cache";
 import { getKitchenStockSummary } from "@/queries/production-batches";
 import { OutletRequestBoard, type BoardTab } from "./outlet-request-board";
 
@@ -252,8 +255,8 @@ export default async function OutletRequestPage({
     listOutletRequestHistory(tableState, {
       status: activeHistoryFilter.value ?? undefined,
     }),
-    getBranchOptions(),
-    getProductOptions(),
+    getCachedBranchOptions(),
+    getCachedProductOptions(),
     listOutletMaterials(),
     getKitchenStockSummary(),
     listPendingBranchAllocations(today),

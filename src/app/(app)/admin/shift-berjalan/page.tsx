@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import { getLiveOpenShifts } from "@/queries/live-shifts";
-import { listActiveBusinessUnits } from "@/queries/business-units";
-import { getProductOptions } from "@/queries/products";
+import {
+  getCachedBusinessUnits,
+  getCachedProductOptions,
+} from "@/queries/master-cache";
 import { requirePermission } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
 import { isUuid } from "@/lib/validation";
@@ -24,8 +26,8 @@ export default async function LiveShiftsPage({
     : undefined;
   const [shifts, products, businessUnits] = await Promise.all([
     getLiveOpenShifts(businessUnitId),
-    getProductOptions(),
-    listActiveBusinessUnits(),
+    getCachedProductOptions(),
+    getCachedBusinessUnits(),
   ]);
 
   return (

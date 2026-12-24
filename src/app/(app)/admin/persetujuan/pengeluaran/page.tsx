@@ -24,11 +24,11 @@ import { detectExpenseAnomalies } from "@/lib/expense-rules";
 import { formatDateTime, formatRupiah } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { isUuid } from "@/lib/validation";
-import { listActiveBusinessUnits } from "@/queries/business-units";
 import {
   EXPENSE_APPROVAL_SORT_KEYS,
   listExpenseApprovals,
 } from "@/queries/expenses";
+import { getCachedBusinessUnits } from "@/queries/master-cache";
 import { CancelExpenseActions } from "./cancel-actions";
 import { ExpenseBulkActions } from "./bulk-actions";
 import { ReopenExpenseReviewActions } from "./reopen-actions";
@@ -188,7 +188,7 @@ export default async function ExpenseApprovalPage({
   });
   const [{ rows, total, totalAmount }, businessUnits] = await Promise.all([
     listExpenseApprovals(tab.value, state, { businessUnitId }),
-    listActiveBusinessUnits(),
+    getCachedBusinessUnits(),
   ]);
 
   const columns = baseColumns();

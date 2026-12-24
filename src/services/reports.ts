@@ -33,7 +33,6 @@ import {
   getShiftTotalsByStaff,
   getExpenseTotalsByDay,
   getReportExpenses,
-  getReportFilterOptions,
   getReportProducts,
   getReportShifts,
   getReportStock,
@@ -50,14 +49,17 @@ import {
   type ReportShiftListFilter,
   type ReportTransactionListFilter,
 } from "@/queries/reports";
+import { getCachedReportFilterOptions } from "@/queries/master-cache";
 import {
   getBranchSales,
   getDailySeries,
+  getItemsSold,
   getRecentTransactionList,
   getSalesMetrics,
   getSalesPatterns,
   getTopProducts,
   getTransactionsForExport,
+  sumDailySeries,
 } from "@/queries/sales";
 import type { DateFilter, ReportFilters, TableQuery } from "@/queries/shared";
 import { ServiceError } from "./errors";
@@ -91,7 +93,7 @@ function toDateFilter(filters: ReportFilters): DateFilter {
  */
 export async function getReportContext(query: ReportSearchParams) {
   const parsed = parseReportFilters(query);
-  const options = await getReportFilterOptions();
+  const options = await getCachedReportFilterOptions();
   return { ...parsed, ...options };
 }
 
@@ -164,7 +166,7 @@ export async function getReportData(filters: ReportFilters) {
   const dateFilter = toDateFilter(filters);
 
   const [
-    metrics,
+    totalItemsSold,
     series,
     topProducts,
     recentTransactions,
@@ -178,20 +180,22 @@ export async function getReportData(filters: ReportFilters) {
     shiftTotalsByBranch,
     previous,
   ] = await Promise.all([
-    getSalesMetrics(dateFilter),
+    getItemsSold(dateFilter),
     getDailySeries(dateFilter),
     getTopProducts(dateFilter, 8),
     getRecentTransactionList(dateFilter, 12),
     getReportShifts(filters, REPORT_HUB_RECENT_LIMIT),
     getReportShiftStats(filters),
     getBranchSales(dateFilter),
-    getReportFilterOptions(),
+    getCachedReportFilterOptions(),
     getReportExpenses(filters, REPORT_HUB_RECENT_LIMIT),
     getExpenseTotalsByBranch(filters),
     getActiveReportBranches(filters),
     getShiftTotalsByBranch(filters),
     getPreviousPeriodTotals(filters),
   ]);
+
+  const metrics = { ...sumDailySeries(series), totalItemsSold };
 
   // Active shifts keep their live totals in the transactions table, so derive
   // per-shift totals instead of relying only on the closed-shift snapshot.

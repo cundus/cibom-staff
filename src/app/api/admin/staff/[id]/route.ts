@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { apiError, handleRouteError, readJson, validationError, withRouteErrors } from "@/lib/api";
 import { requireApiPermission } from "@/lib/auth";
 import { isUuid, staffUpdateSchema } from "@/lib/validation";
+import { refreshMasterData } from "@/queries/master-cache";
 import { updateStaff } from "@/services/staff";
 
 export const PATCH = withRouteErrors(async function PATCH(
@@ -23,6 +24,7 @@ export const PATCH = withRouteErrors(async function PATCH(
       role: admin.role,
       permissions: admin.permissions,
     });
+    refreshMasterData();
     return NextResponse.json({ staff });
   } catch (error) {
     return handleRouteError(error);

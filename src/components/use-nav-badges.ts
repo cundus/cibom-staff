@@ -1,12 +1,25 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { apiRequest } from "@/lib/client-api";
+import { apiRequest, type ApiResult } from "@/lib/client-api";
 
-const REFRESH_MS = 60_000;
+/** Push memperbarui angkanya seketika; ini cadangan bila push tidak aktif. */
+const REFRESH_MS = 120_000;
+
+type BadgeResponse = { badges: Record<string, number> };
+
+let inFlight: Promise<ApiResult<BadgeResponse>> | null = null;
+
+/** Menu dan halaman tindak lanjut tampil bersamaan; cukup satu request. */
+function fetchBadges() {
+  inFlight ??= apiRequest<BadgeResponse>("/api/nav-badges").finally(() => {
+    inFlight = null;
+  });
+  return inFlight;
+}
 
 /**
- * Angka merah menu yang diperbarui sendiri selama aplikasi terbuka: tiap menit,
+ * Angka merah menu yang diperbarui sendiri selama aplikasi terbuka: tiap 2 menit,
  * saat aplikasi dibuka kembali, dan saat notifikasi masuk. Angka dari server
  * (`initial`) tetap menang bila halaman baru saja dimuat ulang.
  */
@@ -21,9 +34,7 @@ export function useNavBadges(
 
     async function refresh() {
       if (document.visibilityState !== "visible") return;
-      const result = await apiRequest<{ badges: Record<string, number> }>(
-        "/api/nav-badges",
-      );
+      const result = await fetchBadges();
       if (active && result.ok) {
         setLatest({ initial, badges: result.data.badges });
       }

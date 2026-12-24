@@ -24,11 +24,11 @@ import {
 import { formatDateTime, formatRupiah } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { isUuid } from "@/lib/validation";
-import { listActiveBusinessUnits } from "@/queries/business-units";
 import {
   listQrisApprovals,
   QRIS_APPROVAL_SORT_KEYS,
 } from "@/queries/sales";
+import { getCachedBusinessUnits } from "@/queries/master-cache";
 import { QrisBulkActions } from "./bulk-actions";
 import { ReopenQrisReviewActions } from "./reopen-actions";
 import { QrisReviewActions } from "./review-actions";
@@ -210,7 +210,7 @@ export default async function QrisApprovalPage({
         { missingRefOnly, businessUnitId },
         state,
       ),
-      listActiveBusinessUnits(),
+      getCachedBusinessUnits(),
     ]);
 
   const columns = baseColumns();

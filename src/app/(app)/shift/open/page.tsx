@@ -4,13 +4,15 @@ import { requirePermission } from "@/lib/auth";
 import { jakartaDateKey } from "@/lib/format";
 import { hasPermission } from "@/lib/permissions";
 import {
-  getActiveShift,
+  getActiveShiftId,
   getAvailableAllocationsForStaff,
-  getBranchOptions,
-  getProductOptions,
   listRunningShiftsForStaff,
 } from "@/queries";
-import { listActiveBusinessUnits } from "@/queries/business-units";
+import {
+  getCachedBranchOptions,
+  getCachedBusinessUnits,
+  getCachedProductOptions,
+} from "@/queries/master-cache";
 import { listIncomingOutletDeliveries } from "@/queries/outlet-requests";
 import { OpenShiftForm } from "./open-shift-form";
 
@@ -20,8 +22,8 @@ export const metadata: Metadata = {
 
 export default async function OpenShiftPage() {
   const user = await requirePermission("shift:operate");
-  const activeShift = await getActiveShift(user.id);
-  if (activeShift) redirect("/shift/pos");
+  const activeShiftId = await getActiveShiftId(user.id);
+  if (activeShiftId) redirect("/shift/pos");
 
   const today = jakartaDateKey();
   const [
@@ -32,10 +34,10 @@ export default async function OpenShiftPage() {
     deliveries,
     runningShifts,
   ] = await Promise.all([
-    getBranchOptions(),
-    getProductOptions(),
+    getCachedBranchOptions(),
+    getCachedProductOptions(),
     getAvailableAllocationsForStaff(user.id, today),
-    listActiveBusinessUnits(),
+    getCachedBusinessUnits(),
     listIncomingOutletDeliveries(),
     listRunningShiftsForStaff(user.id),
   ]);

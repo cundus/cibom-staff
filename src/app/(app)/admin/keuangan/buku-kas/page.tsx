@@ -22,13 +22,15 @@ import {
 import { formatDate, formatRupiah } from "@/lib/format";
 import { parseReportFilters } from "@/lib/report-filters";
 import {
-  getAllBranchOptions,
   listFinanceEntries,
-  listActiveBusinessUnits,
   type FinanceEntryRow,
   type FinanceEntryStatus,
   type FinanceEntryType,
 } from "@/queries";
+import {
+  getCachedAllBranchOptions,
+  getCachedBusinessUnits,
+} from "@/queries/master-cache";
 import { cn } from "@/lib/utils";
 import { FinanceEntriesManager } from "./finance-entries-manager";
 
@@ -210,8 +212,8 @@ export default async function FinanceEntriesPage({
       page: state.page,
       pageSize: state.pageSize,
     }),
-    getAllBranchOptions(),
-    listActiveBusinessUnits(),
+    getCachedAllBranchOptions(),
+    getCachedBusinessUnits(),
   ]);
 
   const filterHref = (patch: Record<string, string | null>) =>

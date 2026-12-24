@@ -8,6 +8,7 @@ import {
 } from "@/lib/api";
 import { requireApiPermission } from "@/lib/auth";
 import { isUuid, paymentMethodUpdateSchema } from "@/lib/validation";
+import { refreshMasterData } from "@/queries/master-cache";
 import { updatePaymentMethod } from "@/services/payment-methods";
 
 export const PATCH = withRouteErrors(async function PATCH(
@@ -32,6 +33,7 @@ export const PATCH = withRouteErrors(async function PATCH(
 
   try {
     const method = await updatePaymentMethod(id, parsed.data, auth.user.id);
+    refreshMasterData();
     return NextResponse.json({ method });
   } catch (error) {
     return handleRouteError(error);

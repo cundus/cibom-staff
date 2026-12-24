@@ -31,7 +31,6 @@ import {
   REPEAT_EXPENSE_SHIFT_THRESHOLD,
 } from "@/lib/expense-rules";
 import { jakartaRange } from "@/lib/format";
-import { getAllBranchOptions } from "./branches";
 import { soldProductKey, soldProductName } from "./sales";
 import {
   approvedExpense,
@@ -52,8 +51,6 @@ import {
   type ReportFilters,
   type TableQuery,
 } from "./shared";
-import { getStaffOptions } from "./users";
-import { listActiveBusinessUnits } from "./business-units";
 
 function shiftFilterClauses(filters: ReportFilters) {
   const { from, to } = jakartaRange(filters.fromKey, filters.toKey);
@@ -410,16 +407,6 @@ export async function listReportShifts(
     })),
     total: count,
   };
-}
-
-/** Pilihan cabang dan staff untuk label/filter halaman laporan. */
-export async function getReportFilterOptions() {
-  const [branchOptions, staffOptions, businessUnitOptions] = await Promise.all([
-    getAllBranchOptions(),
-    getStaffOptions(),
-    listActiveBusinessUnits(),
-  ]);
-  return { branchOptions, staffOptions, businessUnitOptions };
 }
 
 export const REPORT_EXPENSE_SORT_KEYS = ["createdAt", "amount"] as const;

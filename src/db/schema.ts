@@ -646,6 +646,11 @@ export const productionBatches = pgTable(
     /** HPP per unit layak jual dalam rupiah. */
     unitHpp: integer("unit_hpp").notNull().default(0),
     note: text("note"),
+    /** Shift asal bila batch ini retur sisa layak jual (P06). */
+    sourceShiftId: uuid("source_shift_id").references(
+      () => shifts.id,
+      { onDelete: "set null" },
+    ),
     status: productionBatchStatusEnum("status").notNull().default("ACTIVE"),
     voidedAt: timestamp("voided_at", { withTimezone: true }),
     voidedById: uuid("voided_by_id").references(() => users.id, {
@@ -665,6 +670,7 @@ export const productionBatches = pgTable(
   (table) => [
     uniqueIndex("production_batches_batch_code_unique").on(table.batchCode),
     index("production_batches_product_idx").on(table.productId),
+    index("production_batches_source_shift_idx").on(table.sourceShiftId),
     index("production_batches_production_date_idx").on(table.productionDate),
     index("production_batches_status_date_idx").on(
       table.status,

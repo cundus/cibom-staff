@@ -30,7 +30,11 @@ import { requirePermission } from "@/lib/auth";
 import { formatNumber, formatRupiah } from "@/lib/format";
 import { parseReportFilters } from "@/lib/report-filters";
 import type { RawSearchParams } from "@/lib/data-table";
-import { getAllBranchOptions, getProfitLossSummary, listActiveBusinessUnits } from "@/queries";
+import { getProfitLossSummary } from "@/queries";
+import {
+  getCachedAllBranchOptions,
+  getCachedBusinessUnits,
+} from "@/queries/master-cache";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = {
@@ -62,8 +66,8 @@ export default async function ProfitLossPage({
   const { filters, today, rangeWarning } = parseReportFilters(params);
   const [summary, branchOptions, businessUnitOptions] = await Promise.all([
     getProfitLossSummary(filters),
-    getAllBranchOptions(),
-    listActiveBusinessUnits(),
+    getCachedAllBranchOptions(),
+    getCachedBusinessUnits(),
   ]);
 
   return (

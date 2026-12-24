@@ -8,6 +8,7 @@ import {
 } from "@/lib/api";
 import { requireApiPermissions } from "@/lib/auth";
 import { isUuid, masterRequestReviewSchema } from "@/lib/validation";
+import { refreshMasterData } from "@/queries/master-cache";
 import { reviewMasterRequest } from "@/services/master-requests";
 
 /** Setujui (sekaligus buat master) atau tolak pengajuan master (H08). */
@@ -31,6 +32,7 @@ export const POST = withRouteErrors(async function POST(
 
   try {
     const result = await reviewMasterRequest(id, parsed.data, auth.user.id);
+    refreshMasterData();
     return NextResponse.json(result);
   } catch (error) {
     return handleRouteError(error);

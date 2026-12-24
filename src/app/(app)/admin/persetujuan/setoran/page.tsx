@@ -22,11 +22,11 @@ import {
 import { formatDate, formatDateTime, formatRupiah, dayOffsetLabel, jakartaDayDifference } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { isUuid } from "@/lib/validation";
-import { listActiveBusinessUnits } from "@/queries/business-units";
 import {
   listSettlementApprovals,
   SETTLEMENT_APPROVAL_SORT_KEYS,
 } from "@/queries/shifts";
+import { getCachedBusinessUnits } from "@/queries/master-cache";
 import { SettlementBulkActions } from "./bulk-actions";
 import { ReopenSettlementActions } from "./reopen-actions";
 import { SettlementReviewActions } from "./review-actions";
@@ -280,7 +280,7 @@ export default async function SettlementApprovalPage({
   });
   const [{ rows, total, totalClosingCash }, businessUnits] = await Promise.all([
     listSettlementApprovals(tab.value, state, businessUnitId),
-    listActiveBusinessUnits(),
+    getCachedBusinessUnits(),
   ]);
 
   const columns = baseColumns(tab.value);

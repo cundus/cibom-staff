@@ -3,8 +3,8 @@ import { requirePermission } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
 import { jakartaDateKey } from "@/lib/format";
 import { addDays } from "@/lib/report-filters";
-import { listActiveBusinessUnits } from "@/queries/business-units";
 import { listActiveRawMaterials } from "@/queries/raw-materials";
+import { getCachedBusinessUnits } from "@/queries/master-cache";
 import {
   listLastPurchases,
   listRawMaterialPurchases,
@@ -40,7 +40,7 @@ export default async function RawMaterialPurchasesPage() {
     }),
     listActiveRawMaterials(),
     listLastPurchases(),
-    listActiveBusinessUnits(),
+    getCachedBusinessUnits(),
   ]);
 
   return (

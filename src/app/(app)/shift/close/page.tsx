@@ -21,11 +21,11 @@ import {
   formatTime,
   shiftDuration,
 } from "@/lib/format";
+import { getActiveShift } from "@/queries";
 import {
-  getActiveShift,
-  getBranchOptions,
-  getProductOptions,
-} from "@/queries";
+  getCachedBranchOptions,
+  getCachedProductOptions,
+} from "@/queries/master-cache";
 import { filterProductsForBusinessUnit } from "@/lib/business-units";
 import {
   hasSentOutletRequest,
@@ -43,8 +43,8 @@ export default async function CloseShiftPage() {
   if (!shift) redirect("/shift");
   const [alreadySent, branches, products, materials] = await Promise.all([
     hasSentOutletRequest(shift.id),
-    getBranchOptions(),
-    getProductOptions(),
+    getCachedBranchOptions(),
+    getCachedProductOptions(),
     listOutletMaterials(),
   ]);
   const unitId = branches.find((branch) => branch.id === shift.branch.id)

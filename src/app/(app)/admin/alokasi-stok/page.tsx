@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
-import {
-  getBranchOptions,
-  getProductOptions,
-  getStaffOptions,
-} from "@/queries";
 import { listAllocationsForAdmin } from "@/queries/allocations";
+import {
+  getCachedBranchOptions,
+  getCachedProductOptions,
+  getCachedStaffOptions,
+} from "@/queries/master-cache";
 import { getKitchenStockSummary } from "@/queries/production-batches";
 import {
   getOpenShiftOptionsForRestock,
@@ -32,9 +32,9 @@ export default async function AllocationStockPage() {
     kitchenStock,
   ] = await Promise.all([
       listAllocationsForAdmin({ date: today }),
-      getBranchOptions(),
-      getStaffOptions(),
-      getProductOptions(),
+      getCachedBranchOptions(),
+      getCachedStaffOptions(),
+      getCachedProductOptions(),
       listPendingRestockRequests(),
       getOpenShiftOptionsForRestock(),
       getKitchenStockSummary(),

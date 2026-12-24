@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { handleRouteError, readJson, validationError, withRouteErrors } from "@/lib/api";
 import { requireApiPermission } from "@/lib/auth";
 import { staffCreateSchema } from "@/lib/validation";
+import { refreshMasterData } from "@/queries/master-cache";
 import { createStaff } from "@/services/staff";
 
 export const POST = withRouteErrors(async function POST(request: Request) {
@@ -18,6 +19,7 @@ export const POST = withRouteErrors(async function POST(request: Request) {
       role: admin.role,
       permissions: admin.permissions,
     });
+    refreshMasterData();
     return NextResponse.json({ staff }, { status: 201 });
   } catch (error) {
     return handleRouteError(error);

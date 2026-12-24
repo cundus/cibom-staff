@@ -8,6 +8,7 @@ import {
 import { requireApiPermission } from "@/lib/auth";
 import { businessUnitSchema } from "@/lib/validation";
 import { listBusinessUnits } from "@/queries/business-units";
+import { refreshMasterData } from "@/queries/master-cache";
 import { createBusinessUnit } from "@/services/business-units";
 
 export const GET = withRouteErrors(async function GET() {
@@ -32,6 +33,7 @@ export const POST = withRouteErrors(async function POST(request: Request) {
       parsed.data,
       auth.user.id,
     );
+    refreshMasterData();
     return NextResponse.json({ businessUnit }, { status: 201 });
   } catch (error) {
     return handleRouteError(error);

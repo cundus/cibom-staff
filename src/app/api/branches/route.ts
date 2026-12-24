@@ -4,6 +4,7 @@ import { getApiUser, requireApiUser } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
 import { branchSchema } from "@/lib/validation";
 import { getBranchOptions } from "@/queries/branches";
+import { refreshMasterData } from "@/queries/master-cache";
 import { createBranch } from "@/services/branches";
 
 /** Tambah master langsung hanya untuk Admin/Owner; staff memakai pengajuan (H08). */
@@ -26,6 +27,7 @@ export const POST = withRouteErrors(async function POST(request: Request) {
 
   try {
     const branch = await createBranch(parsed.data, user.id);
+    refreshMasterData();
     return NextResponse.json({ branch }, { status: 201 });
   } catch (error) {
     return handleRouteError(error);

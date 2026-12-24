@@ -2,13 +2,16 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { requirePermission } from "@/lib/auth";
 import {
-  getActiveExpenseCategoryOptions,
-  getActivePaymentMethods,
   getActiveShift,
+  getActiveShiftVersion,
   getLastClosedShift,
   getPendingRestocksForShift,
-  getProductOptions,
 } from "@/queries";
+import {
+  getCachedExpenseCategories,
+  getCachedPaymentMethods,
+  getCachedProductOptions,
+} from "@/queries/master-cache";
 import { PosScreen } from "./pos-screen";
 
 export const metadata: Metadata = {
@@ -19,10 +22,13 @@ const TEAMMATE_CLOSE_WINDOW_MS = 15 * 60 * 1000;
 
 export default async function PosPage() {
   const user = await requirePermission("shift:operate");
+  // Penanda dibaca sebelum datanya: bila ada catatan yang masuk di antaranya,
+  // pengecekan berikutnya melihat penanda berbeda dan memuat ulang.
+  const version = await getActiveShiftVersion(user.id);
   const [activeShift, expenseCategories, paymentMethods] = await Promise.all([
     getActiveShift(user.id),
-    getActiveExpenseCategoryOptions(),
-    getActivePaymentMethods(),
+    getCachedExpenseCategories(),
+    getCachedPaymentMethods(),
   ]);
   if (!activeShift) {
     // Teman baru saja menutup shift saat layar kasir ini masih terbuka.
@@ -37,12 +43,13 @@ export default async function PosPage() {
 
   const [pendingRestocks, products] = await Promise.all([
     getPendingRestocksForShift(activeShift.id, user.id),
-    getProductOptions({ businessUnitId: activeShift.branch.businessUnitId }),
+    getCachedProductOptions(activeShift.branch.businessUnitId),
   ]);
 
   return (
     <PosScreen
       initialShift={activeShift}
+      version={version}
       staffId={user.id}
       expenseCategories={expenseCategories}
       paymentMethods={paymentMethods}

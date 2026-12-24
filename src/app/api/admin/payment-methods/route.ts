@@ -8,6 +8,7 @@ import {
 import { requireApiPermission } from "@/lib/auth";
 import { paymentMethodCreateSchema } from "@/lib/validation";
 import { getPaymentMethodList } from "@/queries/payment-methods";
+import { refreshMasterData } from "@/queries/master-cache";
 import { createPaymentMethod } from "@/services/payment-methods";
 
 export const GET = withRouteErrors(async function GET() {
@@ -32,6 +33,7 @@ export const POST = withRouteErrors(async function POST(request: Request) {
 
   try {
     const method = await createPaymentMethod(parsed.data, auth.user.id);
+    refreshMasterData();
     return NextResponse.json({ method }, { status: 201 });
   } catch (error) {
     return handleRouteError(error);

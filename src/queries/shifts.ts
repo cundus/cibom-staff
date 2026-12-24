@@ -92,57 +92,74 @@ export async function getShiftTotals(
   shiftId: string,
   executor: DbExecutor = db,
 ): Promise<ShiftTotals> {
-  const [[sales], [items], [expenses]] = await Promise.all([
-    executor
-      .select({
-        ...salesSumColumns,
-        pendingQrisSales:
-          sql<number>`coalesce(sum(${nonCashPortion}) filter (where ${countedTransaction} and ${transactions.paymentMethod} = 'QRIS' and ${transactions.qrisStatus} = 'PENDING'), 0)`.mapWith(
-            Number,
-          ),
-        disputedQrisSales:
-          sql<number>`coalesce(sum(${nonCashPortion}) filter (where ${disputedQris}), 0)`.mapWith(
-            Number,
-          ),
-      })
-      .from(transactions)
-      .where(and(eq(transactions.shiftId, shiftId), countedTransaction)),
-    executor
-      .select({
-        totalItemsSold:
-          sql<number>`coalesce(sum(${transactionItems.quantity}), 0)`.mapWith(
-            Number,
-          ),
-      })
-      .from(transactionItems)
-      .innerJoin(
-        transactions,
-        eq(transactions.id, transactionItems.transactionId),
-      )
-      .where(and(eq(transactions.shiftId, shiftId), countedTransaction)),
-    executor
-      .select({
-        totalExpenses:
-          sql<number>`coalesce(sum(${shiftExpenses.amount}) filter (where ${countedExpense}), 0)`.mapWith(Number),
-        approvedExpenses:
-          sql<number>`coalesce(sum(${shiftExpenses.amount}) filter (where ${approvedExpense}), 0)`.mapWith(Number),
-      })
-      .from(shiftExpenses)
-      .where(eq(shiftExpenses.shiftId, shiftId)),
-  ]);
+  // Tiga agregat dalam satu query: masing-masing selalu tepat satu baris.
+  const sales = executor
+    .select({
+      totalSales: salesSumColumns.totalSales.as("total_sales"),
+      totalCashSales: salesSumColumns.totalCashSales.as("total_cash_sales"),
+      totalQrisSales: salesSumColumns.totalQrisSales.as("total_qris_sales"),
+      totalTransactions:
+        salesSumColumns.totalTransactions.as("total_transactions"),
+      pendingQrisSales:
+        sql<number>`coalesce(sum(${nonCashPortion}) filter (where ${countedTransaction} and ${transactions.paymentMethod} = 'QRIS' and ${transactions.qrisStatus} = 'PENDING'), 0)`
+          .mapWith(Number)
+          .as("pending_qris_sales"),
+      disputedQrisSales:
+        sql<number>`coalesce(sum(${nonCashPortion}) filter (where ${disputedQris}), 0)`
+          .mapWith(Number)
+          .as("disputed_qris_sales"),
+    })
+    .from(transactions)
+    .where(and(eq(transactions.shiftId, shiftId), countedTransaction))
+    .as("sales");
+  const items = executor
+    .select({
+      totalItemsSold:
+        sql<number>`coalesce(sum(${transactionItems.quantity}), 0)`
+          .mapWith(Number)
+          .as("total_items_sold"),
+    })
+    .from(transactionItems)
+    .innerJoin(
+      transactions,
+      eq(transactions.id, transactionItems.transactionId),
+    )
+    .where(and(eq(transactions.shiftId, shiftId), countedTransaction))
+    .as("items");
+  const expenses = executor
+    .select({
+      totalExpenses:
+        sql<number>`coalesce(sum(${shiftExpenses.amount}) filter (where ${countedExpense}), 0)`
+          .mapWith(Number)
+          .as("total_expenses"),
+      approvedExpenses:
+        sql<number>`coalesce(sum(${shiftExpenses.amount}) filter (where ${approvedExpense}), 0)`
+          .mapWith(Number)
+          .as("approved_expenses"),
+    })
+    .from(shiftExpenses)
+    .where(eq(shiftExpenses.shiftId, shiftId))
+    .as("expenses");
+
+  const [row] = await executor
+    .select({
+      totalSales: sales.totalSales,
+      totalCashSales: sales.totalCashSales,
+      totalQrisSales: sales.totalQrisSales,
+      totalTransactions: sales.totalTransactions,
+      pendingQrisSales: sales.pendingQrisSales,
+      disputedQrisSales: sales.disputedQrisSales,
+      totalItemsSold: items.totalItemsSold,
+      totalExpenses: expenses.totalExpenses,
+      approvedExpenses: expenses.approvedExpenses,
+    })
+    .from(sales)
+    .crossJoin(items)
+    .crossJoin(expenses);
 
   return {
-    totalSales: sales?.totalSales ?? 0,
-    totalCashSales: sales?.totalCashSales ?? 0,
-    totalQrisSales: sales?.totalQrisSales ?? 0,
-    totalTransactions: sales?.totalTransactions ?? 0,
-    totalItemsSold: items?.totalItemsSold ?? 0,
-    totalExpenses: expenses?.totalExpenses ?? 0,
-    pendingExpenses:
-      (expenses?.totalExpenses ?? 0) - (expenses?.approvedExpenses ?? 0),
-    approvedExpenses: expenses?.approvedExpenses ?? 0,
-    pendingQrisSales: sales?.pendingQrisSales ?? 0,
-    disputedQrisSales: sales?.disputedQrisSales ?? 0,
+    ...row,
+    pendingExpenses: row.totalExpenses - row.approvedExpenses,
     expectedCash: 0,
   };
 }
@@ -365,6 +382,75 @@ export type OpenShiftData = {
   recentTransactions: TransactionSummary[];
   expenses: ShiftExpense[];
 };
+
+/** Shift OPEN yang sedang dijaga staff ini; cukup untuk redirect. */
+export async function getActiveShiftId(
+  staffId: string,
+): Promise<string | null> {
+  const [row] = await db
+    .select({ id: shifts.id })
+    .from(shifts)
+    .where(and(shiftHasActiveMember(staffId), eq(shifts.status, "OPEN")))
+    .limit(1);
+  return row?.id ?? null;
+}
+
+/** Nama cabang dan omzet shift yang sedang dijaga, untuk halaman riwayat. */
+export async function getActiveShiftSummary(staffId: string) {
+  const [row] = await db
+    .select({
+      branchName: branches.name,
+      totalSales:
+        sql<number>`(select coalesce(sum(${transactions.total}), 0) from ${transactions} where ${transactions.shiftId} = ${shifts.id} and ${countedTransaction})`.mapWith(
+          Number,
+        ),
+    })
+    .from(shifts)
+    .innerJoin(branches, eq(branches.id, shifts.branchId))
+    .where(and(shiftHasActiveMember(staffId), eq(shifts.status, "OPEN")))
+    .limit(1);
+  return row ?? null;
+}
+
+/**
+ * Penanda isi layar kasir dalam satu query ringan. Nilainya berubah bila ada
+ * penjualan, koreksi bayar, pengeluaran, perubahan stok, anggota, atau kiriman
+ * restock, sehingga layar kasir hanya memuat ulang bila memang ada perubahan.
+ * `null` bila staff tidak lagi menjaga shift OPEN.
+ */
+export async function getActiveShiftVersion(
+  staffId: string,
+): Promise<string | null> {
+  const [row] = await db
+    .select({
+      version: sql<string>`md5(concat_ws('|',
+        ${shifts.id},
+        ${shifts.openingCash},
+        (select concat_ws(',',
+            count(*),
+            count(*) filter (where t.status = 'VOID'),
+            count(*) filter (where t.qris_status = 'VERIFIED'),
+            count(*) filter (where t.qris_status = 'DISPUTED'),
+            sum(t.payment_method_change_count),
+            sum(t.qris_reopen_count))
+          from transactions t where t.shift_id = ${shifts.id}),
+        (select string_agg(concat_ws(',', e.id, e.status, e.amount, e.review_note, e.review_reopen_count), ';' order by e.id)
+          from shift_expenses e where e.shift_id = ${shifts.id}),
+        (select string_agg(concat_ws(',', s.id, s.unit_price, s.opening_stock, s.restocked_qty, s.sold_qty, s.waste_qty), ';' order by s.id)
+          from shift_stock s where s.shift_id = ${shifts.id}),
+        (select string_agg(concat_ws(',', m.staff_id, m.is_active), ';' order by m.staff_id)
+          from shift_members m where m.shift_id = ${shifts.id}),
+        (select string_agg(a.id::text, ';' order by a.id)
+          from stock_allocations a
+          where a.shift_id = ${shifts.id} and a.type = 'RESTOCK' and a.status = 'PENDING')
+      ))`,
+    })
+    .from(shifts)
+    .innerJoin(branches, eq(branches.id, shifts.branchId))
+    .where(and(shiftHasActiveMember(staffId), eq(shifts.status, "OPEN")))
+    .limit(1);
+  return row?.version ?? null;
+}
 
 export async function getActiveShift(
   staffId: string,

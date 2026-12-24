@@ -6,8 +6,9 @@ import { countActiveBranches } from "./branches";
 import {
   getDailySeries,
   getRecentTransactionList,
-  getSalesMetrics,
+  getItemsSold,
   getTopProducts,
+  sumDailySeries,
 } from "./sales";
 import {
   getActiveShift,
@@ -28,20 +29,34 @@ function lastSevenDays() {
   };
 }
 
+function todayTotals(
+  series: Awaited<ReturnType<typeof getDailySeries>>,
+  todayKey: string,
+) {
+  return sumDailySeries(series.filter((day) => day.date === todayKey));
+}
+
 export async function getStaffDashboardData(staffId: string) {
   const range = lastSevenDays();
 
   // Nothing below depends on another query, so request everything at once
   // instead of serially to keep the dashboard at one database round-trip
   // depth per aggregation.
-  const [activeShift, today, lastClosed, week] = await Promise.all([
-    getActiveShift(staffId),
-    getSalesMetrics({ ...range.today, staffId }),
-    getLastClosedShift(staffId),
-    getSalesMetrics({ ...range.week, staffId }),
-  ]);
+  const [activeShift, lastClosed, series, todayItems, weekItems] =
+    await Promise.all([
+      getActiveShift(staffId),
+      getLastClosedShift(staffId),
+      getDailySeries({ ...range.week, staffId }),
+      getItemsSold({ ...range.today, staffId }),
+      getItemsSold({ ...range.week, staffId }),
+    ]);
 
-  return { activeShift, today, week, lastClosed };
+  return {
+    activeShift,
+    today: { ...todayTotals(series, range.todayKey), totalItemsSold: todayItems },
+    week: { ...sumDailySeries(series), totalItemsSold: weekItems },
+    lastClosed,
+  };
 }
 
 async function countShiftsClosedBetween(
@@ -74,8 +89,7 @@ export async function getAdminDashboardData(businessUnitId?: string) {
   // The dashboard is read-only and every query is independent, so fetch the
   // whole snapshot in a single concurrent batch.
   const [
-    today,
-    week,
+    todayItems,
     series,
     topProducts,
     recentTransactions,
@@ -84,8 +98,7 @@ export async function getAdminDashboardData(businessUnitId?: string) {
     closedToday,
     branchCount,
   ] = await Promise.all([
-    getSalesMetrics(scoped(range.today)),
-    getSalesMetrics(scoped(range.week)),
+    getItemsSold(scoped(range.today)),
     getDailySeries(scoped(range.week)),
     getTopProducts(scoped(range.today), 5),
     getRecentTransactionList(scoped(range.today), 6),
@@ -96,8 +109,8 @@ export async function getAdminDashboardData(businessUnitId?: string) {
   ]);
 
   return {
-    today,
-    week,
+    today: { ...todayTotals(series, range.todayKey), totalItemsSold: todayItems },
+    week: sumDailySeries(series),
     series,
     topProducts,
     recentTransactions,

@@ -25,21 +25,9 @@ import {
 
 export async function getSalesMetrics(filters: DateFilter): Promise<SalesMetrics> {
   const condition = transactionConditions(filters);
-  const [[sales], [items]] = await Promise.all([
+  const [[sales], totalItemsSold] = await Promise.all([
     db.select(salesSumColumns).from(transactions).where(condition),
-    db
-      .select({
-        totalItemsSold:
-          sql<number>`coalesce(sum(${transactionItems.quantity}), 0)`.mapWith(
-            Number,
-          ),
-      })
-      .from(transactionItems)
-      .innerJoin(
-        transactions,
-        eq(transactions.id, transactionItems.transactionId),
-      )
-      .where(condition),
+    getItemsSold(filters),
   ]);
 
   return {
@@ -47,7 +35,37 @@ export async function getSalesMetrics(filters: DateFilter): Promise<SalesMetrics
     totalCashSales: sales?.totalCashSales ?? 0,
     totalQrisSales: sales?.totalQrisSales ?? 0,
     totalTransactions: sales?.totalTransactions ?? 0,
-    totalItemsSold: items?.totalItemsSold ?? 0,
+    totalItemsSold,
+  };
+}
+
+/** Jumlah item terjual dalam rentang filter. */
+export async function getItemsSold(filters: DateFilter): Promise<number> {
+  const [row] = await db
+    .select({
+      total:
+        sql<number>`coalesce(sum(${transactionItems.quantity}), 0)`.mapWith(
+          Number,
+        ),
+    })
+    .from(transactionItems)
+    .innerJoin(
+      transactions,
+      eq(transactions.id, transactionItems.transactionId),
+    )
+    .where(transactionConditions(filters));
+  return row?.total ?? 0;
+}
+
+/** Jumlahkan deret harian menjadi total, tanpa query tambahan. */
+export function sumDailySeries(
+  series: Awaited<ReturnType<typeof getDailySeries>>,
+): Omit<SalesMetrics, "totalItemsSold"> {
+  return {
+    totalSales: series.reduce((sum, day) => sum + day.total, 0),
+    totalCashSales: series.reduce((sum, day) => sum + day.cash, 0),
+    totalQrisSales: series.reduce((sum, day) => sum + day.qris, 0),
+    totalTransactions: series.reduce((sum, day) => sum + day.count, 0),
   };
 }
 

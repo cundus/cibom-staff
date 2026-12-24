@@ -55,8 +55,8 @@ import {
 import { hasPermission } from "@/lib/permissions";
 import { addDays, parseReportFilters } from "@/lib/report-filters";
 import { isUuid } from "@/lib/validation";
-import { listActiveBusinessUnits } from "@/queries/business-units";
 import { listRawMaterialMovements } from "@/queries/inventory-reports";
+import { getCachedBusinessUnits } from "@/queries/master-cache";
 import { listRawMaterials } from "@/queries/raw-materials";
 
 export const metadata: Metadata = {
@@ -143,7 +143,7 @@ export default async function RawMaterialStockCardPage({
       includeCosts: canViewCosts,
     }),
     listRawMaterials(),
-    listActiveBusinessUnits(),
+    getCachedBusinessUnits(),
   ]);
 
   const pageHref = (page: number) =>

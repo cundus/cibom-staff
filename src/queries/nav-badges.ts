@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import {
@@ -20,11 +21,12 @@ import { NAV_BADGE_HREFS } from "@/lib/nav-badges";
  * Semua kelompok permission yang aktif dihitung dalam satu query SELECT
  * dengan scalar subquery, sehingga tidak ada round-trip paralel ke database.
  * Role tanpa permission terkait langsung mendapat `{}` tanpa menyentuh DB.
+ * Di-cache per request karena layout dan halaman tindak lanjut sama-sama memakainya.
  */
-export async function getPendingNavBadges(
+export const getPendingNavBadges = cache(async (
   role: Role,
   permissions?: readonly Permission[],
-): Promise<Record<string, number>> {
+): Promise<Record<string, number>> => {
   const canManageApprovals = hasPermission(
     role,
     "approvals:manage",
@@ -114,4 +116,4 @@ export async function getPendingNavBadges(
   }
 
   return badges;
-}
+});

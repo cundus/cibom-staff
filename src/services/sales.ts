@@ -1,4 +1,4 @@
-import { and, eq, gte, inArray, lte, ne, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, ne, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { db, type DbExecutor } from "@/db";
 import {
@@ -366,27 +366,25 @@ export async function createSale(
       })),
     );
 
-    for (const line of lines) {
-      const [updated] = await tx
-        .update(shiftStock)
-        .set({ soldQty: sql`${shiftStock.soldQty} + ${line.quantity}` })
-        .where(
-          and(
-            eq(shiftStock.id, line.row.id),
-            lte(
-              sql`${shiftStock.soldQty} + ${line.quantity}`,
-              sql`${shiftStock.openingStock} + ${shiftStock.restockedQty}`,
-            ),
-          ),
-        )
-        .returning({ id: shiftStock.id });
-
-      if (!updated) {
-        throw new ServiceError(
-          `Stok ${line.row.productName} baru saja berubah. Coba lagi.`,
-          409,
-        );
-      }
+    const sold = lines.map(
+      (line) => sql`(${line.row.id}::uuid, ${line.quantity}::int)`,
+    );
+    const { rows: updatedRows } = await tx.execute<{ id: string }>(sql`
+      update shift_stock
+      set sold_qty = shift_stock.sold_qty + sold.quantity
+      from (values ${sql.join(sold, sql`, `)}) as sold(id, quantity)
+      where shift_stock.id = sold.id
+        and shift_stock.sold_qty + sold.quantity
+          <= shift_stock.opening_stock + shift_stock.restocked_qty
+      returning shift_stock.id
+    `);
+    if (updatedRows.length !== lines.length) {
+      const updatedIds = new Set(updatedRows.map((row) => row.id));
+      const failed = lines.find((line) => !updatedIds.has(line.row.id));
+      throw new ServiceError(
+        `Stok ${failed?.row.productName ?? "produk"} baru saja berubah. Coba lagi.`,
+        409,
+      );
     }
 
     return {
@@ -604,6 +602,35 @@ export async function reviewQrisTransaction(
     ...updated,
     qrisReviewedAt: updated.qrisReviewedAt?.toISOString() ?? null,
   };
+}
+
+/**
+ * Rekonsiliasi beberapa transaksi QRIS dengan satu UPDATE. Mengembalikan id
+ * yang berhasil; sisanya perlu dicek satu per satu untuk pesan kesalahannya.
+ */
+export async function reviewQrisTransactions(
+  ids: string[],
+  reviewerId: string,
+  input: Pick<QrisReviewInput, "decision" | "note">,
+): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const rows = await db
+    .update(transactions)
+    .set({
+      qrisStatus: input.decision,
+      qrisReviewedById: reviewerId,
+      qrisReviewedAt: new Date(),
+      qrisReviewNote: input.note || null,
+    })
+    .where(
+      and(
+        inArray(transactions.id, ids),
+        eq(transactions.paymentMethod, "QRIS"),
+        eq(transactions.qrisStatus, "PENDING"),
+      ),
+    )
+    .returning({ id: transactions.id });
+  return new Set(rows.map((row) => row.id));
 }
 
 /**

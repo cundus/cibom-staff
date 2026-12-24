@@ -3,7 +3,7 @@ import { readJson, validationError, withRouteErrors } from "@/lib/api";
 import { requireApiPermission } from "@/lib/auth";
 import { runBulkOperation } from "@/lib/bulk-approval";
 import { bulkQrisReviewSchema } from "@/lib/validation";
-import { reviewQrisTransaction } from "@/services/sales";
+import { reviewQrisTransaction, reviewQrisTransactions } from "@/services/sales";
 
 /** Rekonsiliasi massal transaksi QRIS PENDING oleh admin (L12, AUDIT F03). */
 export const POST = withRouteErrors(async function POST(request: Request) {
@@ -17,10 +17,12 @@ export const POST = withRouteErrors(async function POST(request: Request) {
   }
 
   const ids = [...new Set(parsed.data.ids)];
+  const reviewed = await reviewQrisTransactions(ids, admin.id, parsed.data);
   const result = await runBulkOperation(
     ids,
     (id) => id,
     async (id) => {
+      if (reviewed.has(id)) return;
       await reviewQrisTransaction(id, admin.id, {
         decision: parsed.data.decision,
         note: parsed.data.note,

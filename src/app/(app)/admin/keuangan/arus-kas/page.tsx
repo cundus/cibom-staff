@@ -22,7 +22,11 @@ import { requirePermission } from "@/lib/auth";
 import type { RawSearchParams } from "@/lib/data-table";
 import { formatRupiah } from "@/lib/format";
 import { parseReportFilters } from "@/lib/report-filters";
-import { getAllBranchOptions, getCashflowSummary, listActiveBusinessUnits } from "@/queries";
+import { getCashflowSummary } from "@/queries";
+import {
+  getCachedAllBranchOptions,
+  getCachedBusinessUnits,
+} from "@/queries/master-cache";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = {
@@ -81,8 +85,8 @@ export default async function CashflowPage({
   const { filters, today } = parseReportFilters(params);
   const [summary, branchOptions, businessUnitOptions] = await Promise.all([
     getCashflowSummary(filters),
-    getAllBranchOptions(),
-    listActiveBusinessUnits(),
+    getCachedAllBranchOptions(),
+    getCachedBusinessUnits(),
   ]);
 
   const hasPending =

@@ -22,7 +22,7 @@ import {
   formatRupiah,
   formatTime,
 } from "@/lib/format";
-import { getActiveShift, getStaffShiftHistory } from "@/queries";
+import { getActiveShiftSummary, getStaffShiftHistory } from "@/queries";
 
 export const metadata: Metadata = {
   title: "Riwayat shift",
@@ -34,7 +34,7 @@ const HISTORY_LIMIT = 40;
 export default async function HistoryPage() {
   const user = await requirePermission("shift:operate");
   const [activeShift, history] = await Promise.all([
-    getActiveShift(user.id),
+    getActiveShiftSummary(user.id),
     getStaffShiftHistory(user.id, HISTORY_LIMIT),
   ]);
   // Bila batas tercapai, ringkasan hanya mencakup shift terbaru, bukan semua.
@@ -105,8 +105,8 @@ export default async function HistoryPage() {
               Shift sedang berjalan
             </p>
             <p className="mt-0.5 truncate text-sm font-bold text-ink">
-              {activeShift.branch.name} ·{" "}
-              {formatRupiah(activeShift.totals.totalSales)}
+              {activeShift.branchName} ·{" "}
+              {formatRupiah(activeShift.totalSales)}
             </p>
           </div>
           <span className="flex shrink-0 items-center gap-1 text-xs font-bold text-brand">

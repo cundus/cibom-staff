@@ -62,20 +62,6 @@ export async function getPendingRestocksForShift(
   shiftId: string,
   staffId: string,
 ) {
-  const [shift] = await db
-    .select({ id: shifts.id })
-    .from(shifts)
-    .where(
-      and(
-        eq(shifts.id, shiftId),
-        shiftHasActiveMember(staffId),
-        eq(shifts.status, "OPEN"),
-      ),
-    )
-    .limit(1);
-
-  if (!shift) return [];
-
   const allocations = await db
     .select({
       id: stockAllocations.id,
@@ -83,9 +69,12 @@ export async function getPendingRestocksForShift(
       createdAt: stockAllocations.createdAt,
     })
     .from(stockAllocations)
+    .innerJoin(shifts, eq(shifts.id, stockAllocations.shiftId))
     .where(
       and(
-        eq(stockAllocations.shiftId, shiftId),
+        eq(shifts.id, shiftId),
+        eq(shifts.status, "OPEN"),
+        shiftHasActiveMember(staffId),
         eq(stockAllocations.type, "RESTOCK"),
         eq(stockAllocations.status, "PENDING"),
       ),

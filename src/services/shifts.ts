@@ -519,12 +519,17 @@ async function saveStockCounts(
   if (seenIds.size !== stock.length) {
     throw new ServiceError("Lengkapi hitung fisik untuk semua produk di shift ini.", 400);
   }
-  for (const item of counts) {
-    await tx
-      .update(shiftStock)
-      .set({ physicalStock: item.physicalStock, wasteQty: item.wasteQty })
-      .where(eq(shiftStock.id, item.shiftStockId));
-  }
+  if (counts.length === 0) return;
+  const rows = counts.map(
+    (item) =>
+      sql`(${item.shiftStockId}::uuid, ${item.physicalStock}::int, ${item.wasteQty}::int)`,
+  );
+  await tx.execute(sql`
+    update shift_stock
+    set physical_stock = counted.physical_stock, waste_qty = counted.waste_qty
+    from (values ${sql.join(rows, sql`, `)}) as counted(id, physical_stock, waste_qty)
+    where shift_stock.id = counted.id
+  `);
 }
 
 /**
@@ -1341,7 +1346,7 @@ export async function verifyShiftSettlement(
         .where(
           and(
             eq(productionBatches.status, "ACTIVE"),
-            sql`${productionBatches.note} like ${`%[RETUR-SHIFT:${shiftId}]%`}`,
+            eq(productionBatches.sourceShiftId, shiftId),
           ),
         )
         .limit(1);
@@ -1379,64 +1384,68 @@ export async function verifyShiftSettlement(
           const dateKey = jakartaDateKey(shift.openedAt);
           const note = `[RETUR-SHIFT:${shiftId}] Retur sisa layak jual dari cabang ${branchName}`;
 
-          for (const row of returnRows) {
-            const qty = Math.max(0, row.physicalStock ?? 0);
-            const productId = row.productId;
-            if (qty <= 0 || !productId) continue;
+          const returns = returnRows.flatMap((row) =>
+            row.productId && row.physicalStock && row.physicalStock > 0
+              ? [{ ...row, productId: row.productId, qty: row.physicalStock }]
+              : [],
+          );
 
-            let batch: { id: string; batchCode: string } | undefined;
-            for (let attempt = 1; ; attempt += 1) {
-              try {
-                [batch] = await tx.transaction((savepoint) =>
-                  savepoint
-                    .insert(productionBatches)
-                    .values({
+          // Satu insert untuk semua produk. Bila ada kode batch yang bentrok,
+          // semuanya diulang dengan kode baru.
+          let batches: { id: string; batchCode: string; productId: string }[];
+          for (let attempt = 1; ; attempt += 1) {
+            try {
+              batches = await tx.transaction((savepoint) =>
+                savepoint
+                  .insert(productionBatches)
+                  .values(
+                    returns.map((row) => ({
                       batchCode: generateReturnBatchCode(dateKey),
-                      productId,
+                      productId: row.productId,
                       productionDate: shift.openedAt,
-                      qtyProduced: qty,
+                      qtyProduced: row.qty,
                       qtyRejected: 0,
-                      qtyRemaining: qty,
+                      qtyRemaining: row.qty,
                       totalMaterialCost: 0,
                       unitHpp: row.unitHpp,
                       note,
+                      sourceShiftId: shiftId,
                       createdById: adminId,
-                    })
-                    .returning({
-                      id: productionBatches.id,
-                      batchCode: productionBatches.batchCode,
-                    }),
-                );
-                break;
-              } catch (error) {
-                if (
-                  attempt < 3 &&
-                  isUniqueViolation(
-                    error,
-                    "production_batches_batch_code_unique",
+                    })),
                   )
-                ) {
-                  continue;
-                }
-                throw error;
-              }
-            }
-            if (!batch) {
-              throw new ServiceError(
-                "Gagal membuat batch retur stok dapur. Coba verifikasi ulang.",
-                409,
+                  .returning({
+                    id: productionBatches.id,
+                    batchCode: productionBatches.batchCode,
+                    productId: productionBatches.productId,
+                  }),
               );
+              break;
+            } catch (error) {
+              if (
+                attempt < 3 &&
+                isUniqueViolation(error, "production_batches_batch_code_unique")
+              ) {
+                continue;
+              }
+              throw error;
             }
+          }
 
+          // Produk unik per shift (`shift_stock_shift_product_unique`).
+          const batchByProduct = new Map(
+            batches.map((batch) => [batch.productId, batch]),
+          );
+          for (const row of returns) {
+            const batch = batchByProduct.get(row.productId)!;
             kitchenReturns.batches.push({
               batchId: batch.id,
               batchCode: batch.batchCode,
-              productId,
+              productId: row.productId,
               productName: row.productName,
-              qty,
+              qty: row.qty,
             });
             kitchenReturns.returnedItemCount += 1;
-            kitchenReturns.returnedQty += qty;
+            kitchenReturns.returnedQty += row.qty;
           }
         }
       }

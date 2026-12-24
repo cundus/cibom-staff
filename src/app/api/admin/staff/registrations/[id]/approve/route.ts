@@ -11,6 +11,7 @@ import {
   isUuid,
   staffRegistrationApproveSchema,
 } from "@/lib/validation";
+import { refreshMasterData } from "@/queries/master-cache";
 import { approveStaffRegistration } from "@/services/staff-registrations";
 
 /** Verifikasi pendaftar menjadi akun staff (password awal 123456). */
@@ -38,6 +39,7 @@ export const POST = withRouteErrors(async function POST(
       role: admin.role,
       permissions: admin.permissions,
     });
+    refreshMasterData();
     return NextResponse.json(result);
   } catch (error) {
     return handleRouteError(error);

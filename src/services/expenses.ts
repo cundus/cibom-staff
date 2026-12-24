@@ -1,4 +1,4 @@
-import { and, eq, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { db } from "@/db";
 import { expenseCategories, shiftExpenses, shifts } from "@/db/schema";
@@ -187,6 +187,31 @@ export async function reviewExpense(id: string, reviewerId: string, input: Revie
       : new ServiceError("Pengeluaran tidak ditemukan.", 404);
   }
   return { ...updated, reviewedAt: updated.reviewedAt?.toISOString() ?? null };
+}
+
+/**
+ * Setujui/tolak beberapa pengeluaran dengan satu UPDATE. Mengembalikan id yang
+ * berhasil; sisanya perlu dicek satu per satu untuk pesan kesalahannya.
+ */
+export async function reviewExpenses(
+  ids: string[],
+  reviewerId: string,
+  input: ReviewInput,
+): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const rows = await db
+    .update(shiftExpenses)
+    .set({
+      status: input.decision,
+      reviewedById: reviewerId,
+      reviewedAt: new Date(),
+      reviewNote: input.note || null,
+    })
+    .where(
+      and(inArray(shiftExpenses.id, ids), eq(shiftExpenses.status, "PENDING")),
+    )
+    .returning({ id: shiftExpenses.id });
+  return new Set(rows.map((row) => row.id));
 }
 
 /**

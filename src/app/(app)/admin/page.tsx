@@ -26,8 +26,8 @@ import { StatCard } from "@/components/ui/stat-card";
 import { requirePermission } from "@/lib/auth";
 import { fillDailySeries } from "@/lib/daily-series";
 import { isUuid } from "@/lib/validation";
-import { listActiveBusinessUnits } from "@/queries/business-units";
 import { getAdminDashboardData } from "@/queries/dashboard";
+import { getCachedBusinessUnits } from "@/queries/master-cache";
 import { countPendingExpenses } from "@/queries/expenses";
 import { countPendingQris } from "@/queries/sales";
 import { countPendingSettlements } from "@/queries/shifts";
@@ -65,7 +65,7 @@ export default async function AdminDashboardPage({
     countPendingExpenses(businessUnitId),
     countPendingQris(businessUnitId),
     countPendingSettlements(businessUnitId),
-    listActiveBusinessUnits(),
+    getCachedBusinessUnits(),
   ]);
   const firstWord = user.name.split(" ")[0];
   const todayKey = data.todayKey;
