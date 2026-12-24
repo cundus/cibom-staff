@@ -82,13 +82,13 @@ Urutan pengerjaan: **Q00**, lalu **P1**, **P2**, **P3**.
 
 ## P3 — Lanjutan
 
-- [ ] **Q09. Ubah N+1 di aksi tulis lain menjadi batch** (Medium)
+- [x] **Q09. Ubah N+1 di aksi tulis lain menjadi batch** (Medium)
   - Review massal QRIS dan pengeluaran: 1 UPDATE per item → `WHERE id IN (...)`, dengan laporan gagal per item tetap ada.
   - `voidRawMaterialPurchase` (`src/services/raw-material-purchases.ts`): hingga 6 query per bahan.
   - `deductKitchenStockFifo`, dipanggil per produk dari `src/services/allocations.ts` dan `src/services/restock.ts`.
   - `createSale` (`src/services/sales.ts`) dan `saveStockCounts` (`src/services/shifts.ts`): 1 UPDATE per produk.
   - Selesai jika: urutan kunci baris dan validasi stok tetap sama, dan test integrasi lolos.
-  - **Hasil:** sebagian selesai: review massal QRIS dan pengeluaran, `createSale`, `saveStockCounts`. Belum: `voidRawMaterialPurchase` dan `deductKitchenStockFifo`, karena jarang jalan dan menyentuh urutan kunci serta perhitungan biaya.
+  - **Hasil:** semua selesai. `deductKitchenStockFifo` kini menerima semua produk sekaligus: 1 SELECT dan 1 UPDATE. `voidRawMaterialPurchase` membaca riwayat semua bahan sekaligus, jadi query tidak bertambah per bahan. Hasilnya sama dengan kode lama pada 263 kasus acak FIFO dan 288 percobaan batal nota.
 
 - [x] **Q10. Ringankan halaman ringkasan** (Medium)
   - Lokasi: `getAdminDashboardData` dan `getStaffDashboardData` (`src/queries/dashboard.ts`), `getReportData` (`src/services/reports.ts`).

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 
 const databaseUrl = process.env.DATABASE_URL;
 const isLocal =
@@ -51,11 +51,22 @@ test("membatalkan nota mengembalikan harga rata-rata", async (t) => {
     })
     .returning();
 
-  const state = async () => {
+  const [other] = await db
+    .insert(rawMaterials)
+    .values({
+      name: `${tag} saus`,
+      purchaseUnit: "botol",
+      usageUnit: "ml",
+      conversionFactor: 10,
+      avgUnitCostCents: 700,
+    })
+    .returning();
+
+  const state = async (id = item.id) => {
     const [row] = await db
       .select()
       .from(rawMaterials)
-      .where(eq(rawMaterials.id, item.id));
+      .where(eq(rawMaterials.id, id));
     return [row.stockQty, row.avgUnitCostCents];
   };
   const buy = (totalCost: number) =>
@@ -107,6 +118,37 @@ test("membatalkan nota mengembalikan harga rata-rata", async (t) => {
     await cancel(last.id);
     assert.deepEqual(await state(), [50, 12_300]);
 
+    // Satu nota berisi beberapa bahan: tiap bahan kembali ke angkanya sendiri.
+    const mixed = await createRawMaterialPurchase(
+      {
+        paymentMethod: "CASH",
+        recordToFinance: false,
+        items: [
+          { rawMaterialId: item.id, purchaseQty: 2, totalCost: 40_000 },
+          { rawMaterialId: other.id, purchaseQty: 3, totalCost: 6_000 },
+        ],
+      },
+      actor.id,
+    );
+    assert.deepEqual(await state(other.id), [30, 20_000]);
+    await cancel(mixed.id);
+    assert.deepEqual(await state(), [50, 12_300]);
+    assert.deepEqual(await state(other.id), [0, 700]);
+    const voided = await db
+      .select()
+      .from(rawMaterialMovements)
+      .where(eq(rawMaterialMovements.referenceId, mixed.id));
+    assert.deepEqual(
+      voided
+        .filter((row) => row.type === "PURCHASE_VOID")
+        .map((row) => [row.rawMaterialId, row.qtyDelta, row.balanceAfter])
+        .sort((a, b) => Number(a[1]) - Number(b[1])),
+      [
+        [item.id, -200, 50],
+        [other.id, -30, 0],
+      ],
+    );
+
     // Barang sudah terpakai: pembatalan tetap ditolak dan harga tidak berubah.
     await assert.rejects(cancel(first.id), /tidak cukup/);
     assert.deepEqual(await state(), [50, 12_300]);
@@ -116,11 +158,13 @@ test("membatalkan nota mengembalikan harga rata-rata", async (t) => {
       .where(eq(schema.auditLogs.actorId, actor.id));
     await db
       .delete(rawMaterialMovements)
-      .where(eq(rawMaterialMovements.rawMaterialId, item.id));
+      .where(inArray(rawMaterialMovements.rawMaterialId, [item.id, other.id]));
     await db
       .delete(rawMaterialPurchases)
       .where(eq(rawMaterialPurchases.createdById, actor.id));
-    await db.delete(rawMaterials).where(eq(rawMaterials.id, item.id));
+    await db
+      .delete(rawMaterials)
+      .where(inArray(rawMaterials.id, [item.id, other.id]));
     await db.delete(schema.users).where(eq(schema.users.id, actor.id));
   }
 });

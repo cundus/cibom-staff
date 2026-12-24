@@ -286,13 +286,16 @@ export async function sendRestockAllocation(
       allocatedQty: number;
       productionBatchId: string | null;
     })[] = [];
+    const fifoPlans = await deductKitchenStockFifo(
+      tx,
+      productsSnapshot.map((product, index) => ({
+        productId: product.productId,
+        qty: input.items[index].allocatedQty,
+      })),
+    );
     for (const [index, product] of productsSnapshot.entries()) {
       const allocatedQty = input.items[index].allocatedQty;
-      const fifo = await deductKitchenStockFifo(
-        tx,
-        product.productId,
-        allocatedQty,
-      );
+      const fifo = fifoPlans[index];
       fifoDeductions.push({
         productId: product.productId,
         productName: product.productName,

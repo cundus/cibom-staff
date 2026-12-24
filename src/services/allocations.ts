@@ -228,12 +228,15 @@ export async function createStockAllocationTx(
   const items: ((typeof snapshots)[number] & {
     productionBatchId: string | null;
   })[] = [];
-  for (const item of snapshots) {
-    const fifo = await deductKitchenStockFifo(
-      tx,
-      item.productId,
-      item.allocatedQty,
-    );
+  const fifoPlans = await deductKitchenStockFifo(
+    tx,
+    snapshots.map((item) => ({
+      productId: item.productId,
+      qty: item.allocatedQty,
+    })),
+  );
+  for (const [index, item] of snapshots.entries()) {
+    const fifo = fifoPlans[index];
     fifoDeductions.push({
       productId: item.productId,
       productName: item.productName,
@@ -1113,6 +1116,7 @@ export async function correctStockAllocation(
     }[] = [];
 
     const newItemBatchIds = new Map<string, string | null>();
+    const deductPlans: { plan: ChangedItemPlan; qty: number }[] = [];
 
     for (const plan of changedPlans) {
       if (plan.kind === "existing" && plan.existingItem) {
@@ -1133,37 +1137,30 @@ export async function correctStockAllocation(
               });
             }
           } else if (plan.delta > 0) {
-            const fifo = await deductKitchenStockFifo(
-              tx,
-              plan.productId,
-              plan.delta,
-            );
-            kitchenDeducted.push({
-              productId: plan.productId,
-              productName: plan.productName,
-              requestedQty: plan.delta,
-              deductions: fifo.deductions,
-              primaryBatchId: fifo.primaryBatchId,
-              totalDeducted: fifo.totalDeducted,
-              shortfall: fifo.shortfall,
-            });
+            deductPlans.push({ plan, qty: plan.delta });
           }
         }
       } else if (plan.kind === "new" && plan.newQty > 0) {
-        const fifo = await deductKitchenStockFifo(
-          tx,
-          plan.productId,
-          plan.newQty,
-        );
-        kitchenDeducted.push({
-          productId: plan.productId,
-          productName: plan.productName,
-          requestedQty: plan.newQty,
-          deductions: fifo.deductions,
-          primaryBatchId: fifo.primaryBatchId,
-          totalDeducted: fifo.totalDeducted,
-          shortfall: fifo.shortfall,
-        });
+        deductPlans.push({ plan, qty: plan.newQty });
+      }
+    }
+
+    const fifoPlans = await deductKitchenStockFifo(
+      tx,
+      deductPlans.map(({ plan, qty }) => ({ productId: plan.productId, qty })),
+    );
+    for (const [index, { plan, qty }] of deductPlans.entries()) {
+      const fifo = fifoPlans[index];
+      kitchenDeducted.push({
+        productId: plan.productId,
+        productName: plan.productName,
+        requestedQty: qty,
+        deductions: fifo.deductions,
+        primaryBatchId: fifo.primaryBatchId,
+        totalDeducted: fifo.totalDeducted,
+        shortfall: fifo.shortfall,
+      });
+      if (plan.kind === "new") {
         newItemBatchIds.set(plan.productId, fifo.primaryBatchId);
       }
     }

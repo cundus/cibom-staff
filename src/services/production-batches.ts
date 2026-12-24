@@ -358,58 +358,84 @@ export async function createProductionBatch(
 }
 
 /**
- * Potong stok dapur FIFO untuk satu produk (P06). Batch dikunci `FOR UPDATE`
- * dan diambil dari yang tertua (`productionDate`, lalu `createdAt`). Bila stok
- * kurang, sisa yang ada tetap dipotong dan `shortfall` dikembalikan — alokasi
- * ke cabang sengaja tidak diblokir agar operasional outlet tidak macet.
+ * Potong stok dapur FIFO untuk beberapa produk sekaligus (P06). Hasilnya urut
+ * sesuai `requests`. Batch dikunci `FOR UPDATE` dan diambil dari yang tertua
+ * (`productionDate`, lalu `createdAt`); urutan kunci yang sama di semua
+ * transaksi mencegah deadlock. Bila stok kurang, sisa yang ada tetap dipotong
+ * dan `shortfall` dikembalikan — alokasi ke cabang sengaja tidak diblokir agar
+ * operasional outlet tidak macet.
  */
 export async function deductKitchenStockFifo(
   tx: Transaction,
-  productId: string,
-  requestedQty: number,
+  requests: readonly { productId: string; qty: number }[],
 ) {
-  const requested = Math.max(0, Math.round(Number(requestedQty) || 0));
-  if (requested <= 0) {
-    return {
-      deductions: [] as { batchId: string; qty: number }[],
-      primaryBatchId: null,
-      totalDeducted: 0,
-      shortfall: 0,
-    };
+  const productIds = [
+    ...new Set(
+      requests.filter((item) => item.qty > 0).map((item) => item.productId),
+    ),
+  ];
+  const batches =
+    productIds.length > 0
+      ? await tx
+          .select({
+            id: productionBatches.id,
+            productId: productionBatches.productId,
+            qtyRemaining: productionBatches.qtyRemaining,
+          })
+          .from(productionBatches)
+          .where(
+            and(
+              inArray(productionBatches.productId, productIds),
+              eq(productionBatches.status, "ACTIVE"),
+              sql`${productionBatches.qtyRemaining} > 0`,
+            ),
+          )
+          .orderBy(
+            asc(productionBatches.productionDate),
+            asc(productionBatches.createdAt),
+            asc(productionBatches.id),
+          )
+          .for("update")
+      : [];
+
+  const batchesByProduct = new Map<string, typeof batches>();
+  for (const batch of batches) {
+    const list = batchesByProduct.get(batch.productId) ?? [];
+    list.push(batch);
+    batchesByProduct.set(batch.productId, list);
   }
 
-  const batches = await tx
-    .select({
-      id: productionBatches.id,
-      qtyRemaining: productionBatches.qtyRemaining,
-    })
-    .from(productionBatches)
-    .where(
-      and(
-        eq(productionBatches.productId, productId),
-        eq(productionBatches.status, "ACTIVE"),
-        sql`${productionBatches.qtyRemaining} > 0`,
-      ),
-    )
-    .orderBy(
-      asc(productionBatches.productionDate),
-      asc(productionBatches.createdAt),
-    )
-    .for("update");
+  const deductedByBatch = new Map<string, number>();
+  const plans = requests.map(({ productId, qty }) => {
+    // Kurangi yang sudah diambil baris sebelumnya untuk produk yang sama.
+    const available = (batchesByProduct.get(productId) ?? []).map((batch) => ({
+      id: batch.id,
+      qtyRemaining: batch.qtyRemaining - (deductedByBatch.get(batch.id) ?? 0),
+    }));
+    const plan = planFifoDeduction(available, qty);
+    for (const deduction of plan.deductions) {
+      deductedByBatch.set(
+        deduction.batchId,
+        (deductedByBatch.get(deduction.batchId) ?? 0) + deduction.qty,
+      );
+    }
+    return plan;
+  });
 
-  const plan = planFifoDeduction(batches, requested);
-
-  for (const deduction of plan.deductions) {
-    await tx
-      .update(productionBatches)
-      .set({
-        qtyRemaining: sql`${productionBatches.qtyRemaining} - ${deduction.qty}`,
-        updatedAt: new Date(),
-      })
-      .where(eq(productionBatches.id, deduction.batchId));
+  if (deductedByBatch.size > 0) {
+    const rows = [...deductedByBatch].map(
+      ([batchId, qty]) => sql`(${batchId}::uuid, ${qty}::int)`,
+    );
+    await tx.execute(sql`
+      update production_batches
+      set qty_remaining = production_batches.qty_remaining - taken.qty,
+          updated_at = now()
+      from (values ${sql.join(rows, sql`, `)}) as taken(id, qty)
+      where production_batches.id = taken.id
+    `);
   }
 
-  return plan;
+  return plans;
 }
 
 /**

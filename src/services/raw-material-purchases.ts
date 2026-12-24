@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { db, type DbExecutor } from "@/db";
 import {
@@ -125,83 +125,154 @@ async function validateBusinessUnit(
   return unit.id;
 }
 
+type CostedMaterial = {
+  id: string;
+  stockQty: number;
+  kitchenStockQty: number;
+  avgUnitCostCents: number;
+};
+
+/** Kelompokkan baris riwayat per bahan tanpa mengubah urutannya. */
+function groupByMaterial<Row extends { materialId: string }>(rows: Row[]) {
+  const groups = new Map<string, Row[]>();
+  for (const row of rows) {
+    const group = groups.get(row.materialId);
+    if (group) group.push(row);
+    else groups.set(row.materialId, [row]);
+  }
+  return groups;
+}
+
 /**
- * Harga rata-rata setelah sebuah nota dibatalkan, dihitung ulang dari riwayat
- * seolah nota itu tidak pernah ada. Mengembalikan harga sekarang bila riwayat
- * tidak lengkap atau tidak cocok dengan harga yang tersimpan.
+ * Harga rata-rata tiap bahan setelah sebuah nota dibatalkan. Riwayat semua
+ * bahan dibaca sekaligus, jadi jumlah query tidak bertambah per bahan.
  */
-async function averageCostWithoutPurchase(
+async function averageCostsWithoutPurchase(
   tx: DbExecutor,
   purchaseId: string,
-  material: {
-    id: string;
-    stockQty: number;
-    kitchenStockQty: number;
-    avgUnitCostCents: number;
+  materials: CostedMaterial[],
+): Promise<Map<string, number>> {
+  const materialIds = materials.map((material) => material.id);
+  if (materialIds.length === 0) return new Map();
+
+  const purchases = groupByMaterial(
+    await tx
+      .select({
+        materialId: rawMaterialPurchaseItems.rawMaterialId,
+        purchaseId: rawMaterialPurchases.id,
+        status: rawMaterialPurchases.status,
+        createdAt: rawMaterialPurchases.createdAt,
+        usageQty: rawMaterialPurchaseItems.usageQty,
+        totalCost: rawMaterialPurchaseItems.totalCost,
+      })
+      .from(rawMaterialPurchaseItems)
+      .innerJoin(
+        rawMaterialPurchases,
+        eq(rawMaterialPurchases.id, rawMaterialPurchaseItems.purchaseId),
+      )
+      .where(inArray(rawMaterialPurchaseItems.rawMaterialId, materialIds))
+      .orderBy(asc(rawMaterialPurchases.createdAt)),
+  );
+  const firstPurchaseIds = [
+    ...new Set([...purchases.values()].map((rows) => rows[0].purchaseId)),
+  ];
+  const firstLogs = new Map(
+    (
+      await tx
+        .select({ purchaseId: auditLogs.entityId, after: auditLogs.after })
+        .from(auditLogs)
+        .where(
+          and(
+            eq(auditLogs.entityType, AUDIT_ENTITY_TYPES.RAW_MATERIAL_PURCHASE),
+            inArray(auditLogs.entityId, firstPurchaseIds),
+            eq(auditLogs.action, AUDIT_ACTIONS.RAW_MATERIAL_PURCHASE_CREATE),
+          ),
+        )
+    ).map((row) => [row.purchaseId, row.after]),
+  );
+  const movements = groupByMaterial(
+    await tx
+      .select({
+        materialId: rawMaterialMovements.rawMaterialId,
+        type: rawMaterialMovements.type,
+        qtyDelta: rawMaterialMovements.qtyDelta,
+        createdAt: rawMaterialMovements.createdAt,
+      })
+      .from(rawMaterialMovements)
+      .where(inArray(rawMaterialMovements.rawMaterialId, materialIds)),
+  );
+  const priceLogs = groupByMaterial(
+    await tx
+      .select({
+        materialId: auditLogs.entityId,
+        before: auditLogs.before,
+        after: auditLogs.after,
+        createdAt: auditLogs.createdAt,
+      })
+      .from(auditLogs)
+      .where(
+        and(
+          eq(auditLogs.entityType, AUDIT_ENTITY_TYPES.RAW_MATERIAL),
+          inArray(auditLogs.entityId, materialIds),
+          eq(auditLogs.action, AUDIT_ACTIONS.RAW_MATERIAL_UPDATE),
+        ),
+      ),
+  );
+
+  return new Map(
+    materials.map((material) => {
+      const rows = purchases.get(material.id) ?? [];
+      return [
+        material.id,
+        averageCostWithoutPurchase(purchaseId, material, {
+          purchases: rows,
+          firstLogAfter: rows[0] && firstLogs.get(rows[0].purchaseId),
+          movements: movements.get(material.id) ?? [],
+          priceLogs: priceLogs.get(material.id) ?? [],
+        }),
+      ];
+    }),
+  );
+}
+
+/**
+ * Harga rata-rata satu bahan, dihitung ulang dari riwayat seolah nota itu
+ * tidak pernah ada. Mengembalikan harga sekarang bila riwayat tidak lengkap
+ * atau tidak cocok dengan harga yang tersimpan.
+ */
+function averageCostWithoutPurchase(
+  purchaseId: string,
+  material: CostedMaterial,
+  history: {
+    /** Urut dari nota paling lama. */
+    purchases: {
+      purchaseId: string;
+      status: string;
+      createdAt: Date;
+      usageQty: number;
+      totalCost: number;
+    }[];
+    /** Isi audit `after` saat nota pertama dibuat. */
+    firstLogAfter: unknown;
+    movements: { type: string; qtyDelta: number; createdAt: Date }[];
+    priceLogs: { before: unknown; after: unknown; createdAt: Date }[];
   },
-): Promise<number> {
+): number {
   const current = material.avgUnitCostCents;
-  const purchases = await tx
-    .select({
-      purchaseId: rawMaterialPurchases.id,
-      status: rawMaterialPurchases.status,
-      createdAt: rawMaterialPurchases.createdAt,
-      usageQty: rawMaterialPurchaseItems.usageQty,
-      totalCost: rawMaterialPurchaseItems.totalCost,
-    })
-    .from(rawMaterialPurchaseItems)
-    .innerJoin(
-      rawMaterialPurchases,
-      eq(rawMaterialPurchases.id, rawMaterialPurchaseItems.purchaseId),
-    )
-    .where(eq(rawMaterialPurchaseItems.rawMaterialId, material.id))
-    .orderBy(asc(rawMaterialPurchases.createdAt));
+  const { purchases, movements, priceLogs } = history;
   const first = purchases[0];
   if (!first) return current;
 
-  const [firstLog] = await tx
-    .select({ after: auditLogs.after })
-    .from(auditLogs)
-    .where(
-      and(
-        eq(auditLogs.entityType, AUDIT_ENTITY_TYPES.RAW_MATERIAL_PURCHASE),
-        eq(auditLogs.entityId, first.purchaseId),
-        eq(auditLogs.action, AUDIT_ACTIONS.RAW_MATERIAL_PURCHASE_CREATE),
-      ),
-    )
-    .limit(1);
   const firstItems = (
-    firstLog?.after as
+    history.firstLogAfter as
       | { items?: { rawMaterialId: string; previousAvgUnitCostCents?: number }[] }
+      | null
       | undefined
   )?.items;
   const startAvg = firstItems?.find(
     (item) => item.rawMaterialId === material.id,
   )?.previousAvgUnitCostCents;
   if (typeof startAvg !== "number") return current;
-
-  const movements = await tx
-    .select({
-      type: rawMaterialMovements.type,
-      qtyDelta: rawMaterialMovements.qtyDelta,
-      createdAt: rawMaterialMovements.createdAt,
-    })
-    .from(rawMaterialMovements)
-    .where(eq(rawMaterialMovements.rawMaterialId, material.id));
-  const priceLogs = await tx
-    .select({
-      before: auditLogs.before,
-      after: auditLogs.after,
-      createdAt: auditLogs.createdAt,
-    })
-    .from(auditLogs)
-    .where(
-      and(
-        eq(auditLogs.entityType, AUDIT_ENTITY_TYPES.RAW_MATERIAL),
-        eq(auditLogs.entityId, material.id),
-        eq(auditLogs.action, AUDIT_ACTIONS.RAW_MATERIAL_UPDATE),
-      ),
-    );
 
   const timeline: { at: number; event: CostHistoryEvent }[] = purchases.map(
     (row) => ({
@@ -580,44 +651,46 @@ export async function voidRawMaterialPurchase(
       );
     }
 
-    const revertedItems: ((typeof items)[number] & {
-      previousAvgUnitCostCents: number;
-      newAvgUnitCostCents: number;
-    })[] = [];
-    for (const item of items) {
+    const newAverages = await averageCostsWithoutPurchase(tx, id, materials);
+    // Bahan dalam satu nota selalu unik (divalidasi saat nota dibuat).
+    const revertedItems = items.map((item) => {
       const material = materialById.get(item.rawMaterialId)!;
-      const balanceAfter = material.stockQty - item.usageQty;
-      const avgUnitCostCents = await averageCostWithoutPurchase(
-        tx,
-        id,
-        material,
-      );
-      revertedItems.push({
+      return {
         ...item,
         previousAvgUnitCostCents: material.avgUnitCostCents,
-        newAvgUnitCostCents: avgUnitCostCents,
-      });
+        newAvgUnitCostCents: newAverages.get(material.id)!,
+      };
+    });
 
-      await tx
-        .update(rawMaterials)
-        .set({
-          stockQty: balanceAfter,
-          avgUnitCostCents,
-          updatedAt: new Date(),
-        })
-        .where(eq(rawMaterials.id, item.rawMaterialId));
+    const balanceAfter = (item: (typeof items)[number]) =>
+      materialById.get(item.rawMaterialId)!.stockQty - item.usageQty;
 
-      await tx.insert(rawMaterialMovements).values({
-        rawMaterialId: item.rawMaterialId,
-        type: "PURCHASE_VOID",
-        qtyDelta: -item.usageQty,
-        balanceAfter,
-        unitCostCents: item.unitCostCents,
-        referenceType: "PURCHASE",
-        referenceId: id,
-        note: voidReason,
-        createdById: actorId,
-      });
+    if (revertedItems.length > 0) {
+      const rows = revertedItems.map(
+        (item) =>
+          sql`(${item.rawMaterialId}::uuid, ${balanceAfter(item)}::int, ${item.newAvgUnitCostCents}::int)`,
+      );
+      await tx.execute(sql`
+        update raw_materials
+        set stock_qty = reverted.stock_qty,
+            avg_unit_cost_cents = reverted.avg_cost,
+            updated_at = now()
+        from (values ${sql.join(rows, sql`, `)}) as reverted(id, stock_qty, avg_cost)
+        where raw_materials.id = reverted.id
+      `);
+      await tx.insert(rawMaterialMovements).values(
+        revertedItems.map((item) => ({
+          rawMaterialId: item.rawMaterialId,
+          type: "PURCHASE_VOID" as const,
+          qtyDelta: -item.usageQty,
+          balanceAfter: balanceAfter(item),
+          unitCostCents: item.unitCostCents,
+          referenceType: "PURCHASE",
+          referenceId: id,
+          note: voidReason,
+          createdById: actorId,
+        })),
+      );
     }
 
     if (purchase.financeEntryId) {
