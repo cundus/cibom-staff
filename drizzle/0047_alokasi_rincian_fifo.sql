@@ -1,0 +1,1 @@
+ALTER TABLE "stock_allocation_items" ADD COLUMN "fifo_deductions" jsonb DEFAULT '[]'::jsonb NOT NULL;

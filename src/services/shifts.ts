@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { z } from "zod";
-import { db, type DbExecutor } from "@/db";
+import { db } from "@/db";
 import {
   branches,
   businessUnits,
@@ -33,6 +33,7 @@ import type {
 } from "@/lib/validation";
 import { getActiveExpenseCategory } from "@/queries/expenses";
 import { getShiftTotals, lockOpenShift } from "@/queries/shifts";
+import { cancelStockAllocationTx } from "./allocations";
 import { AUDIT_ACTIONS, AUDIT_ENTITY_TYPES, recordAudit, requireReversalReason } from "./audit";
 import { assertProductsAllowedForBusinessUnit } from "./business-unit-products";
 import { isUniqueViolation, ServiceError } from "./errors";
@@ -435,7 +436,7 @@ export async function openShift(staffId: string, input: OpenShiftInput) {
  * ditutup/dibatalkan agar tidak tertinggal di antrian admin.
  */
 async function cancelPendingRestocksForShift(
-  tx: DbExecutor,
+  tx: Transaction,
   shiftId: string,
   actorId: string,
   note: string,
@@ -456,19 +457,24 @@ async function cancelPendingRestocksForShift(
       ),
     );
 
-  await tx
-    .update(stockAllocations)
-    .set({
-      status: "CANCELLED",
-      updatedAt: now,
-    })
+  // Batalkan lewat service alokasi agar qty FIFO dapur yang sudah dipotong
+  // saat kiriman dibuat dikembalikan ke batch asal + tercatat di audit log.
+  const pendingAllocations = await tx
+    .select({ id: stockAllocations.id })
+    .from(stockAllocations)
     .where(
       and(
         eq(stockAllocations.shiftId, shiftId),
         eq(stockAllocations.type, "RESTOCK"),
         eq(stockAllocations.status, "PENDING"),
       ),
-    );
+    )
+    .for("update");
+  for (const allocation of pendingAllocations) {
+    await cancelStockAllocationTx(tx, allocation.id, actorId, {
+      reason: note,
+    });
+  }
 }
 
 /**

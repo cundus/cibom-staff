@@ -1,4 +1,13 @@
-import { and, asc, eq, gt, inArray, isNotNull, notExists } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  notExists,
+  or,
+} from "drizzle-orm";
 import type { z } from "zod";
 import { db } from "@/db";
 import {
@@ -313,7 +322,10 @@ async function insertRequest(
   return request;
 }
 
-/** Admin membuat permintaan sendiri, mis. cabang baru atau shift ditutup paksa. */
+/**
+ * Admin membuat permintaan sendiri, mis. cabang baru atau shift ditutup paksa.
+ * Default untuk jualan besok, sama seperti permintaan dari tutup shift.
+ */
 export async function createOutletRequest(
   input: RequestInput & { branchId: string },
   actorId: string,
@@ -321,13 +333,31 @@ export async function createOutletRequest(
   if (input.products.length + input.materials.length === 0) {
     throw new ServiceError("Isi jumlah minimal satu barang.", 400);
   }
-  return db.transaction((tx) =>
-    insertRequest(
+  const neededDate = addDays(jakartaDateKey(), 1);
+  return db.transaction(async (tx) => {
+    const [existing] = await tx
+      .select({ id: outletRequests.id, status: outletRequests.status })
+      .from(outletRequests)
+      .where(
+        and(
+          eq(outletRequests.branchId, input.branchId),
+          eq(outletRequests.neededDate, neededDate),
+          inArray(outletRequests.status, ["PENDING", "SENT", "DISCREPANCY"]),
+        ),
+      )
+      .limit(1);
+    if (existing) {
+      throw new ServiceError(
+        "Cabang ini sudah punya permintaan aktif untuk tanggal tersebut. Selesaikan atau batalkan dulu permintaan lama.",
+        409,
+      );
+    }
+    return insertRequest(
       tx,
-      { ...input, shiftId: null, neededDate: jakartaDateKey() },
+      { ...input, shiftId: null, neededDate },
       actorId,
-    ),
-  );
+    );
+  });
 }
 
 /**
@@ -340,13 +370,21 @@ export async function recordShiftOutletRequest(
   input: RequestInput,
   actorId: string,
 ) {
+  const salesDay = jakartaDateKey(new Date(Date.now() - DAY_ROLLOVER_MS));
+  const neededDate = addDays(salesDay, 1);
   const previous = await tx
     .select({ id: outletRequests.id, status: outletRequests.status })
     .from(outletRequests)
     .where(
       and(
-        eq(outletRequests.shiftId, shift.id),
         inArray(outletRequests.status, ["NOT_NEEDED", "PENDING"]),
+        or(
+          eq(outletRequests.shiftId, shift.id),
+          and(
+            eq(outletRequests.branchId, shift.branchId),
+            eq(outletRequests.neededDate, neededDate),
+          ),
+        ),
       ),
     )
     .for("update");
@@ -371,14 +409,13 @@ export async function recordShiftOutletRequest(
     });
   }
 
-  const salesDay = jakartaDateKey(new Date(Date.now() - DAY_ROLLOVER_MS));
   return insertRequest(
     tx,
     {
       ...input,
       branchId: shift.branchId,
       shiftId: shift.id,
-      neededDate: addDays(salesDay, 1),
+      neededDate,
     },
     actorId,
   );
@@ -424,6 +461,26 @@ export async function sendOutletRequest(
         ? [{ productId: item.productId, allocatedQty }]
         : [];
     });
+    if (productItems.length > 0) {
+      const [existingPackage] = await tx
+        .select({ id: stockAllocations.id })
+        .from(stockAllocations)
+        .where(
+          and(
+            eq(stockAllocations.branchId, request.branchId),
+            eq(stockAllocations.allocationDate, input.allocationDate),
+            eq(stockAllocations.type, "INITIAL"),
+            eq(stockAllocations.status, "PENDING"),
+          ),
+        )
+        .limit(1);
+      if (existingPackage) {
+        throw new ServiceError(
+          "Cabang ini sudah punya paket dagangan untuk tanggal tersebut. Batalkan paket lama atau isi 0 pada dagangan.",
+          409,
+        );
+      }
+    }
     const allocation =
       productItems.length > 0
         ? await createStockAllocationTx(
@@ -698,9 +755,9 @@ export async function completeProductOnlyDelivery(
   allocationId: string,
   staffId: string,
 ) {
-  await tx
-    .update(outletRequests)
-    .set({ status: "RECEIVED", receivedById: staffId, receivedAt: new Date() })
+  const completed = await tx
+    .select({ id: outletRequests.id })
+    .from(outletRequests)
     .where(
       and(
         eq(outletRequests.allocationId, allocationId),
@@ -718,7 +775,30 @@ export async function completeProductOnlyDelivery(
             ),
         ),
       ),
+    )
+    .for("update");
+  if (completed.length === 0) return;
+
+  const receivedAt = new Date();
+  await tx
+    .update(outletRequests)
+    .set({ status: "RECEIVED", receivedById: staffId, receivedAt })
+    .where(
+      inArray(
+        outletRequests.id,
+        completed.map((row) => row.id),
+      ),
     );
+  for (const request of completed) {
+    await audit(tx, {
+      actorId: staffId,
+      action: AUDIT_ACTIONS.OUTLET_REQUEST_RECEIVE,
+      requestId: request.id,
+      reason: "Kiriman dagangan selesai saat paket dipakai buka shift",
+      before: { status: "SENT" },
+      after: { status: "RECEIVED" },
+    });
+  }
 }
 
 /**

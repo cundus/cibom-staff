@@ -330,6 +330,13 @@
       "when": 1798116605669,
       "tag": "0046_batch_retur_shift",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1798431053209,
+      "tag": "0047_alokasi_rincian_fifo",
+      "breakpoints": true
     }
   ]
 }

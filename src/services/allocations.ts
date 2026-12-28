@@ -11,6 +11,7 @@ import {
   stockAllocations,
   transactionItems,
   users,
+  type StockAllocationFifoDeduction,
 } from "@/db/schema";
 import { jakartaDateKey } from "@/lib/format";
 import type {
@@ -190,6 +191,121 @@ function auditItems(
   }));
 }
 
+/** Pastikan rincian FIFO dari JSONB selalu berupa array {batchId, qty} valid. */
+function normalizeFifoDeductions(
+  value: StockAllocationFifoDeduction[] | null | undefined,
+): StockAllocationFifoDeduction[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => ({
+      batchId: String(item?.batchId ?? ""),
+      qty: Math.max(0, Math.round(Number(item?.qty) || 0)),
+    }))
+    .filter((item) => item.batchId && item.qty > 0);
+}
+
+/** Gabungkan pemotongan batch yang sama agar rincian tetap ringkas. */
+function mergeFifoDeductions(
+  current: StockAllocationFifoDeduction[],
+  added: StockAllocationFifoDeduction[],
+) {
+  const merged = new Map<string, number>();
+  for (const item of [...current, ...added]) {
+    if (item.qty <= 0) continue;
+    merged.set(item.batchId, (merged.get(item.batchId) ?? 0) + item.qty);
+  }
+  return [...merged].map(([batchId, qty]) => ({ batchId, qty }));
+}
+
+type AllocationFifoItem = {
+  productId: string;
+  productName: string;
+  productionBatchId: string | null;
+  allocatedQty: number;
+  approvedQty?: number | null;
+  fifoDeductions: StockAllocationFifoDeduction[];
+};
+
+/** Rincian FIFO efektif; alokasi lama memakai batch utama + qty efektif. */
+function itemFifoDeductions(item: AllocationFifoItem) {
+  const stored = normalizeFifoDeductions(item.fifoDeductions);
+  if (stored.length > 0) return stored;
+  const qty = item.approvedQty ?? item.allocatedQty;
+  if (item.productionBatchId && qty > 0) {
+    return [{ batchId: item.productionBatchId, qty }];
+  }
+  return [];
+}
+
+type RestoredFifoEntry = {
+  productId: string;
+  productName: string;
+  batchId: string;
+  batchCode: string;
+  restoredQty: number;
+};
+
+/**
+ * Kembalikan qty dari rincian FIFO item alokasi, mulai dari batch terakhir
+ * yang dipotong. Alokasi lama tanpa rincian memakai `productionBatchId`
+ * sebagai fallback kompatibilitas.
+ */
+async function restoreAllocationItemFifo(
+  tx: Transaction,
+  item: AllocationFifoItem,
+  qtyToRestore: number,
+) {
+  const requested = Math.max(0, Math.round(qtyToRestore));
+  const deductions = itemFifoDeductions(item);
+  if (requested === 0) {
+    return {
+      restored: [] as RestoredFifoEntry[],
+      remaining: deductions,
+      primaryBatchId: deductions[0]?.batchId ?? null,
+    };
+  }
+  if (deductions.length === 0) {
+    return {
+      restored: [] as RestoredFifoEntry[],
+      remaining: [] as StockAllocationFifoDeduction[],
+      primaryBatchId: null,
+    };
+  }
+
+  let remainingToRestore = requested;
+  const remainingDeductions = [...deductions];
+  const restored: RestoredFifoEntry[] = [];
+
+  for (let index = remainingDeductions.length - 1; index >= 0; index -= 1) {
+    if (remainingToRestore <= 0) break;
+    const deduction = remainingDeductions[index];
+    const take = Math.min(deduction.qty, remainingToRestore);
+    const result = await restoreKitchenBatchQty(tx, deduction.batchId, take);
+    const added = result?.addedQty ?? 0;
+    if (result && added > 0) {
+      restored.push({
+        productId: item.productId,
+        productName: item.productName,
+        batchId: result.id,
+        batchCode: result.batchCode,
+        restoredQty: added,
+      });
+      remainingToRestore -= added;
+      remainingDeductions[index] = {
+        batchId: deduction.batchId,
+        qty: deduction.qty - added,
+      };
+    }
+  }
+
+  const nextDeductions = remainingDeductions.filter((item) => item.qty > 0);
+  return {
+    restored,
+    remaining: nextDeductions,
+    primaryBatchId: nextDeductions[0]?.batchId ?? null,
+  };
+}
+
 /**
  * Buat paket alokasi stok harian (model 2 pintu) beserta snapshot item.
  * `branchId` dan/atau `staffId` wajib terisi; yang kosong dilengkapi staff
@@ -215,6 +331,30 @@ export async function createStockAllocationTx(
   const target = await assertAllocationTargets(tx, branchId, staffId);
   const snapshots = await loadProductSnapshots(tx, input.items, target);
 
+  // Cegah paket ganda PENDING untuk tujuan & tanggal yang sama. Tanpa ini
+  // stok dapur bisa terpotong dua kali dan staff bingung memilih paket.
+  const duplicateScope = branchId
+    ? eq(stockAllocations.branchId, branchId)
+    : eq(stockAllocations.staffId, staffId!);
+  const [duplicate] = await tx
+    .select({ id: stockAllocations.id })
+    .from(stockAllocations)
+    .where(
+      and(
+        eq(stockAllocations.allocationDate, allocationDate),
+        eq(stockAllocations.type, "INITIAL"),
+        eq(stockAllocations.status, "PENDING"),
+        duplicateScope,
+      ),
+    )
+    .limit(1);
+  if (duplicate) {
+    throw new ServiceError(
+      "Sudah ada paket alokasi PENDING untuk tujuan dan tanggal yang sama. Ubah atau batalkan paket lama terlebih dahulu.",
+      409,
+    );
+  }
+
   // FIFO non-blocking: stok dapur yang tercatat tetap dipotong walau kurang.
   const fifoDeductions: {
     productId: string;
@@ -227,6 +367,7 @@ export async function createStockAllocationTx(
   }[] = [];
   const items: ((typeof snapshots)[number] & {
     productionBatchId: string | null;
+    fifoDeductions: StockAllocationFifoDeduction[];
   })[] = [];
   const fifoPlans = await deductKitchenStockFifo(
     tx,
@@ -246,7 +387,11 @@ export async function createStockAllocationTx(
       totalDeducted: fifo.totalDeducted,
       shortfall: fifo.shortfall,
     });
-    items.push({ ...item, productionBatchId: fifo.primaryBatchId });
+    items.push({
+      ...item,
+      productionBatchId: fifo.primaryBatchId,
+      fifoDeductions: fifo.deductions,
+    });
   }
 
   const [allocation] = await tx
@@ -345,27 +490,70 @@ export async function overrideStockAllocation(
       .select({
         productId: stockAllocationItems.productId,
         productName: stockAllocationItems.productName,
+        productionBatchId: stockAllocationItems.productionBatchId,
+        fifoDeductions: stockAllocationItems.fifoDeductions,
         allocatedQty: stockAllocationItems.allocatedQty,
         reportedQty: stockAllocationItems.reportedQty,
         approvedQty: stockAllocationItems.approvedQty,
       })
       .from(stockAllocationItems)
-      .where(eq(stockAllocationItems.allocationId, id));
+      .where(eq(stockAllocationItems.allocationId, id))
+      .for("update");
 
     let nextItems = beforeItems;
+    const restoredForOverride: RestoredFifoEntry[] = [];
+    const deductedForOverride: {
+      productId: string;
+      productName: string;
+      requestedQty: number;
+      deductions: StockAllocationFifoDeduction[];
+      primaryBatchId: string | null;
+      totalDeducted: number;
+      shortfall: number;
+    }[] = [];
     if (input.items) {
       const snapshots = await loadProductSnapshots(tx, input.items, target);
+      for (const item of beforeItems) {
+        const restored = await restoreAllocationItemFifo(
+          tx,
+          item,
+          item.approvedQty ?? item.allocatedQty,
+        );
+        restoredForOverride.push(...restored.restored);
+      }
+      const fifoPlans = await deductKitchenStockFifo(
+        tx,
+        snapshots.map((item) => ({
+          productId: item.productId,
+          qty: item.allocatedQty,
+        })),
+      );
+      const nextRows = snapshots.map((item, index) => {
+        const fifo = fifoPlans[index];
+        deductedForOverride.push({
+          productId: item.productId,
+          productName: item.productName,
+          requestedQty: item.allocatedQty,
+          deductions: fifo.deductions,
+          primaryBatchId: fifo.primaryBatchId,
+          totalDeducted: fifo.totalDeducted,
+          shortfall: fifo.shortfall,
+        });
+        return {
+          allocationId: id,
+          ...item,
+          productionBatchId: fifo.primaryBatchId,
+          fifoDeductions: fifo.deductions,
+        };
+      });
       await tx
         .delete(stockAllocationItems)
         .where(eq(stockAllocationItems.allocationId, id));
-      await tx.insert(stockAllocationItems).values(
-        snapshots.map((item) => ({
-          allocationId: id,
-          ...item,
-        })),
-      );
+      await tx.insert(stockAllocationItems).values(nextRows);
       nextItems = snapshots.map((item) => ({
         ...item,
+        productionBatchId: null,
+        fifoDeductions: [] as StockAllocationFifoDeduction[],
         reportedQty: null,
         approvedQty: null,
       }));
@@ -407,6 +595,8 @@ export async function overrideStockAllocation(
           staffId,
           note: nextNote,
           items: auditItems(nextItems),
+          kitchenRestored: restoredForOverride,
+          kitchenDeducted: deductedForOverride,
         },
       },
       tx,
@@ -465,36 +655,23 @@ export async function cancelStockAllocationTx(
     .select({
       productId: stockAllocationItems.productId,
       productionBatchId: stockAllocationItems.productionBatchId,
+      fifoDeductions: stockAllocationItems.fifoDeductions,
       productName: stockAllocationItems.productName,
       allocatedQty: stockAllocationItems.allocatedQty,
+      approvedQty: stockAllocationItems.approvedQty,
     })
     .from(stockAllocationItems)
     .where(eq(stockAllocationItems.allocationId, id))
     .for("update");
 
-  const restoredBatches: {
-    productId: string;
-    productName: string;
-    batchId: string;
-    batchCode: string;
-    restoredQty: number;
-  }[] = [];
+  const restoredBatches: RestoredFifoEntry[] = [];
   for (const item of items) {
-    if (!item.productionBatchId) continue;
-    const restored = await restoreKitchenBatchQty(
+    const restored = await restoreAllocationItemFifo(
       tx,
-      item.productionBatchId,
-      item.allocatedQty,
+      item,
+      item.approvedQty ?? item.allocatedQty,
     );
-    if (restored) {
-      restoredBatches.push({
-        productId: item.productId,
-        productName: item.productName,
-        batchId: restored.id,
-        batchCode: restored.batchCode,
-        restoredQty: restored.addedQty,
-      });
-    }
+    restoredBatches.push(...restored.restored);
   }
 
   const cancelledAt = new Date();
@@ -669,7 +846,65 @@ export async function resolveAllocationDiscrepancy(
       return { item, stock, newQty, newOpeningStock, newRestockedQty };
     });
 
+    const kitchenRestored: RestoredFifoEntry[] = [];
+    const kitchenDeducted: {
+      productId: string;
+      productName: string;
+      requestedQty: number;
+      deductions: StockAllocationFifoDeduction[];
+      primaryBatchId: string | null;
+      totalDeducted: number;
+      shortfall: number;
+    }[] = [];
+    const fifoByProduct = new Map<
+      string,
+      {
+        primaryBatchId: string | null;
+        fifoDeductions: StockAllocationFifoDeduction[];
+      }
+    >();
+
     for (const change of changes) {
+      const oldQty = change.item.approvedQty ?? change.item.allocatedQty;
+      const delta = change.newQty - oldQty;
+      let deductions = itemFifoDeductions(change.item);
+      let primary = change.item.productionBatchId;
+
+      if (delta < 0) {
+        const restored = await restoreAllocationItemFifo(
+          tx,
+          change.item,
+          Math.abs(delta),
+        );
+        kitchenRestored.push(...restored.restored);
+        deductions = restored.remaining;
+        primary = restored.primaryBatchId;
+      } else if (delta > 0) {
+        const [fifo] = await deductKitchenStockFifo(tx, [
+          { productId: change.item.productId, qty: delta },
+        ]);
+        if (fifo) {
+          kitchenDeducted.push({
+            productId: change.item.productId,
+            productName: change.item.productName,
+            requestedQty: delta,
+            deductions: fifo.deductions,
+            primaryBatchId: fifo.primaryBatchId,
+            totalDeducted: fifo.totalDeducted,
+            shortfall: fifo.shortfall,
+          });
+          deductions = mergeFifoDeductions(deductions, fifo.deductions);
+          primary = deductions[0]?.batchId ?? fifo.primaryBatchId ?? primary;
+        }
+      }
+      fifoByProduct.set(change.item.productId, {
+        primaryBatchId: primary,
+        fifoDeductions: deductions,
+      });
+    }
+
+    for (const change of changes) {
+      const fifo = fifoByProduct.get(change.item.productId);
       await tx
         .update(shiftStock)
         .set({
@@ -680,7 +915,11 @@ export async function resolveAllocationDiscrepancy(
 
       await tx
         .update(stockAllocationItems)
-        .set({ approvedQty: change.newQty })
+        .set({
+          approvedQty: change.newQty,
+          productionBatchId: fifo?.primaryBatchId ?? null,
+          fifoDeductions: fifo?.fifoDeductions ?? [],
+        })
         .where(eq(stockAllocationItems.id, change.item.id));
     }
 
@@ -736,6 +975,8 @@ export async function resolveAllocationDiscrepancy(
             restockedQty: change.newRestockedQty,
             totalQty: change.newOpeningStock + change.newRestockedQty,
           })),
+          kitchenRestored,
+          kitchenDeducted,
         },
       },
       tx,
@@ -950,6 +1191,8 @@ export async function correctStockAllocation(
       newOpeningStock: number;
       newRestockedQty: number;
       deleteStockId: string | null;
+      nextDeductions?: StockAllocationFifoDeduction[];
+      nextPrimaryBatchId?: string | null;
     };
 
     const changedPlans: ChangedItemPlan[] = [];
@@ -1115,30 +1358,23 @@ export async function correctStockAllocation(
       shortfall: number;
     }[] = [];
 
-    const newItemBatchIds = new Map<string, string | null>();
     const deductPlans: { plan: ChangedItemPlan; qty: number }[] = [];
 
     for (const plan of changedPlans) {
       if (plan.kind === "existing" && plan.existingItem) {
-        if (plan.existingItem.productionBatchId) {
-          if (plan.delta < 0) {
-            const restored = await restoreKitchenBatchQty(
-              tx,
-              plan.existingItem.productionBatchId,
-              Math.abs(plan.delta),
-            );
-            if (restored) {
-              kitchenRestored.push({
-                productId: plan.productId,
-                productName: plan.productName,
-                batchId: restored.id,
-                batchCode: restored.batchCode,
-                restoredQty: restored.addedQty,
-              });
-            }
-          } else if (plan.delta > 0) {
-            deductPlans.push({ plan, qty: plan.delta });
-          }
+        const existingDeductions = itemFifoDeductions(plan.existingItem);
+        if (plan.delta < 0) {
+          const restored = await restoreAllocationItemFifo(
+            tx,
+            plan.existingItem,
+            Math.abs(plan.delta),
+          );
+          kitchenRestored.push(...restored.restored);
+          plan.nextDeductions = restored.remaining;
+          plan.nextPrimaryBatchId = restored.primaryBatchId;
+        } else if (plan.delta > 0) {
+          plan.nextDeductions = existingDeductions;
+          deductPlans.push({ plan, qty: plan.delta });
         }
       } else if (plan.kind === "new" && plan.newQty > 0) {
         deductPlans.push({ plan, qty: plan.newQty });
@@ -1161,7 +1397,19 @@ export async function correctStockAllocation(
         shortfall: fifo.shortfall,
       });
       if (plan.kind === "new") {
-        newItemBatchIds.set(plan.productId, fifo.primaryBatchId);
+        plan.nextDeductions = fifo.deductions;
+        plan.nextPrimaryBatchId = fifo.primaryBatchId;
+      } else if (plan.kind === "existing") {
+        const merged = mergeFifoDeductions(
+          plan.nextDeductions ?? [],
+          fifo.deductions,
+        );
+        plan.nextDeductions = merged;
+        plan.nextPrimaryBatchId =
+          merged[0]?.batchId ??
+          fifo.primaryBatchId ??
+          plan.existingItem?.productionBatchId ??
+          null;
       }
     }
 
@@ -1206,13 +1454,22 @@ export async function correctStockAllocation(
       if (plan.kind === "existing" && plan.existingItem) {
         await tx
           .update(stockAllocationItems)
-          .set({ approvedQty: plan.newQty })
+          .set({
+            approvedQty: plan.newQty,
+            productionBatchId:
+              plan.nextPrimaryBatchId !== undefined
+                ? plan.nextPrimaryBatchId
+                : plan.existingItem.productionBatchId,
+            fifoDeductions:
+              plan.nextDeductions ?? itemFifoDeductions(plan.existingItem),
+          })
           .where(eq(stockAllocationItems.id, plan.existingItem.id));
       } else if (plan.kind === "new" && plan.newQty > 0) {
         await tx.insert(stockAllocationItems).values({
           allocationId,
           productId: plan.productId,
-          productionBatchId: newItemBatchIds.get(plan.productId) ?? null,
+          productionBatchId: plan.nextPrimaryBatchId ?? null,
+          fifoDeductions: plan.nextDeductions ?? [],
           productName: plan.productName,
           unitPrice: plan.unitPrice,
           unitHpp: plan.unitHpp,
@@ -1298,6 +1555,8 @@ export async function correctStockAllocation(
           shiftId: allocation.shiftId,
           shiftStatus: shift.status,
           items: beforeItems,
+          kitchenRestored: [],
+          kitchenDeducted: [],
         },
         after: {
           status: allocation.status,

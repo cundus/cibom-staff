@@ -240,7 +240,32 @@ export async function sendRestockAllocation(
       );
     }
 
-    const requestId = input.requestId ?? null;
+    let requestId = input.requestId ?? null;
+    if (!requestId) {
+      // Kirim langsung tanpa requestId tetap ditautkan ke request PENDING bila
+      // hanya ada satu, supaya request tidak tertinggal dan dikirim dua kali.
+      const pendingRequests = await tx
+        .select({ id: restockRequests.id })
+        .from(restockRequests)
+        .where(
+          and(
+            eq(restockRequests.shiftId, shiftId),
+            eq(restockRequests.status, "PENDING"),
+          ),
+        )
+        .orderBy(asc(restockRequests.createdAt))
+        .for("update")
+        .limit(2);
+      if (pendingRequests.length > 1) {
+        throw new ServiceError(
+          "Ada beberapa request restock yang masih menunggu. Kirim dari salah satu request agar tidak dobel.",
+          409,
+        );
+      }
+      if (pendingRequests.length === 1) {
+        requestId = pendingRequests[0].id;
+      }
+    }
     if (requestId) {
       const [request] = await tx
         .select()

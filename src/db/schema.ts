@@ -1125,6 +1125,11 @@ export const stockAllocations = pgTable(
   ],
 );
 
+export type StockAllocationFifoDeduction = {
+  batchId: string;
+  qty: number;
+};
+
 export const stockAllocationItems = pgTable(
   "stock_allocation_items",
   {
@@ -1140,6 +1145,14 @@ export const stockAllocationItems = pgTable(
       () => productionBatches.id,
       { onDelete: "set null" },
     ),
+    /**
+     * Rincian pemotongan FIFO per batch untuk alokasi ini. Dipertahankan agar
+     * pembatalan/koreksi bisa mengembalikan qty ke batch asal yang benar.
+     */
+    fifoDeductions: jsonb("fifo_deductions")
+      .$type<StockAllocationFifoDeduction[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
     /** Snapshot nama & harga saat alokasi dibuat. */
     productName: text("product_name").notNull(),
     unitPrice: integer("unit_price").notNull(),
