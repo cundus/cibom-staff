@@ -22,8 +22,10 @@ import {
   rawMaterialPurchaseItems,
   rawMaterialPurchases,
   rawMaterials,
+  restockMaterialItems,
   shiftExpenses,
   shifts,
+  stockAllocations,
   transactionItems,
   transactions,
   users,
@@ -381,8 +383,30 @@ export async function getConsumablesReport(
   if (unitId) {
     deliveryWhere.push(branchUnitCondition(outletRequests.branchId, unitId));
   }
+  const restockDeliveryWhere: SQL[] = [
+    eq(stockAllocations.type, "RESTOCK"),
+    inArray(stockAllocations.status, [
+      "PENDING",
+      "RECEIVED",
+      "DISCREPANCY",
+      "RESOLVED",
+    ]),
+    gte(stockAllocations.createdAt, from),
+    lte(stockAllocations.createdAt, to),
+  ];
+  if (unitId) {
+    restockDeliveryWhere.push(
+      branchUnitCondition(stockAllocations.branchId, unitId),
+    );
+  }
 
-  const [salesRows, deliveryRows, supplies, expenseRows] = await Promise.all([
+  const [
+    salesRows,
+    deliveryRows,
+    restockDeliveryRows,
+    supplies,
+    expenseRows,
+  ] = await Promise.all([
     db
       .select({
         branchId: transactions.branchId,
@@ -410,6 +434,21 @@ export async function getConsumablesReport(
       )
       .where(and(...deliveryWhere))
       .groupBy(outletRequests.branchId),
+    db
+      .select({
+        branchId: stockAllocations.branchId,
+        amount:
+          sql<number>`coalesce(sum(round(coalesce(${restockMaterialItems.finalQty}, ${restockMaterialItems.sentQty})::numeric * ${restockMaterialItems.unitCostCents} / 100)), 0)`.mapWith(
+            Number,
+          ),
+      })
+      .from(restockMaterialItems)
+      .innerJoin(
+        stockAllocations,
+        eq(stockAllocations.id, restockMaterialItems.allocationId),
+      )
+      .where(and(...restockDeliveryWhere))
+      .groupBy(stockAllocations.branchId),
     getSupplyExpenses({
       fromKey: filters.fromKey,
       toKey: filters.toKey,
@@ -452,9 +491,14 @@ export async function getConsumablesReport(
     salesRows.map((row) => [row.branchId, row.itemsSold]),
   );
 
-  const consumableByBranch = new Map(
-    deliveryRows.map((row) => [row.branchId, row.amount]),
-  );
+  const consumableByBranch = new Map<string, number>();
+  for (const row of [...deliveryRows, ...restockDeliveryRows]) {
+    if (!row.branchId) continue;
+    consumableByBranch.set(
+      row.branchId,
+      (consumableByBranch.get(row.branchId) ?? 0) + row.amount,
+    );
+  }
   const byCategory = new Map<string, ConsumableExpenseCategory>();
   for (const row of expenseRows) {
     consumableByBranch.set(

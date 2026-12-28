@@ -568,43 +568,79 @@ const optionalRestockNote = z.preprocess(
   z.string().trim().max(300, "Catatan maksimal 300 karakter").optional(),
 );
 
-/** Staff meminta restock produk selama shift berjalan (H05). */
-export const restockRequestCreateSchema = z.object({
-  items: z
-    .array(
-      z.object({
-        productId: z.uuid("Produk tidak valid"),
-        requestedQty: z
-          .number()
-          .int("Jumlah harus bilangan bulat")
-          .min(1, "Jumlah minimal 1")
-          .max(100_000, "Jumlah terlalu banyak"),
-      }),
-    )
-    .min(1, "Pilih minimal satu produk")
-    .max(100, "Maksimal 100 produk per request"),
-  note: optionalRestockNote,
-});
+/** Staff meminta restock produk/barang pendukung selama shift berjalan (H05). */
+export const restockRequestCreateSchema = z
+  .object({
+    items: z
+      .array(
+        z.object({
+          productId: z.uuid("Produk tidak valid"),
+          requestedQty: z
+            .number()
+            .int("Jumlah harus bilangan bulat")
+            .min(1, "Jumlah minimal 1")
+            .max(100_000, "Jumlah terlalu banyak"),
+        }),
+      )
+      .max(100, "Maksimal 100 produk per request")
+      .default([]),
+    materials: z
+      .array(
+        z.object({
+          rawMaterialId: z.uuid("Barang tidak valid"),
+          requestedQty: z
+            .number()
+            .int("Jumlah harus bilangan bulat")
+            .min(1, "Jumlah minimal 1")
+            .max(100_000, "Jumlah terlalu banyak"),
+        }),
+      )
+      .max(100, "Maksimal 100 barang per request")
+      .default([]),
+    note: optionalRestockNote,
+  })
+  .refine((value) => value.items.length + value.materials.length > 0, {
+    message: "Pilih minimal satu produk atau barang pendukung",
+    path: ["items"],
+  });
 
 /** Admin mengirim alokasi restock ke shift yang sedang OPEN (H05). */
-export const restockSendSchema = z.object({
-  items: z
-    .array(
-      z.object({
-        productId: z.uuid("Produk tidak valid"),
-        allocatedQty: z
-          .number()
-          .int("Jumlah harus bilangan bulat")
-          .min(1, "Jumlah minimal 1")
-          .max(100_000, "Jumlah terlalu banyak"),
-      }),
-    )
-    .min(1, "Pilih minimal satu produk")
-    .max(100, "Maksimal 100 produk per kiriman"),
-  note: optionalRestockNote,
-  /** Bila kiriman ini menjawab request staff, sertakan id request-nya. */
-  requestId: z.uuid("Request restock tidak valid").optional(),
-});
+export const restockSendSchema = z
+  .object({
+    items: z
+      .array(
+        z.object({
+          productId: z.uuid("Produk tidak valid"),
+          allocatedQty: z
+            .number()
+            .int("Jumlah harus bilangan bulat")
+            .min(1, "Jumlah minimal 1")
+            .max(100_000, "Jumlah terlalu banyak"),
+        }),
+      )
+      .max(100, "Maksimal 100 produk per kiriman")
+      .default([]),
+    materials: z
+      .array(
+        z.object({
+          rawMaterialId: z.uuid("Barang tidak valid"),
+          allocatedQty: z
+            .number()
+            .int("Jumlah harus bilangan bulat")
+            .min(1, "Jumlah minimal 1")
+            .max(100_000, "Jumlah terlalu banyak"),
+        }),
+      )
+      .max(100, "Maksimal 100 barang per kiriman")
+      .default([]),
+    note: optionalRestockNote,
+    /** Bila kiriman ini menjawab request staff, sertakan id request-nya. */
+    requestId: z.uuid("Request restock tidak valid").optional(),
+  })
+  .refine((value) => value.items.length + value.materials.length > 0, {
+    message: "Tambahkan minimal satu produk atau barang pendukung",
+    path: ["items"],
+  });
 
 /** Admin menolak request restock; alasan wajib dan tercatat di audit. */
 export const restockRejectSchema = z.object({ reason: reversalReason });
@@ -628,6 +664,24 @@ export const restockConfirmSchema = z.object({
       }),
     )
     .max(100, "Maksimal 100 produk")
+    .optional(),
+  materialDiscrepancies: z
+    .array(
+      z.object({
+        rawMaterialId: z.uuid("Barang tidak valid"),
+        reportedQty: z
+          .number()
+          .int("Jumlah fisik harus bilangan bulat")
+          .min(0, "Jumlah fisik tidak boleh negatif")
+          .max(100_000),
+        note: z
+          .string()
+          .trim()
+          .max(200, "Catatan maksimal 200 karakter")
+          .optional(),
+      }),
+    )
+    .max(100, "Maksimal 100 barang")
     .optional(),
 });
 

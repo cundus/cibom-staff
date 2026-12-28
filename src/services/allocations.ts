@@ -5,6 +5,7 @@ import {
   branches,
   businessUnits,
   products,
+  restockMaterialItems,
   shiftStock,
   shifts,
   stockAllocationItems,
@@ -36,6 +37,10 @@ import {
   deductKitchenStockFifo,
   restoreKitchenBatchQty,
 } from "./production-batches";
+import {
+  lockWarehouseMaterials,
+  moveWarehouseMaterial,
+} from "./warehouse-stock";
 
 type CreateAllocationInput = z.infer<typeof stockAllocationCreateSchema>;
 type OverrideAllocationInput = z.infer<typeof stockAllocationOverrideSchema>;
@@ -674,6 +679,42 @@ export async function cancelStockAllocationTx(
     restoredBatches.push(...restored.restored);
   }
 
+  // Barang pendukung pada restock juga dikembalikan ke stok gudang.
+  const materialItems = await tx
+    .select()
+    .from(restockMaterialItems)
+    .where(eq(restockMaterialItems.allocationId, id))
+    .for("update");
+  const lockedMaterials = await lockWarehouseMaterials(
+    tx,
+    materialItems.map((item) => item.rawMaterialId),
+  );
+  const restoredMaterials: {
+    rawMaterialId: string;
+    materialName: string;
+    restoredQty: number;
+  }[] = [];
+  for (const item of materialItems) {
+    const material = lockedMaterials.get(item.rawMaterialId);
+    if (!material) continue;
+    const qtyToRestore = item.sentQty - (item.finalQty ?? 0);
+    if (qtyToRestore <= 0) continue;
+    await moveWarehouseMaterial(tx, {
+      material,
+      qtyDelta: qtyToRestore,
+      unitCostCents: item.unitCostCents,
+      referenceType: "RESTOCK",
+      referenceId: id,
+      note: reason,
+      actorId,
+    });
+    restoredMaterials.push({
+      rawMaterialId: item.rawMaterialId,
+      materialName: item.materialName,
+      restoredQty: qtyToRestore,
+    });
+  }
+
   const cancelledAt = new Date();
   await tx
     .update(stockAllocations)
@@ -706,6 +747,7 @@ export async function cancelStockAllocationTx(
         resolvedAt: cancelledAt.toISOString(),
         resolvedById: actorId,
         fifoRestored: restoredBatches,
+        materialsRestored: restoredMaterials,
       },
     },
     tx,
@@ -765,7 +807,12 @@ export async function resolveAllocationDiscrepancy(
       .from(stockAllocationItems)
       .where(eq(stockAllocationItems.allocationId, allocationId))
       .for("update");
-    if (items.length === 0) {
+    const materialItems = await tx
+      .select()
+      .from(restockMaterialItems)
+      .where(eq(restockMaterialItems.allocationId, allocationId))
+      .for("update");
+    if (items.length === 0 && materialItems.length === 0) {
       throw new ServiceError("Alokasi ini tidak memiliki item stok.", 409);
     }
 
@@ -923,13 +970,63 @@ export async function resolveAllocationDiscrepancy(
         .where(eq(stockAllocationItems.id, change.item.id));
     }
 
-    const resolvedAt = new Date();
     const resolveNote =
       input.note ??
       (input.decision === "APPROVE_STAFF"
         ? "Menyetujui angka fisik staf"
         : "Mempertahankan angka admin");
 
+    const materialChanges = materialItems.map((item) => {
+      const newQty =
+        input.decision === "APPROVE_STAFF"
+          ? (item.reportedQty ?? item.sentQty)
+          : item.sentQty;
+      return { item, newQty, warehouseDelta: item.sentQty - newQty };
+    });
+    const lockedMaterials = await lockWarehouseMaterials(
+      tx,
+      materialChanges
+        .filter((change) => change.warehouseDelta !== 0)
+        .map((change) => change.item.rawMaterialId),
+    );
+    const warehouseAdjusted: {
+      rawMaterialId: string;
+      materialName: string;
+      sentQty: number;
+      reportedQty: number | null;
+      finalQty: number;
+      qtyDelta: number;
+    }[] = [];
+    for (const change of materialChanges) {
+      await tx
+        .update(restockMaterialItems)
+        .set({ finalQty: change.newQty })
+        .where(eq(restockMaterialItems.id, change.item.id));
+      if (change.warehouseDelta !== 0) {
+        const material = lockedMaterials.get(change.item.rawMaterialId);
+        if (material) {
+          await moveWarehouseMaterial(tx, {
+            material,
+            qtyDelta: change.warehouseDelta,
+            unitCostCents: change.item.unitCostCents,
+            referenceType: "RESTOCK",
+            referenceId: allocationId,
+            note: resolveNote,
+            actorId,
+          });
+          warehouseAdjusted.push({
+            rawMaterialId: change.item.rawMaterialId,
+            materialName: change.item.materialName,
+            sentQty: change.item.sentQty,
+            reportedQty: change.item.reportedQty,
+            finalQty: change.newQty,
+            qtyDelta: change.warehouseDelta,
+          });
+        }
+      }
+    }
+
+    const resolvedAt = new Date();
     await tx
       .update(stockAllocations)
       .set({
@@ -960,6 +1057,12 @@ export async function resolveAllocationDiscrepancy(
             openingStock: change.stock.openingStock,
             restockedQty: change.stock.restockedQty,
           })),
+          materials: materialChanges.map((change) => ({
+            rawMaterialId: change.item.rawMaterialId,
+            materialName: change.item.materialName,
+            sentQty: change.item.sentQty,
+            reportedQty: change.item.reportedQty,
+          })),
         },
         after: {
           status: "RESOLVED",
@@ -975,8 +1078,14 @@ export async function resolveAllocationDiscrepancy(
             restockedQty: change.newRestockedQty,
             totalQty: change.newOpeningStock + change.newRestockedQty,
           })),
+          materials: materialChanges.map((change) => ({
+            rawMaterialId: change.item.rawMaterialId,
+            materialName: change.item.materialName,
+            finalQty: change.newQty,
+          })),
           kitchenRestored,
           kitchenDeducted,
+          warehouseAdjusted,
         },
       },
       tx,
@@ -993,6 +1102,11 @@ export async function resolveAllocationDiscrepancy(
         productName: change.item.productName,
         approvedQty: change.newQty,
         totalQty: change.newOpeningStock + change.newRestockedQty,
+      })),
+      materials: materialChanges.map((change) => ({
+        rawMaterialId: change.item.rawMaterialId,
+        materialName: change.item.materialName,
+        finalQty: change.newQty,
       })),
     };
   });

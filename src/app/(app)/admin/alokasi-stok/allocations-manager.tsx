@@ -25,16 +25,24 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
 import { PageHeader } from "@/components/ui/page-header";
+import { MaterialQtyEditor } from "@/components/material-qty-editor";
 import { ProductQtyEditor, QtyStepper } from "@/components/product-qty-editor";
 import { filterProductsForBusinessUnit } from "@/lib/business-units";
 import { apiRequest } from "@/lib/client-api";
-import { cn, formatDate, formatNumber, formatTime } from "@/lib/format";
+import {
+  cn,
+  formatDate,
+  formatNumber,
+  formatTime,
+} from "@/lib/format";
+import { formatOutletQty, outletUnit } from "@/lib/inventory";
 import type {
   AllocationAdminRow,
   AllocationDetail,
   AllocationStatus,
   PreviousAllocation,
 } from "@/queries/allocations";
+import type { OutletMaterial } from "@/queries/outlet-requests";
 import type {
   OpenShiftRestockOption,
   PendingRestockRequestRow,
@@ -78,6 +86,7 @@ type AllocationsManagerProps = {
   branches: BranchOption[];
   staff: StaffOption[];
   products: ProductOption[];
+  materials: OutletMaterial[];
   kitchenStockMap: KitchenStockMap;
 };
 
@@ -188,6 +197,7 @@ export function AllocationsManager({
   branches,
   staff,
   products,
+  materials,
   kitchenStockMap,
 }: AllocationsManagerProps) {
   const router = useRouter();
@@ -589,6 +599,9 @@ export function AllocationsManager({
   const [sendRequestId, setSendRequestId] = useState<string | null>(null);
   const [sendNote, setSendNote] = useState("");
   const [sendQty, setSendQty] = useState<Record<string, number>>({});
+  const [sendMaterialQty, setSendMaterialQty] = useState<
+    Record<string, number>
+  >({});
   const [sendError, setSendError] = useState<string | null>(null);
   const [sendSaving, setSendSaving] = useState(false);
 
@@ -601,6 +614,7 @@ export function AllocationsManager({
     setSendRequestId(null);
     setSendNote("");
     setSendQty({});
+    setSendMaterialQty({});
     setSendError(null);
     setSendOpen(true);
   }
@@ -617,10 +631,25 @@ export function AllocationsManager({
         qty[item.productId] = item.requestedQty;
       }
     }
+    const activeMaterialIds = new Set(
+      filterProductsForBusinessUnit(materials, row.businessUnitId).map(
+        (material) => material.id,
+      ),
+    );
+    const materialQty: Record<string, number> = {};
+    for (const material of row.materials) {
+      if (!activeMaterialIds.has(material.rawMaterialId)) continue;
+      const unit = outletUnit(material);
+      materialQty[material.rawMaterialId] = Math.max(
+        1,
+        Math.floor(material.requestedQty / unit.factor),
+      );
+    }
     setSendShiftId(row.shiftId);
     setSendRequestId(row.id);
     setSendNote("");
     setSendQty(qty);
+    setSendMaterialQty(materialQty);
     setSendError(null);
     setSendOpen(true);
   }
@@ -634,6 +663,14 @@ export function AllocationsManager({
         sendShift?.businessUnitId ?? null,
       ),
     [products, sendShift?.businessUnitId],
+  );
+  const sendMaterials = useMemo(
+    () =>
+      filterProductsForBusinessUnit(
+        materials,
+        sendShift?.businessUnitId ?? null,
+      ),
+    [materials, sendShift?.businessUnitId],
   );
 
   /** Ganti shift tujuan & bersihkan produk yang tidak cocok unit usahanya. */
@@ -654,6 +691,18 @@ export function AllocationsManager({
         ),
       ),
     );
+    const allowedMaterialIds = new Set(
+      filterProductsForBusinessUnit(materials, nextShift.businessUnitId).map(
+        (material) => material.id,
+      ),
+    );
+    setSendMaterialQty((current) =>
+      Object.fromEntries(
+        Object.entries(current).filter(([rawMaterialId]) =>
+          allowedMaterialIds.has(rawMaterialId),
+        ),
+      ),
+    );
   }
 
   const sendItems = useMemo(
@@ -667,6 +716,21 @@ export function AllocationsManager({
     (sum, item) => sum + item.allocatedQty,
     0,
   );
+  const sendMaterialItems = useMemo(
+    () =>
+      sendMaterials.flatMap((material) => {
+        const displayQty = sendMaterialQty[material.id] ?? 0;
+        if (displayQty <= 0) return [];
+        return [
+          {
+            rawMaterialId: material.id,
+            allocatedQty: displayQty * outletUnit(material).factor,
+          },
+        ];
+      }),
+    [sendMaterials, sendMaterialQty],
+  );
+  const sendMaterialCount = sendMaterialItems.length;
 
   async function submitSend(event: React.FormEvent) {
     event.preventDefault();
@@ -675,8 +739,10 @@ export function AllocationsManager({
       setSendError("Pilih shift yang sedang berjalan.");
       return;
     }
-    if (sendItems.length === 0) {
-      setSendError("Tambahkan minimal satu produk dengan jumlah di atas 0.");
+    if (sendItems.length === 0 && sendMaterialItems.length === 0) {
+      setSendError(
+        "Tambahkan minimal satu produk atau barang pendukung dengan jumlah di atas 0.",
+      );
       return;
     }
 
@@ -687,6 +753,7 @@ export function AllocationsManager({
         method: "POST",
         json: {
           items: sendItems,
+          materials: sendMaterialItems,
           note: sendNote.trim() || undefined,
           requestId: sendRequestId ?? undefined,
         },
@@ -1121,6 +1188,15 @@ export function AllocationsManager({
                       {item.productName} ×{item.requestedQty}
                     </span>
                   ))}
+                  {row.materials.map((material) => (
+                    <span
+                      key={material.rawMaterialId}
+                      className="rounded-full border border-sun/30 bg-sun-soft px-2 py-0.5 text-xs font-semibold text-[#8a6107]"
+                    >
+                      {material.materialName} ·{" "}
+                      {formatOutletQty(material.requestedQty, material)}
+                    </span>
+                  ))}
                 </div>
               </div>
             ))}
@@ -1235,7 +1311,11 @@ export function AllocationsManager({
                         {allocationDateLabel(row.allocationDate)}
                       </p>
                       <p className="mt-0.5 text-xs text-muted-foreground">
-                        {row.activeItemCount ?? row.itemCount} produk ·{" "}
+                        {row.activeItemCount ?? row.itemCount} produk
+                        {row.materialCount > 0
+                          ? ` + ${row.materialCount} barang`
+                          : ""}{" "}
+                        ·{" "}
                         {formatNumber(
                           row.totalEffectiveQty ?? row.totalAllocatedQty,
                         )}{" "}
@@ -1297,6 +1377,9 @@ export function AllocationsManager({
                       <td className="px-4 py-3 whitespace-nowrap">
                         <span className="font-semibold text-ink">
                           {row.activeItemCount ?? row.itemCount} produk
+                          {row.materialCount > 0
+                            ? ` + ${row.materialCount} barang`
+                            : ""}
                         </span>
                         <span className="block text-xs text-muted-foreground">
                           {formatNumber(
@@ -1731,7 +1814,7 @@ export function AllocationsManager({
           if (!sendSaving) setSendOpen(false);
         }}
         title={sendRequestId ? "Kirim restock dari request" : "Kirim restock langsung"}
-        description="Kirim tambahan stok ke shift yang sedang berjalan. Qty bisa diubah sebelum dikirim."
+        description="Kirim tambahan produk dan barang pendukung ke shift yang sedang berjalan. Qty bisa diubah sebelum dikirim."
         size="lg"
         footer={
           <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
@@ -1750,7 +1833,9 @@ export function AllocationsManager({
               loading={sendSaving}
             >
               <Send className="size-4" />
-              Kirim ({sendItems.length} produk · {formatNumber(sendTotalPcs)} pcs)
+              Kirim ({sendItems.length} produk
+              {sendMaterialCount > 0 ? ` + ${sendMaterialCount} barang` : ""} ·{" "}
+              {formatNumber(sendTotalPcs)} pcs)
             </Button>
           </div>
         }
@@ -1818,6 +1903,27 @@ export function AllocationsManager({
             />
           </div>
 
+          <div>
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <p className="text-sm font-bold text-ink">
+                Qty barang pendukung
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {sendMaterialCount} barang dipilih
+              </p>
+            </div>
+            <MaterialQtyEditor
+              materials={sendMaterials}
+              qty={sendMaterialQty}
+              onQtyChange={(rawMaterialId, value) =>
+                setSendMaterialQty((current) => ({
+                  ...current,
+                  [rawMaterialId]: value,
+                }))
+              }
+            />
+          </div>
+
           {sendError ? (
             <div className="flex items-start gap-2 rounded-xl bg-berry-soft px-3 py-2.5 text-sm leading-relaxed text-berry">
               <CircleAlert className="mt-0.5 size-4 shrink-0" />
@@ -1869,9 +1975,15 @@ export function AllocationsManager({
                 {rejectTarget.staffName} · {rejectTarget.branchName}
               </p>
               <p className="mt-0.5 text-xs text-muted-foreground">
-                {rejectTarget.items
-                  .map((item) => `${item.productName} ×${item.requestedQty}`)
-                  .join(", ")}
+                {[
+                  ...rejectTarget.items.map(
+                    (item) => `${item.productName} ×${item.requestedQty}`,
+                  ),
+                  ...rejectTarget.materials.map(
+                    (material) =>
+                      `${material.materialName} ${formatOutletQty(material.requestedQty, material)}`,
+                  ),
+                ].join(", ")}
               </p>
             </div>
           ) : null}
@@ -2047,6 +2159,64 @@ export function AllocationsManager({
                 );
               })}
             </div>
+
+            {resolveDetail.materials.length > 0 ? (
+              <div className="space-y-2">
+                <p className="text-sm font-bold text-ink">
+                  Barang pendukung
+                </p>
+                <div className="overflow-x-auto rounded-xl border border-line bg-white">
+                  <table className="w-full min-w-[420px] text-left text-sm">
+                    <thead>
+                      <tr className="border-b border-line text-xs font-bold tracking-wide text-muted-foreground uppercase">
+                        <th className="py-2 pr-3 pl-3">Barang</th>
+                        <th className="px-3 py-2 text-right">Dikirim</th>
+                        <th className="px-3 py-2 text-right">Lapor Staff</th>
+                        <th className="px-3 py-2 text-right">Selisih</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-line/70">
+                      {resolveDetail.materials.map((material) => {
+                        const diff =
+                          material.reportedQty === null
+                            ? null
+                            : material.reportedQty - material.sentQty;
+                        return (
+                          <tr key={material.id}>
+                            <td className="py-2 pr-3 pl-3 font-medium text-ink">
+                              {material.materialName}
+                            </td>
+                            <td className="px-3 py-2 text-right">
+                              {formatOutletQty(material.sentQty, material)}
+                            </td>
+                            <td className="px-3 py-2 text-right font-semibold">
+                              {material.reportedQty === null
+                                ? "—"
+                                : formatOutletQty(
+                                    material.reportedQty,
+                                    material,
+                                  )}
+                            </td>
+                            <td
+                              className={cn(
+                                "px-3 py-2 text-right font-bold",
+                                diff === null || diff === 0
+                                  ? "text-muted-foreground"
+                                  : "text-berry",
+                              )}
+                            >
+                              {diff === null
+                                ? "—"
+                                : `${diff > 0 ? "+" : ""}${diff} ${material.usageUnit}`}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ) : null}
 
             <Field label="Catatan resolusi" htmlFor="resolve-note" optional>
               <Textarea

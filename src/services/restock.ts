@@ -5,12 +5,15 @@ import {
   branches,
   businessUnits,
   products,
+  rawMaterials,
+  restockMaterialItems,
   restockRequests,
   shiftStock,
   shifts,
   stockAllocationItems,
   stockAllocations,
 } from "@/db/schema";
+import { isProductAllowedForBusinessUnit } from "@/lib/business-units";
 import { jakartaDateKey } from "@/lib/format";
 import type {
   restockConfirmSchema,
@@ -31,6 +34,10 @@ import {
 } from "./business-unit-products";
 import { ServiceError } from "./errors";
 import { deductKitchenStockFifo } from "./production-batches";
+import {
+  lockWarehouseMaterials,
+  moveWarehouseMaterial,
+} from "./warehouse-stock";
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type RestockRequestInput = z.infer<typeof restockRequestCreateSchema>;
@@ -81,6 +88,7 @@ async function loadRestockProducts(
       items: "Gabungkan jumlah produk yang sama",
     });
   }
+  if (uniqueIds.length === 0) return [];
 
   const rows = await tx
     .select({
@@ -130,9 +138,84 @@ async function loadRestockProducts(
 }
 
 /**
+ * Ambil snapshot barang pendukung (bukan bahan khusus dapur) yang boleh
+ * dikirim ke gerobak dan sesuai unit usaha cabang.
+ */
+async function loadRestockMaterials(
+  tx: Transaction,
+  items: { rawMaterialId: string }[],
+  target?: ShiftBranchUnit,
+) {
+  const uniqueIds = [...new Set(items.map((item) => item.rawMaterialId))];
+  if (uniqueIds.length !== items.length) {
+    throw new ServiceError("Ada barang yang dipilih lebih dari sekali.", 400, {
+      materials: "Gabungkan jumlah barang yang sama",
+    });
+  }
+  if (uniqueIds.length === 0) return [];
+
+  const rows = await tx
+    .select({
+      id: rawMaterials.id,
+      name: rawMaterials.name,
+      category: rawMaterials.category,
+      purchaseUnit: rawMaterials.purchaseUnit,
+      usageUnit: rawMaterials.usageUnit,
+      conversionFactor: rawMaterials.conversionFactor,
+      businessUnitId: rawMaterials.businessUnitId,
+      usedIn: rawMaterials.usedIn,
+      isActive: rawMaterials.isActive,
+      isComplete: rawMaterials.isComplete,
+      stockQty: rawMaterials.stockQty,
+      avgUnitCostCents: rawMaterials.avgUnitCostCents,
+    })
+    .from(rawMaterials)
+    .where(inArray(rawMaterials.id, uniqueIds));
+
+  if (rows.length !== uniqueIds.length) {
+    throw new ServiceError(
+      "Sebagian barang tidak ditemukan, nonaktif, atau datanya belum lengkap.",
+      400,
+      { materials: "Muat ulang halaman lalu coba lagi" },
+    );
+  }
+
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  return items.map((item) => {
+    const material = byId.get(item.rawMaterialId)!;
+    if (!material.isActive || !material.isComplete) {
+      throw new ServiceError(
+        `${material.name} tidak aktif atau datanya belum lengkap.`,
+        400,
+        { materials: "Pilih barang lain" },
+      );
+    }
+    if (material.usedIn === "KITCHEN") {
+      throw new ServiceError(
+        `${material.name} hanya untuk dapur dan tidak bisa dikirim ke gerobak.`,
+        400,
+      );
+    }
+    if (
+      target?.businessUnitId &&
+      !isProductAllowedForBusinessUnit(
+        material.businessUnitId,
+        target.businessUnitId,
+      )
+    ) {
+      throw new ServiceError(
+        `${material.name} bukan barang untuk gerobak cabang ini.`,
+        400,
+      );
+    }
+    return material;
+  });
+}
+
+/**
  * Staff meminta restock selama shift OPEN yang diikutinya (arah 1, H05). Item
- * disimpan sebagai JSONB snapshot nama produk agar admin melihat nama yang
- * sama walau master berubah.
+ * disimpan sebagai JSONB snapshot agar admin melihat nama yang sama walau
+ * master berubah.
  */
 export async function createRestockRequest(
   shiftId: string,
@@ -154,10 +237,25 @@ export async function createRestockRequest(
       input.items,
       branchUnit,
     );
+    const materialRows = await loadRestockMaterials(
+      tx,
+      input.materials,
+      branchUnit,
+    );
     const items = productsSnapshot.map((product, index) => ({
       productId: product.productId,
       productName: product.productName,
       requestedQty: input.items[index].requestedQty,
+    }));
+    const materials = materialRows.map((material, index) => ({
+      rawMaterialId: material.id,
+      materialName: material.name,
+      category: material.category,
+      purchaseUnit: material.purchaseUnit,
+      usageUnit: material.usageUnit,
+      conversionFactor: material.conversionFactor,
+      businessUnitId: material.businessUnitId,
+      requestedQty: input.materials[index].requestedQty,
     }));
 
     const [request] = await tx
@@ -166,6 +264,7 @@ export async function createRestockRequest(
         shiftId,
         requestedById: staffId,
         items,
+        materials,
         note: input.note ?? null,
         status: "PENDING",
       })
@@ -189,8 +288,9 @@ export async function createRestockRequest(
           shiftId,
           status: request.status,
           note: request.note,
-          itemCount: items.length,
+          itemCount: items.length + materials.length,
           items,
+          materials,
         },
       },
       tx,
@@ -202,6 +302,7 @@ export async function createRestockRequest(
       status: request.status,
       note: request.note,
       items,
+      materials,
       createdAt: request.createdAt.toISOString(),
     };
   });
@@ -297,6 +398,11 @@ export async function sendRestockAllocation(
       input.items,
       branchUnit,
     );
+    const materialRows = await loadRestockMaterials(
+      tx,
+      input.materials,
+      branchUnit,
+    );
     // FIFO non-blocking: potong stok dapur yang tercatat, catat selisihnya.
     const fifoDeductions: {
       productId: string;
@@ -318,6 +424,7 @@ export async function sendRestockAllocation(
         qty: input.items[index].allocatedQty,
       })),
     );
+
     for (const [index, product] of productsSnapshot.entries()) {
       const allocatedQty = input.items[index].allocatedQty;
       const fifo = fifoPlans[index];
@@ -360,17 +467,56 @@ export async function sendRestockAllocation(
         createdAt: stockAllocations.createdAt,
       });
 
-    await tx.insert(stockAllocationItems).values(
-      items.map((item) => ({
-        allocationId: allocation.id,
-        productId: item.productId,
-        productionBatchId: item.productionBatchId,
-        productName: item.productName,
-        unitPrice: item.unitPrice,
-        unitHpp: item.unitHpp,
-        allocatedQty: item.allocatedQty,
-      })),
+    if (items.length > 0) {
+      await tx.insert(stockAllocationItems).values(
+        items.map((item) => ({
+          allocationId: allocation.id,
+          productId: item.productId,
+          productionBatchId: item.productionBatchId,
+          productName: item.productName,
+          unitPrice: item.unitPrice,
+          unitHpp: item.unitHpp,
+          allocatedQty: item.allocatedQty,
+        })),
+      );
+    }
+
+    const lockedMaterials = await lockWarehouseMaterials(
+      tx,
+      materialRows.map((material) => material.id),
     );
+    const materialItems = materialRows.map((material, index) => {
+      const locked = lockedMaterials.get(material.id)!;
+      return {
+        rawMaterialId: material.id,
+        materialName: material.name,
+        sentQty: input.materials[index].allocatedQty,
+        unitCostCents: locked.avgUnitCostCents,
+        material: locked,
+      };
+    });
+    for (const material of materialItems) {
+      await moveWarehouseMaterial(tx, {
+        material: material.material,
+        qtyDelta: -material.sentQty,
+        unitCostCents: material.unitCostCents,
+        referenceType: "RESTOCK",
+        referenceId: allocation.id,
+        note: input.note?.trim() || DEFAULT_SEND_REASON,
+        actorId: adminId,
+      });
+    }
+    if (materialItems.length > 0) {
+      await tx.insert(restockMaterialItems).values(
+        materialItems.map((material) => ({
+          allocationId: allocation.id,
+          rawMaterialId: material.rawMaterialId,
+          materialName: material.materialName,
+          sentQty: material.sentQty,
+          unitCostCents: material.unitCostCents,
+        })),
+      );
+    }
 
     const handledAt = new Date();
     if (requestId) {
@@ -402,12 +548,18 @@ export async function sendRestockAllocation(
           branchId: allocation.branchId,
           staffId: allocation.staffId,
           requestId,
-          itemCount: items.length,
+          itemCount: items.length + materialItems.length,
           items: items.map((item) => ({
             productId: item.productId,
             productName: item.productName,
             allocatedQty: item.allocatedQty,
             productionBatchId: item.productionBatchId,
+          })),
+          materials: materialItems.map((material) => ({
+            rawMaterialId: material.rawMaterialId,
+            materialName: material.materialName,
+            sentQty: material.sentQty,
+            unitCostCents: material.unitCostCents,
           })),
           fifoDeductions,
         },
@@ -426,7 +578,7 @@ export async function sendRestockAllocation(
       note: input.note ?? null,
       requestId,
       createdAt: allocation.createdAt.toISOString(),
-      itemCount: items.length,
+      itemCount: items.length + materialItems.length,
       items: items.map((item) => ({
         productId: item.productId,
         productName: item.productName,
@@ -434,6 +586,12 @@ export async function sendRestockAllocation(
         unitHpp: item.unitHpp,
         allocatedQty: item.allocatedQty,
         productionBatchId: item.productionBatchId,
+      })),
+      materials: materialItems.map((material) => ({
+        rawMaterialId: material.rawMaterialId,
+        materialName: material.materialName,
+        sentQty: material.sentQty,
+        unitCostCents: material.unitCostCents,
       })),
     };
   });
@@ -493,6 +651,7 @@ export async function rejectRestockRequest(
           shiftId: request.shiftId,
           note: request.note,
           items: request.items,
+          materials: request.materials,
         },
         after: {
           status: updated.status,
@@ -604,17 +763,24 @@ export async function confirmRestockAllocation(
       .from(stockAllocationItems)
       .where(eq(stockAllocationItems.allocationId, allocationId))
       .for("update");
-    if (items.length === 0) {
+    const materialItems = await tx
+      .select()
+      .from(restockMaterialItems)
+      .where(eq(restockMaterialItems.allocationId, allocationId))
+      .for("update");
+    if (items.length === 0 && materialItems.length === 0) {
       throw new ServiceError("Kiriman restock ini tidak memiliki item.", 409);
     }
 
     const branchUnit = await loadShiftBranchUnit(tx, shift.branchId);
-    await assertStoredProductsAllowedForBusinessUnit(
-      tx,
-      items,
-      branchUnit.businessUnitId,
-      branchUnit.businessUnitName,
-    );
+    if (items.length > 0) {
+      await assertStoredProductsAllowedForBusinessUnit(
+        tx,
+        items,
+        branchUnit.businessUnitId,
+        branchUnit.businessUnitName,
+      );
+    }
 
     const itemByProduct = new Map(items.map((item) => [item.productId, item]));
     const reportedByProduct = new Map<
@@ -643,11 +809,44 @@ export async function confirmRestockAllocation(
       });
     }
 
+    const materialByRawId = new Map(
+      materialItems.map((item) => [item.rawMaterialId, item]),
+    );
+    const reportedByMaterial = new Map<
+      string,
+      { reportedQty: number; note?: string }
+    >();
+    for (const discrepancy of input.materialDiscrepancies ?? []) {
+      const item = materialByRawId.get(discrepancy.rawMaterialId);
+      if (!item) {
+        throw new ServiceError(
+          "Ada barang pendukung yang dilaporkan selisih tetapi tidak termasuk kiriman ini.",
+          400,
+          { materialDiscrepancies: "Periksa kembali barang yang dilaporkan" },
+        );
+      }
+      if (reportedByMaterial.has(discrepancy.rawMaterialId)) {
+        throw new ServiceError(
+          `Barang ${item.materialName} dilaporkan lebih dari sekali.`,
+          400,
+        );
+      }
+      reportedByMaterial.set(discrepancy.rawMaterialId, {
+        reportedQty: discrepancy.reportedQty,
+        note: discrepancy.note,
+      });
+    }
+
     const discrepancyEntries = items.filter((item) => {
       const reported = reportedByProduct.get(item.productId);
       return reported !== undefined && reported.reportedQty !== item.allocatedQty;
     });
-    const hasDiscrepancy = discrepancyEntries.length > 0;
+    const materialDiscrepancyEntries = materialItems.filter((item) => {
+      const reported = reportedByMaterial.get(item.rawMaterialId);
+      return reported !== undefined && reported.reportedQty !== item.sentQty;
+    });
+    const hasDiscrepancy =
+      discrepancyEntries.length > 0 || materialDiscrepancyEntries.length > 0;
 
     const stockRows = await tx
       .select({
@@ -669,15 +868,18 @@ export async function confirmRestockAllocation(
     let nextSortOrder =
       stockRows.reduce((max, row) => Math.max(max, row.sortOrder), -1) + 1;
 
-    const categoryRows = await tx
-      .select({ id: products.id, category: products.category })
-      .from(products)
-      .where(
-        inArray(
-          products.id,
-          items.map((item) => item.productId),
-        ),
-      );
+    const categoryRows =
+      items.length === 0
+        ? []
+        : await tx
+            .select({ id: products.id, category: products.category })
+            .from(products)
+            .where(
+              inArray(
+                products.id,
+                items.map((item) => item.productId),
+              ),
+            );
     const categoryByProduct = new Map(
       categoryRows.map((row) => [row.id, row.category]),
     );
@@ -735,11 +937,27 @@ export async function confirmRestockAllocation(
           ),
         );
     }
+    for (const [rawMaterialId, reported] of reportedByMaterial) {
+      await tx
+        .update(restockMaterialItems)
+        .set({ reportedQty: reported.reportedQty })
+        .where(
+          and(
+            eq(restockMaterialItems.allocationId, allocationId),
+            eq(restockMaterialItems.rawMaterialId, rawMaterialId),
+          ),
+        );
+    }
 
     const receivedAt = new Date();
-    const notes = discrepancyEntries
-      .map((item) => reportedByProduct.get(item.productId)?.note?.trim())
-      .filter((note): note is string => Boolean(note));
+    const notes = [
+      ...discrepancyEntries.map(
+        (item) => reportedByProduct.get(item.productId)?.note?.trim(),
+      ),
+      ...materialDiscrepancyEntries.map(
+        (item) => reportedByMaterial.get(item.rawMaterialId)?.note?.trim(),
+      ),
+    ].filter((note): note is string => Boolean(note));
     const discrepancyNote = hasDiscrepancy
       ? notes.join("; ") || "Laporan selisih terima restock"
       : null;
@@ -771,6 +989,12 @@ export async function confirmRestockAllocation(
             allocatedQty: item.allocatedQty,
             reportedQty: item.reportedQty,
           })),
+          materials: materialItems.map((item) => ({
+            rawMaterialId: item.rawMaterialId,
+            materialName: item.materialName,
+            sentQty: item.sentQty,
+            reportedQty: item.reportedQty,
+          })),
         },
         after: {
           status: hasDiscrepancy ? "DISCREPANCY" : "RECEIVED",
@@ -787,6 +1011,13 @@ export async function confirmRestockAllocation(
             productName: item.productName,
             allocatedQty: item.allocatedQty,
             reportedQty: reportedByProduct.get(item.productId)?.reportedQty ?? null,
+          })),
+          materials: materialItems.map((item) => ({
+            rawMaterialId: item.rawMaterialId,
+            materialName: item.materialName,
+            sentQty: item.sentQty,
+            reportedQty:
+              reportedByMaterial.get(item.rawMaterialId)?.reportedQty ?? null,
           })),
         },
       },
@@ -822,6 +1053,13 @@ export async function confirmRestockAllocation(
         allocatedQty: item.allocatedQty,
         reportedQty: reportedByProduct.get(item.productId)?.reportedQty ?? null,
         isNewProduct: addedRows.some((row) => row.productId === item.productId),
+      })),
+      materials: materialItems.map((item) => ({
+        rawMaterialId: item.rawMaterialId,
+        materialName: item.materialName,
+        sentQty: item.sentQty,
+        reportedQty:
+          reportedByMaterial.get(item.rawMaterialId)?.reportedQty ?? null,
       })),
       stock: finalStock.map((row) => ({
         ...row,

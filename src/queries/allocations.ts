@@ -17,6 +17,8 @@ import {
   businessUnits,
   productionBatches,
   products,
+  rawMaterials,
+  restockMaterialItems,
   shiftStock,
   shifts,
   stockAllocationItems,
@@ -103,6 +105,10 @@ export async function listAllocationsForAdmin(
         select coalesce(sum(${stockAllocationItems.reportedQty}), 0)
         from ${stockAllocationItems}
         where ${stockAllocationItems.allocationId} = ${stockAllocations.id}
+      )`.mapWith(Number),
+      materialCount: sql<number>`(
+        select count(*) from ${restockMaterialItems}
+        where ${restockMaterialItems.allocationId} = ${stockAllocations.id}
       )`.mapWith(Number),
       /**
        * Kode batch dapur asal barang (jejak FIFO, P06). Satu alokasi bisa
@@ -292,6 +298,29 @@ export async function getAllocationDetail(id: string) {
     .where(eq(stockAllocationItems.allocationId, id))
     .orderBy(asc(stockAllocationItems.productName));
 
+  const materials = await db
+    .select({
+      id: restockMaterialItems.id,
+      rawMaterialId: restockMaterialItems.rawMaterialId,
+      materialName: restockMaterialItems.materialName,
+      sentQty: restockMaterialItems.sentQty,
+      reportedQty: restockMaterialItems.reportedQty,
+      finalQty: restockMaterialItems.finalQty,
+      unitCostCents: restockMaterialItems.unitCostCents,
+      category: rawMaterials.category,
+      purchaseUnit: rawMaterials.purchaseUnit,
+      usageUnit: rawMaterials.usageUnit,
+      conversionFactor: rawMaterials.conversionFactor,
+      businessUnitId: rawMaterials.businessUnitId,
+    })
+    .from(restockMaterialItems)
+    .innerJoin(
+      rawMaterials,
+      eq(rawMaterials.id, restockMaterialItems.rawMaterialId),
+    )
+    .where(eq(restockMaterialItems.allocationId, id))
+    .orderBy(asc(restockMaterialItems.materialName));
+
   const shiftStockRows = allocation.shiftId
     ? await db
         .select({
@@ -323,6 +352,7 @@ export async function getAllocationDetail(id: string) {
       ...item,
       soldQty: soldByProductId.get(item.productId) ?? 0,
     })),
+    materials,
     shiftStock: shiftStockRows,
   };
 }

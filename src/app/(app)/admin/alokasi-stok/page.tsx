@@ -5,6 +5,7 @@ import {
   getCachedProductOptions,
   getCachedStaffOptions,
 } from "@/queries/master-cache";
+import { listOutletMaterials } from "@/queries/outlet-requests";
 import { getKitchenStockSummary } from "@/queries/production-batches";
 import {
   getOpenShiftOptionsForRestock,
@@ -30,6 +31,7 @@ export default async function AllocationStockPage() {
     restockRequests,
     openShifts,
     kitchenStock,
+    materials,
   ] = await Promise.all([
       listAllocationsForAdmin({ date: today }),
       getCachedBranchOptions(),
@@ -38,6 +40,7 @@ export default async function AllocationStockPage() {
       listPendingRestockRequests(),
       getOpenShiftOptionsForRestock(),
       getKitchenStockSummary(),
+      listOutletMaterials(),
     ]);
 
   const kitchenStockMap = Object.fromEntries(
@@ -59,6 +62,7 @@ export default async function AllocationStockPage() {
       branches={branches}
       staff={staff}
       products={products}
+      materials={materials}
       kitchenStockMap={kitchenStockMap}
     />
   );

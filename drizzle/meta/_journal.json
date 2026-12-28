@@ -337,6 +337,13 @@
       "when": 1798431053209,
       "tag": "0047_alokasi_rincian_fifo",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1798433625860,
+      "tag": "0048_restock_barang_pendukung",
+      "breakpoints": true
     }
   ]
 }

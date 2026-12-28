@@ -14,8 +14,10 @@ import {
   rawMaterialPurchaseItems,
   rawMaterialPurchases,
   rawMaterials,
+  restockMaterialItems,
   shiftExpenses,
   shifts,
+  stockAllocations,
   transactionItems,
   transactions,
   users,
@@ -180,6 +182,27 @@ export async function getSupplyExpenses(
       branchUnitCondition(outletRequests.branchId, filters.businessUnitId),
     );
   }
+  const restockMaterialClauses: SQL[] = [
+    eq(stockAllocations.type, "RESTOCK"),
+    inArray(stockAllocations.status, [
+      "PENDING",
+      "RECEIVED",
+      "DISCREPANCY",
+      "RESOLVED",
+    ]),
+    gte(stockAllocations.createdAt, from),
+    lte(stockAllocations.createdAt, to),
+  ];
+  if (filters.branchId) {
+    restockMaterialClauses.push(
+      eq(stockAllocations.branchId, filters.branchId),
+    );
+  }
+  if (filters.businessUnitId) {
+    restockMaterialClauses.push(
+      branchUnitCondition(stockAllocations.branchId, filters.businessUnitId),
+    );
+  }
   const kitchenClauses: SQL[] = [
     eq(rawMaterialMovements.location, "KITCHEN"),
     inArray(rawMaterialMovements.type, ["TRANSFER", "TRANSFER_VOID"]),
@@ -193,7 +216,7 @@ export async function getSupplyExpenses(
     );
   }
 
-  const [outletRows, kitchenRows] = await Promise.all([
+  const [outletRows, restockMaterialRows, kitchenRows] = await Promise.all([
     db
       .select({
         amount: sql<number>`coalesce(sum(${outletItemCost}), 0)`.mapWith(Number),
@@ -204,6 +227,19 @@ export async function getSupplyExpenses(
         eq(outletRequests.id, outletRequestItems.requestId),
       )
       .where(and(...outletClauses)),
+    db
+      .select({
+        amount:
+          sql<number>`coalesce(sum(round(coalesce(${restockMaterialItems.finalQty}, ${restockMaterialItems.sentQty})::numeric * ${restockMaterialItems.unitCostCents} / 100)), 0)`.mapWith(
+            Number,
+          ),
+      })
+      .from(restockMaterialItems)
+      .innerJoin(
+        stockAllocations,
+        eq(stockAllocations.id, restockMaterialItems.allocationId),
+      )
+      .where(and(...restockMaterialClauses)),
     filters.branchId
       ? Promise.resolve([])
       : db
@@ -221,7 +257,8 @@ export async function getSupplyExpenses(
           .where(and(...kitchenClauses)),
   ]);
   return {
-    outlet: outletRows[0]?.amount ?? 0,
+    outlet:
+      (outletRows[0]?.amount ?? 0) + (restockMaterialRows[0]?.amount ?? 0),
     kitchen: kitchenRows[0]?.amount ?? 0,
   };
 }

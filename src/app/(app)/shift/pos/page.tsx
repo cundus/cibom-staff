@@ -12,6 +12,7 @@ import {
   getCachedPaymentMethods,
   getCachedProductOptions,
 } from "@/queries/master-cache";
+import { listOutletMaterials } from "@/queries/outlet-requests";
 import { PosScreen } from "./pos-screen";
 
 export const metadata: Metadata = {
@@ -41,9 +42,10 @@ export default async function PosPage() {
     redirect(closedByTeammate ? `/shifts/${last.id}?closed=1` : "/shift/open");
   }
 
-  const [pendingRestocks, products] = await Promise.all([
+  const [pendingRestocks, products, materials] = await Promise.all([
     getPendingRestocksForShift(activeShift.id, user.id),
     getCachedProductOptions(activeShift.branch.businessUnitId),
+    listOutletMaterials(),
   ]);
 
   return (
@@ -55,6 +57,7 @@ export default async function PosPage() {
       paymentMethods={paymentMethods}
       pendingRestocks={pendingRestocks}
       products={products}
+      materials={materials}
     />
   );
 }

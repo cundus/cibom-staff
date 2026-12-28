@@ -1199,10 +1199,21 @@ export type RestockRequestItem = {
   requestedQty: number;
 };
 
+export type RestockRequestMaterial = {
+  rawMaterialId: string;
+  materialName: string;
+  category: string;
+  purchaseUnit: string;
+  usageUnit: string;
+  conversionFactor: number;
+  businessUnitId: string | null;
+  requestedQty: number;
+};
+
 /**
- * Permintaan restock dari staff saat shift berjalan (H05). Admin dapat
- * memenuhinya lewat alokasi bertipe `RESTOCK`; `allocationId` menyimpan
- * kiriman yang menjawab permintaan ini.
+ * Permintaan restock dari staff saat shift berjalan (H05). Produk disimpan
+ * di `items`; barang pendukung (minyak, bumbu, kemasan) di `materials`.
+ * Admin memenuhinya lewat alokasi bertipe `RESTOCK`.
  */
 export const restockRequests = pgTable(
   "restock_requests",
@@ -1215,6 +1226,10 @@ export const restockRequests = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: "restrict" }),
     items: jsonb("items").$type<RestockRequestItem[]>().notNull(),
+    materials: jsonb("materials")
+      .$type<RestockRequestMaterial[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
     note: text("note"),
     status: restockRequestStatusEnum("status").notNull().default("PENDING"),
     handledById: uuid("handled_by_id").references(() => users.id, {
@@ -1247,7 +1262,45 @@ export const restockRequests = pgTable(
       .where(sql`${table.status} = 'PENDING'`),
     check(
       "restock_requests_items_not_empty",
-      sql`jsonb_array_length(${table.items}) > 0`,
+      sql`jsonb_array_length(${table.items}) > 0 or jsonb_array_length(${table.materials}) > 0`,
+    ),
+  ],
+);
+
+/**
+ * Barang pendukung yang dikirim lewat restock tengah shift. Dipisah dari
+ * `stock_allocation_items` karena tidak mengubah stok dagangan shift, tetapi
+ * tetap harus dikonfirmasi staff dan dibebankan sebagai biaya cabang.
+ */
+export const restockMaterialItems = pgTable(
+  "restock_material_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    allocationId: uuid("allocation_id")
+      .notNull()
+      .references(() => stockAllocations.id, { onDelete: "cascade" }),
+    rawMaterialId: uuid("raw_material_id")
+      .notNull()
+      .references(() => rawMaterials.id, { onDelete: "restrict" }),
+    materialName: text("material_name").notNull(),
+    sentQty: integer("sent_qty").notNull(),
+    /** Jumlah fisik yang dilaporkan staff saat selisih terima. */
+    reportedQty: integer("reported_qty"),
+    /** Angka final yang disetujui admin setelah resolusi selisih. */
+    finalQty: integer("final_qty"),
+    /** Biaya per satuan pakai saat dikirim (sen rupiah). */
+    unitCostCents: integer("unit_cost_cents").notNull().default(0),
+  },
+  (table) => [
+    index("restock_material_items_allocation_idx").on(table.allocationId),
+    index("restock_material_items_material_idx").on(table.rawMaterialId),
+    uniqueIndex("restock_material_items_allocation_material_unique").on(
+      table.allocationId,
+      table.rawMaterialId,
+    ),
+    check(
+      "restock_material_items_qty_valid",
+      sql`${table.sentQty} > 0 and coalesce(${table.reportedQty}, 0) >= 0 and coalesce(${table.finalQty}, 0) >= 0 and ${table.unitCostCents} >= 0`,
     ),
   ],
 );

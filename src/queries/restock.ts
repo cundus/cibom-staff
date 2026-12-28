@@ -3,13 +3,18 @@ import { db } from "@/db";
 import {
   branches,
   businessUnits,
+  rawMaterials,
+  restockMaterialItems,
   restockRequests,
   shifts,
   stockAllocationItems,
   stockAllocations,
   users,
 } from "@/db/schema";
-import type { RestockRequestItem } from "@/db/schema";
+import type {
+  RestockRequestItem,
+  RestockRequestMaterial,
+} from "@/db/schema";
 import { shiftHasActiveMember, shiftStaffNames } from "./shared";
 
 /**
@@ -23,6 +28,7 @@ export async function listPendingRestockRequests() {
       shiftId: restockRequests.shiftId,
       requestedById: restockRequests.requestedById,
       items: restockRequests.items,
+      materials: restockRequests.materials,
       note: restockRequests.note,
       status: restockRequests.status,
       createdAt: restockRequests.createdAt,
@@ -45,6 +51,7 @@ export async function listPendingRestockRequests() {
   return rows.map((row) => ({
     ...row,
     items: row.items as RestockRequestItem[],
+    materials: row.materials as RestockRequestMaterial[],
     createdAt: row.createdAt.toISOString(),
     shiftOpenedAt: row.shiftOpenedAt.toISOString(),
   }));
@@ -83,22 +90,40 @@ export async function getPendingRestocksForShift(
 
   if (allocations.length === 0) return [];
 
-  const itemRows = await db
-    .select({
-      allocationId: stockAllocationItems.allocationId,
-      productId: stockAllocationItems.productId,
-      productName: stockAllocationItems.productName,
-      unitPrice: stockAllocationItems.unitPrice,
-      allocatedQty: stockAllocationItems.allocatedQty,
-    })
-    .from(stockAllocationItems)
-    .where(
-      inArray(
-        stockAllocationItems.allocationId,
-        allocations.map((row) => row.id),
-      ),
-    )
-    .orderBy(asc(stockAllocationItems.productName));
+  const allocationIds = allocations.map((row) => row.id);
+  const [itemRows, materialRows] = await Promise.all([
+    db
+      .select({
+        allocationId: stockAllocationItems.allocationId,
+        productId: stockAllocationItems.productId,
+        productName: stockAllocationItems.productName,
+        unitPrice: stockAllocationItems.unitPrice,
+        allocatedQty: stockAllocationItems.allocatedQty,
+      })
+      .from(stockAllocationItems)
+      .where(inArray(stockAllocationItems.allocationId, allocationIds))
+      .orderBy(asc(stockAllocationItems.productName)),
+    db
+      .select({
+        allocationId: restockMaterialItems.allocationId,
+        id: restockMaterialItems.id,
+        rawMaterialId: restockMaterialItems.rawMaterialId,
+        materialName: restockMaterialItems.materialName,
+        sentQty: restockMaterialItems.sentQty,
+        category: rawMaterials.category,
+        purchaseUnit: rawMaterials.purchaseUnit,
+        usageUnit: rawMaterials.usageUnit,
+        conversionFactor: rawMaterials.conversionFactor,
+        businessUnitId: rawMaterials.businessUnitId,
+      })
+      .from(restockMaterialItems)
+      .innerJoin(
+        rawMaterials,
+        eq(rawMaterials.id, restockMaterialItems.rawMaterialId),
+      )
+      .where(inArray(restockMaterialItems.allocationId, allocationIds))
+      .orderBy(asc(restockMaterialItems.materialName)),
+  ]);
 
   const itemsByAllocation = new Map<
     string,
@@ -109,12 +134,22 @@ export async function getPendingRestocksForShift(
     list.push(item);
     itemsByAllocation.set(item.allocationId, list);
   }
+  const materialsByAllocation = new Map<
+    string,
+    (typeof materialRows)[number][]
+  >();
+  for (const material of materialRows) {
+    const list = materialsByAllocation.get(material.allocationId) ?? [];
+    list.push(material);
+    materialsByAllocation.set(material.allocationId, list);
+  }
 
   return allocations.map((allocation) => ({
     id: allocation.id,
     note: allocation.note,
     createdAt: allocation.createdAt.toISOString(),
     items: itemsByAllocation.get(allocation.id) ?? [],
+    materials: materialsByAllocation.get(allocation.id) ?? [],
   }));
 }
 

@@ -2,6 +2,8 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import {
   branches,
+  rawMaterials,
+  restockMaterialItems,
   shiftMembers,
   shifts,
   stockAllocationItems,
@@ -9,6 +11,7 @@ import {
   users,
 } from "@/db/schema";
 import { formatNumber } from "@/lib/format";
+import { formatOutletQty } from "@/lib/inventory";
 import type { PushPayload } from "@/lib/web-push";
 import { summarizeItems } from "./admin-notifications";
 
@@ -73,21 +76,41 @@ export async function restockSentNotification(
   ];
   if (userIds.length === 0) return null;
 
-  const items = await db
-    .select({
-      productName: stockAllocationItems.productName,
-      allocatedQty: stockAllocationItems.allocatedQty,
-    })
-    .from(stockAllocationItems)
-    .where(eq(stockAllocationItems.allocationId, allocationId));
-  if (items.length === 0) return null;
+  const [items, materials] = await Promise.all([
+    db
+      .select({
+        productName: stockAllocationItems.productName,
+        allocatedQty: stockAllocationItems.allocatedQty,
+      })
+      .from(stockAllocationItems)
+      .where(eq(stockAllocationItems.allocationId, allocationId)),
+    db
+      .select({
+        materialName: restockMaterialItems.materialName,
+        sentQty: restockMaterialItems.sentQty,
+        category: rawMaterials.category,
+        purchaseUnit: rawMaterials.purchaseUnit,
+        usageUnit: rawMaterials.usageUnit,
+        conversionFactor: rawMaterials.conversionFactor,
+      })
+      .from(restockMaterialItems)
+      .innerJoin(
+        rawMaterials,
+        eq(rawMaterials.id, restockMaterialItems.rawMaterialId),
+      )
+      .where(eq(restockMaterialItems.allocationId, allocationId)),
+  ]);
+  if (items.length === 0 && materials.length === 0) return null;
 
-  const full = `${allocation.senderName ?? "Admin"} mengirim ${summarizeItems(
-    items.map(
-      (item) =>
-        `${item.productName} ${formatNumber(item.allocatedQty)}`,
+  const full = `${allocation.senderName ?? "Admin"} mengirim ${summarizeItems([
+    ...items.map(
+      (item) => `${item.productName} ${formatNumber(item.allocatedQty)}`,
     ),
-  )}${allocation.note ? `. Catatan: ${allocation.note}` : ""}`;
+    ...materials.map(
+      (material) =>
+        `${material.materialName} ${formatOutletQty(material.sentQty, material)}`,
+    ),
+  ])}${allocation.note ? `. Catatan: ${allocation.note}` : ""}`;
   const body = full.length > MAX_BODY ? `${full.slice(0, MAX_BODY - 1)}…` : full;
 
   return {

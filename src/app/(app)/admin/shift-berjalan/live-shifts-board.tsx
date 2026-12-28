@@ -25,6 +25,7 @@ import {
   type BusinessUnitFilterOption,
 } from "@/components/business-unit-filter";
 import { ForceCloseShiftDialog } from "@/components/force-close-shift-dialog";
+import { MaterialQtyEditor } from "@/components/material-qty-editor";
 import {
   ProductQtyEditor,
   type AllocationProductOption,
@@ -37,6 +38,7 @@ import { Field, Input, Select } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatCard } from "@/components/ui/stat-card";
+import { filterProductsForBusinessUnit } from "@/lib/business-units";
 import { apiRequest } from "@/lib/client-api";
 import {
   cn,
@@ -45,11 +47,14 @@ import {
   formatTime,
   shiftDuration,
 } from "@/lib/format";
+import { outletUnit } from "@/lib/inventory";
 import type { LiveOpenShift } from "@/queries/live-shifts";
+import type { OutletMaterial } from "@/queries/outlet-requests";
 
 type LiveShiftsBoardProps = {
   initialShifts: LiveOpenShift[];
   products: AllocationProductOption[];
+  materials: OutletMaterial[];
   businessUnits: BusinessUnitFilterOption[];
   businessUnitId?: string;
   updatedAtLabel: string;
@@ -65,6 +70,7 @@ function stockTone(remaining: number) {
 export function LiveShiftsBoard({
   initialShifts,
   products,
+  materials,
   businessUnits,
   businessUnitId,
   updatedAtLabel,
@@ -135,6 +141,9 @@ export function LiveShiftsBoard({
     null,
   );
   const [restockQty, setRestockQty] = useState<Record<string, number>>({});
+  const [restockMaterialQty, setRestockMaterialQty] = useState<
+    Record<string, number>
+  >({});
   const [restockNote, setRestockNote] = useState("");
   const [restockError, setRestockError] = useState<string | null>(null);
   const [restockSending, setRestockSending] = useState(false);
@@ -146,14 +155,37 @@ export function LiveShiftsBoard({
         .map(([productId, allocatedQty]) => ({ productId, allocatedQty })),
     [restockQty],
   );
+  const restockTargetMaterials = useMemo(
+    () =>
+      restockTarget
+        ? filterProductsForBusinessUnit(materials, restockTarget.businessUnitId)
+        : materials,
+    [materials, restockTarget],
+  );
+  const restockMaterialItems = useMemo(
+    () =>
+      restockTargetMaterials.flatMap((material) => {
+        const displayQty = restockMaterialQty[material.id] ?? 0;
+        if (displayQty <= 0) return [];
+        return [
+          {
+            rawMaterialId: material.id,
+            allocatedQty: displayQty * outletUnit(material).factor,
+          },
+        ];
+      }),
+    [restockTargetMaterials, restockMaterialQty],
+  );
   const restockTotalPcs = restockItems.reduce(
     (sum, item) => sum + item.allocatedQty,
     0,
   );
+  const restockMaterialCount = restockMaterialItems.length;
 
   function openRestock(shift: LiveOpenShift) {
     setRestockTarget(shift);
     setRestockQty({});
+    setRestockMaterialQty({});
     setRestockNote("");
     setRestockError(null);
   }
@@ -162,8 +194,10 @@ export function LiveShiftsBoard({
     event.preventDefault();
     if (!restockTarget) return;
     setRestockError(null);
-    if (restockItems.length === 0) {
-      setRestockError("Tambahkan minimal satu produk dengan jumlah di atas 0.");
+    if (restockItems.length === 0 && restockMaterialItems.length === 0) {
+      setRestockError(
+        "Tambahkan minimal satu produk atau barang pendukung dengan jumlah di atas 0.",
+      );
       return;
     }
 
@@ -174,6 +208,7 @@ export function LiveShiftsBoard({
         method: "POST",
         json: {
           items: restockItems,
+          materials: restockMaterialItems,
           note: restockNote.trim() || undefined,
         },
       },
@@ -364,8 +399,11 @@ export function LiveShiftsBoard({
               loading={restockSending}
             >
               <Truck className="size-4" />
-              Kirim ({restockItems.length} produk ·{" "}
-              {formatNumber(restockTotalPcs)} pcs)
+              Kirim ({restockItems.length} produk
+              {restockMaterialCount > 0
+                ? ` + ${restockMaterialCount} barang`
+                : ""}{" "}
+              · {formatNumber(restockTotalPcs)} pcs)
             </Button>
           </div>
         }
@@ -422,6 +460,27 @@ export function LiveShiftsBoard({
                   setRestockQty((current) => ({
                     ...current,
                     [productId]: value,
+                  }))
+                }
+              />
+            </div>
+
+            <div>
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <p className="text-sm font-bold text-ink">
+                  Qty barang pendukung
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {restockMaterialCount} barang dipilih
+                </p>
+              </div>
+              <MaterialQtyEditor
+                materials={restockTargetMaterials}
+                qty={restockMaterialQty}
+                onQtyChange={(rawMaterialId, value) =>
+                  setRestockMaterialQty((current) => ({
+                    ...current,
+                    [rawMaterialId]: value,
                   }))
                 }
               />

@@ -39,6 +39,7 @@ import {
   paymentLabel,
   SplitPaymentBreakdown,
 } from "@/components/payment-kind-badge";
+import { MaterialQtyEditor } from "@/components/material-qty-editor";
 import { PaymentMethodChangeBadge } from "@/components/payment-method-change-badge";
 import { ProofUploadInput } from "@/components/proof-upload-input";
 import { countedExpenseTotal, ShiftExpenses } from "@/components/shift-expenses";
@@ -81,6 +82,8 @@ import {
   formatRupiah,
   formatTime,
 } from "@/lib/format";
+import { formatOutletQty, outletUnit } from "@/lib/inventory";
+import type { OutletMaterial } from "@/queries/outlet-requests";
 import { LeaveShiftButton } from "./leave-shift-button";
 
 type StockItem = OpenShiftData["stock"][number];
@@ -167,6 +170,7 @@ export function PosScreen({
   paymentMethods,
   pendingRestocks: initialPendingRestocks,
   products: restockProducts,
+  materials: restockMaterials,
 }: {
   initialShift: OpenShiftData;
   /** Penanda isi shift saat halaman dimuat (`getActiveShiftVersion`). */
@@ -176,6 +180,7 @@ export function PosScreen({
   paymentMethods: ActivePaymentMethodOption[];
   pendingRestocks: PendingRestock[];
   products: RestockProduct[];
+  materials: OutletMaterial[];
 }) {
   const router = useRouter();
   const searchRef = useRef<HTMLInputElement>(null);
@@ -248,7 +253,8 @@ export function PosScreen({
         (restock) => !handledRestockIds.includes(restock.id),
       ),
     [initialPendingRestocks, handledRestockIds],
-  );  const allowedRestockProducts = useMemo(
+  );
+  const allowedRestockProducts = useMemo(
     () =>
       filterProductsForBusinessUnit(
         restockProducts,
@@ -256,8 +262,19 @@ export function PosScreen({
       ),
     [restockProducts, initialShift.branch.businessUnitId],
   );
+  const allowedRestockMaterials = useMemo(
+    () =>
+      filterProductsForBusinessUnit(
+        restockMaterials,
+        initialShift.branch.businessUnitId,
+      ),
+    [restockMaterials, initialShift.branch.businessUnitId],
+  );
   const [restockRequestOpen, setRestockRequestOpen] = useState(false);
   const [requestQty, setRequestQty] = useState<Record<string, number>>({});
+  const [requestMaterialQty, setRequestMaterialQty] = useState<
+    Record<string, number>
+  >({});
   const [requestNote, setRequestNote] = useState("");
   const [requestError, setRequestError] = useState<string | null>(null);
   const [requestSending, setRequestSending] = useState(false);
@@ -749,6 +766,7 @@ export function PosScreen({
 
   function openRestockRequest() {
     setRequestQty({});
+    setRequestMaterialQty({});
     setRequestNote("");
     setRequestError(null);
     setRestockRequestOpen(true);
@@ -761,6 +779,10 @@ export function PosScreen({
         nextQty[receiveKey(allocation.id, item.productId)] = String(
           item.allocatedQty,
         );
+      }
+      for (const material of allocation.materials) {
+        nextQty[receiveKey(allocation.id, `material:${material.rawMaterialId}`)] =
+          String(material.sentQty);
       }
     }
     setReceiveQty(nextQty);
@@ -777,8 +799,16 @@ export function PosScreen({
         productId: product.id,
         requestedQty: requestQty[product.id],
       }));
-    if (items.length === 0) {
-      setRequestError("Pilih minimal satu produk dan jumlahnya.");
+    const materials = allowedRestockMaterials
+      .filter((material) => (requestMaterialQty[material.id] ?? 0) > 0)
+      .map((material) => ({
+        rawMaterialId: material.id,
+        requestedQty: requestMaterialQty[material.id] * outletUnit(material).factor,
+      }));
+    if (items.length === 0 && materials.length === 0) {
+      setRequestError(
+        "Pilih minimal satu produk atau barang pendukung dan jumlahnya.",
+      );
       return;
     }
 
@@ -788,7 +818,11 @@ export function PosScreen({
       `/api/shifts/${initialShift.id}/restock-requests`,
       {
         method: "POST",
-        json: { items, note: requestNote.trim() || undefined },
+        json: {
+          items,
+          materials,
+          note: requestNote.trim() || undefined,
+        },
       },
     );
     setRequestSending(false);
@@ -801,6 +835,7 @@ export function PosScreen({
     toast.success("Permintaan restock terkirim ke admin.");
     setRestockRequestOpen(false);
     setRequestQty({});
+    setRequestMaterialQty({});
     setRequestNote("");
   }
 
@@ -829,6 +864,32 @@ export function PosScreen({
         });
       }
     }
+    const materialDiscrepancies: {
+      rawMaterialId: string;
+      reportedQty: number;
+      note?: string;
+    }[] = [];
+    for (const material of allocation.materials) {
+      const raw =
+        receiveQty[
+          receiveKey(allocation.id, `material:${material.rawMaterialId}`)
+        ];
+      const parsed =
+        raw && raw.trim() !== "" ? Number(raw.trim()) : material.sentQty;
+      if (!Number.isInteger(parsed) || parsed < 0) {
+        setReceiveError(
+          `Jumlah fisik ${material.materialName} harus bilangan bulat 0 atau lebih.`,
+        );
+        return;
+      }
+      if (parsed !== material.sentQty) {
+        materialDiscrepancies.push({
+          rawMaterialId: material.rawMaterialId,
+          reportedQty: parsed,
+          note: receiveNotes[allocation.id]?.trim() || undefined,
+        });
+      }
+    }
 
     setReceivingId(allocation.id);
     setReceiveError(null);
@@ -836,7 +897,7 @@ export function PosScreen({
       `/api/shifts/${initialShift.id}/restocks/${allocation.id}/confirm`,
       {
         method: "POST",
-        json: { discrepancies },
+        json: { discrepancies, materialDiscrepancies },
       },
     );
     setReceivingId(null);
@@ -857,8 +918,10 @@ export function PosScreen({
     );
     setHandledRestockIds((current) => [...current, allocation.id]);
     if (remaining.length === 0) setReceiveOpen(false);
+    const hasDiscrepancy =
+      discrepancies.length > 0 || materialDiscrepancies.length > 0;
     toast.success(
-      discrepancies.length > 0
+      hasDiscrepancy
         ? "Restock diterima dengan catatan selisih. Admin akan meninjau."
         : "Restock diterima. Stok kasir sudah ditambah.",
     );
@@ -2079,7 +2142,7 @@ export function PosScreen({
           if (!requestSending) setRestockRequestOpen(false);
         }}
         title="Minta restock"
-        description="Pilih produk yang habis atau hampir habis. Admin akan mengirim kiriman ke shift ini."
+        description="Pilih produk atau barang pendukung yang habis. Admin akan mengirim kiriman ke shift ini."
         size="md"
         footer={
           <div className="flex gap-2">
@@ -2150,6 +2213,24 @@ export function PosScreen({
               );
             })}
           </div>
+          {allowedRestockMaterials.length > 0 ? (
+            <div>
+              <p className="mb-2 text-sm font-bold text-ink">
+                Barang pendukung
+              </p>
+              <MaterialQtyEditor
+                materials={allowedRestockMaterials}
+                qty={requestMaterialQty}
+                onQtyChange={(rawMaterialId, value) => {
+                  setRequestMaterialQty((current) => ({
+                    ...current,
+                    [rawMaterialId]: value,
+                  }));
+                  setRequestError(null);
+                }}
+              />
+            </div>
+          ) : null}
           <Field label="Catatan untuk admin" htmlFor="restock-note" optional>
             <Textarea
               id="restock-note"
@@ -2198,7 +2279,16 @@ export function PosScreen({
                     ) : null}
                   </div>
                   <Badge tone="warning" className="shrink-0">
-                    {allocation.items.length} produk
+                    {[
+                      allocation.items.length > 0
+                        ? `${allocation.items.length} produk`
+                        : null,
+                      allocation.materials.length > 0
+                        ? `${allocation.materials.length} barang`
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" + ")}
                   </Badge>
                 </div>
 
@@ -2235,6 +2325,48 @@ export function PosScreen({
                           setReceiveError(null);
                         }}
                         aria-label={`Fisik diterima ${item.productName}`}
+                        className="h-10 w-20 shrink-0 rounded-lg px-2 text-right text-base sm:text-sm"
+                      />
+                    </div>
+                  ))}
+                  {allocation.materials.map((material) => (
+                    <div
+                      key={material.rawMaterialId}
+                      className="flex items-center gap-2.5 rounded-xl border border-sun/30 bg-sun-soft/40 px-2.5 py-2"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold text-ink">
+                          {material.materialName}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          Kirim {formatOutletQty(material.sentQty, material)}{" "}
+                          ({material.sentQty} {material.usageUnit})
+                        </p>
+                      </div>
+                      <Input
+                        type="number"
+                        inputMode="numeric"
+                        min={0}
+                        max={100000}
+                        value={
+                          receiveQty[
+                            receiveKey(
+                              allocation.id,
+                              `material:${material.rawMaterialId}`,
+                            )
+                          ] ?? ""
+                        }
+                        onChange={(event) => {
+                          setReceiveQty((current) => ({
+                            ...current,
+                            [receiveKey(
+                              allocation.id,
+                              `material:${material.rawMaterialId}`,
+                            )]: event.target.value,
+                          }));
+                          setReceiveError(null);
+                        }}
+                        aria-label={`Fisik diterima ${material.materialName} (${material.usageUnit})`}
                         className="h-10 w-20 shrink-0 rounded-lg px-2 text-right text-base sm:text-sm"
                       />
                     </div>

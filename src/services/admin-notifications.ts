@@ -143,6 +143,7 @@ export async function restockRequestNotification(
   const [request] = await db
     .select({
       items: restockRequests.items,
+      materials: restockRequests.materials,
       note: restockRequests.note,
       branchName: branches.name,
       requestedBy: users.name,
@@ -160,11 +161,15 @@ export async function restockRequestNotification(
     title: `Minta restock: ${request.branchName}`,
     body: bodyText(
       request.requestedBy,
-      `minta sekarang: ${summarizeItems(
-        request.items.map(
+      `minta sekarang: ${summarizeItems([
+        ...request.items.map(
           (item) => `${item.productName} ${formatNumber(item.requestedQty)}`,
         ),
-      )}`,
+        ...request.materials.map(
+          (material) =>
+            `${material.materialName} ${formatOutletQty(material.requestedQty, material)}`,
+        ),
+      ])}`,
       request.note,
     ),
     url: NAV_BADGE_HREFS.allocations,
