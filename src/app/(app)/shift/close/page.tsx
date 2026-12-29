@@ -16,7 +16,7 @@ import {
   formatTime,
   shiftDuration,
 } from "@/lib/format";
-import { getActiveShift } from "@/queries";
+import { getActiveShift, needsAttendanceOut } from "@/queries";
 import {
   getCachedBranchOptions,
   getCachedProductOptions,
@@ -36,7 +36,8 @@ export default async function CloseShiftPage() {
   const user = await requirePermission("shift:operate");
   const shift = await getActiveShift(user.id);
   if (!shift) redirect("/shift");
-  const [alreadySent, branches, products, materials] = await Promise.all([
+  const [askAttendance, alreadySent, branches, products, materials] = await Promise.all([
+    needsAttendanceOut(shift.id, user.id),
     hasSentOutletRequest(shift.id),
     getCachedBranchOptions(),
     getCachedProductOptions(),
@@ -172,6 +173,7 @@ export default async function CloseShiftPage() {
             <div className="lg:sticky lg:top-24">
               <CloseShiftForm
                 shiftId={shift.id}
+                askAttendance={askAttendance}
                 outletRequest={
                   alreadySent
                     ? null

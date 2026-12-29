@@ -9,6 +9,7 @@ import {
   ClipboardCheck,
   ClipboardList,
   Boxes,
+  Camera,
   Coins,
   Cookie,
   CookingPot,
@@ -256,6 +257,12 @@ export const navGroups: NavGroup[] = [
         label: "Shift berjalan",
         icon: Activity,
         permission: "admin:dashboard",
+      },
+      {
+        href: "/admin/absen",
+        label: "Absen staff",
+        icon: Camera,
+        permission: "reports:view",
       },
       {
         href: "/admin/laporan",

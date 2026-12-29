@@ -29,6 +29,8 @@ type BranchForm = {
   businessUnitId: string;
   isActive: boolean;
   joinStaffIds: string[];
+  openTime: string;
+  closeTime: string;
 };
 
 type StaffOption = { id: string; name: string; username?: string };
@@ -40,6 +42,8 @@ type BranchResponse = {
     address: string | null;
     businessUnitId: string;
     isActive?: boolean;
+    openTime?: string | null;
+    closeTime?: string | null;
   };
 };
 
@@ -49,6 +53,8 @@ const emptyForm: BranchForm = {
   businessUnitId: "",
   isActive: true,
   joinStaffIds: [],
+  openTime: "",
+  closeTime: "",
 };
 
 export function BranchManager({
@@ -133,6 +139,8 @@ export function BranchManager({
       businessUnitId: branch.businessUnitId,
       isActive: branch.isActive,
       joinStaffIds: branch.joinStaff.map((person) => person.id),
+      openTime: branch.openTime ?? "",
+      closeTime: branch.closeTime ?? "",
     });
     setFields({});
     setError(null);
@@ -149,6 +157,11 @@ export function BranchManager({
       return;
     }
 
+    if (Boolean(form.openTime) !== Boolean(form.closeTime)) {
+      setFields({ hours: "Isi jam buka dan jam tutup, atau kosongkan keduanya." });
+      return;
+    }
+
     setSaving(true);
     const payload: Record<string, unknown> = {
       name: form.name,
@@ -158,6 +171,10 @@ export function BranchManager({
     if (editing) {
       payload.isActive = form.isActive;
       payload.joinStaffIds = form.joinStaffIds;
+      payload.hours =
+        form.openTime && form.closeTime
+          ? { openTime: form.openTime, closeTime: form.closeTime }
+          : null;
     }
 
     const result = editing
@@ -191,6 +208,8 @@ export function BranchManager({
                 ...saved,
                 isActive: saved.isActive ?? branch.isActive,
                 address: saved.address,
+                openTime: saved.openTime ?? null,
+                closeTime: saved.closeTime ?? null,
                 businessUnitName:
                   savedUnit?.name ?? branch.businessUnitName,
                 businessUnitCode:
@@ -212,6 +231,9 @@ export function BranchManager({
           businessUnitCode: savedUnit?.code ?? "",
           createdAt: new Date().toISOString(),
           createdByName: null,
+          openTime: null,
+          closeTime: null,
+          hasPoint: false,
           totalShifts: 0,
           totalSales: 0,
           joinStaff: [],
@@ -399,6 +421,14 @@ export function BranchManager({
                   </div>
                 </div>
 
+                <p className="mt-2.5 text-xs leading-relaxed text-muted-foreground">
+                  {branch.openTime && branch.closeTime
+                    ? `Buka ${branch.openTime}, tutup ${branch.closeTime}`
+                    : "Jam buka belum diisi"}
+                  {" · "}
+                  {branch.hasPoint ? "titik lokasi ada" : "titik lokasi belum ada"}
+                </p>
+
                 {branch.joinStaff.length > 0 ? (
                   <p className="mt-2.5 text-xs leading-relaxed text-muted-foreground">
                     Boleh gabung shift:{" "}
@@ -552,6 +582,49 @@ export function BranchManager({
               className="min-h-[72px]"
             />
           </Field>
+
+          {editing ? (
+            <div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <Field label="Jam buka" htmlFor="branch-open-time" optional>
+                  <Input
+                    id="branch-open-time"
+                    type="time"
+                    value={form.openTime}
+                    onChange={(event) =>
+                      setForm((current) => ({
+                        ...current,
+                        openTime: event.target.value,
+                      }))
+                    }
+                  />
+                </Field>
+                <Field label="Jam tutup" htmlFor="branch-close-time" optional>
+                  <Input
+                    id="branch-close-time"
+                    type="time"
+                    value={form.closeTime}
+                    onChange={(event) =>
+                      setForm((current) => ({
+                        ...current,
+                        closeTime: event.target.value,
+                      }))
+                    }
+                  />
+                </Field>
+              </div>
+              {fields.hours || fields["hours.closeTime"] ? (
+                <p className="field-error">
+                  {fields.hours ?? fields["hours.closeTime"]}
+                </p>
+              ) : (
+                <p className="field-hint">
+                  Dipakai untuk menandai staff yang terlambat atau pulang lebih
+                  awal. Shift tetap bisa dibuka kapan saja.
+                </p>
+              )}
+            </div>
+          ) : null}
 
           {editing ? (
             <fieldset className="rounded-xl border border-line bg-[#fffaf3] px-3.5 py-3">

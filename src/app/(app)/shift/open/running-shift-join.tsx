@@ -28,7 +28,7 @@ export function JoinShiftCard({ shift }: { shift: RunningShift }) {
       return;
     }
     toast.success(`Kamu bergabung ke shift ${shift.branchName}.`);
-    router.replace("/shift/pos");
+    router.replace("/shift/absen");
     router.refresh();
   }
 

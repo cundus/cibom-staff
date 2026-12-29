@@ -36,6 +36,15 @@ export const GET = withRouteErrors(async function GET(
     return apiError("Anda tidak memiliki izin melihat foto karyawan.", 403);
   }
 
+  // Foto absen adalah foto wajah; hanya untuk pemegang akses laporan.
+  const isAttendancePhoto = key.startsWith("attendance/");
+  if (
+    isAttendancePhoto &&
+    !hasPermission(auth.user.role, "reports:view", auth.user.permissions)
+  ) {
+    return apiError("Anda tidak memiliki izin melihat foto absen.", 403);
+  }
+
   const object = await getProofObject(key);
   if (!object) {
     return apiError("Foto bukti tidak ditemukan.", 404);
@@ -46,7 +55,7 @@ export const GET = withRouteErrors(async function GET(
     headers: {
       "Content-Type": object.mimeType,
       "Content-Length": String(object.size),
-      "Cache-Control": isEmployeePhoto
+      "Cache-Control": isEmployeePhoto || isAttendancePhoto
         ? "private, no-store"
         : "private, max-age=3600",
       "X-Content-Type-Options": "nosniff",

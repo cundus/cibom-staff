@@ -26,6 +26,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   PRODUCT_UPDATE: "Ubah produk",
   BRANCH_CREATE: "Tambah cabang",
   BRANCH_UPDATE: "Ubah cabang",
+  BRANCH_POINT_SET: "Setujui titik cabang",
   BUSINESS_UNIT_CREATE: "Tambah unit usaha",
   BUSINESS_UNIT_UPDATE: "Ubah unit usaha",
   EXPENSE_CATEGORY_CREATE: "Tambah kategori pengeluaran",

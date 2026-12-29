@@ -245,7 +245,7 @@ export function OpenShiftForm({
           ? "Shift dibuka. Barang tambahan sudah masuk kasir."
           : "Shift dibuka dari paket alokasi admin. Selamat jualan!",
     );
-    router.replace("/shift/pos");
+    router.replace("/shift/absen");
     router.refresh();
   }
 
@@ -270,7 +270,7 @@ export function OpenShiftForm({
       return;
     }
     toast.success("Shift dibuka. Dapur masih perlu mengecek jumlahnya.");
-    router.replace("/shift/pos");
+    router.replace("/shift/absen");
     router.refresh();
   }
 

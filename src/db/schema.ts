@@ -4,11 +4,13 @@ import type {
   Gender,
   MaritalStatus,
 } from "@/lib/employees";
+import type { LocationIssue } from "@/lib/attendance";
 import type { Permission } from "@/lib/permissions";
 import {
   boolean,
   check,
   date,
+  doublePrecision,
   index,
   integer,
   jsonb,
@@ -34,6 +36,8 @@ export const shiftStatusEnum = pgEnum("shift_status", [
   "CLOSED",
   "CANCELLED",
 ]);
+/** Absen mulai jaga atau selesai jaga. */
+export const attendanceKindEnum = pgEnum("attendance_kind", ["IN", "OUT"]);
 export const paymentMethodEnum = pgEnum("payment_method", ["CASH", "QRIS"]);
 /** Tipe dasar metode pembayaran master: masuk laci kas (CASH) atau non-tunai/rekonsiliasi (NON_CASH). */
 export const paymentMethodKindEnum = pgEnum("payment_method_kind", [
@@ -407,6 +411,12 @@ export const branches = pgTable(
       .notNull()
       .references(() => businessUnits.id, { onDelete: "restrict" }),
     isActive: boolean("is_active").notNull().default(true),
+    /** Titik cabang dari absen yang disetujui admin; `null` = belum ada. */
+    latitude: doublePrecision("latitude"),
+    longitude: doublePrecision("longitude"),
+    /** Jam buka dan tutup `HH:MM` WIB; `null` = tidak dicek. */
+    openTime: text("open_time"),
+    closeTime: text("close_time"),
     createdById: uuid("created_by_id").references(() => users.id, {
       onDelete: "set null",
     }),
@@ -420,6 +430,14 @@ export const branches = pgTable(
   (table) => [
     uniqueIndex("branches_name_unique").on(sql`lower(${table.name})`),
     index("branches_business_unit_idx").on(table.businessUnitId),
+    check(
+      "branches_point_complete",
+      sql`(${table.latitude} is null) = (${table.longitude} is null)`,
+    ),
+    check(
+      "branches_hours_complete",
+      sql`(${table.openTime} is null) = (${table.closeTime} is null)`,
+    ),
   ],
 );
 
@@ -991,6 +1009,59 @@ export const shiftMembers = pgTable(
     check(
       "shift_members_left_not_active",
       sql`${table.leftAt} is null or not ${table.isActive}`,
+    ),
+  ],
+);
+
+/**
+ * Absen foto dan lokasi tiap orang saat mulai (`IN`) dan selesai (`OUT`) jaga.
+ * Tidak pernah menahan shift: foto atau lokasi yang gagal disimpan sebagai
+ * alasan dan menjadi tanda untuk admin.
+ */
+export const shiftAttendances = pgTable(
+  "shift_attendances",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    shiftId: uuid("shift_id")
+      .notNull()
+      .references(() => shifts.id, { onDelete: "cascade" }),
+    staffId: uuid("staff_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    kind: attendanceKindEnum("kind").notNull(),
+    /** Jam server, bukan jam HP. */
+    recordedAt: timestamp("recorded_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    photoKey: text("photo_key"),
+    /** Alasan bila tidak ada foto. */
+    photoIssue: text("photo_issue"),
+    latitude: doublePrecision("latitude"),
+    longitude: doublePrecision("longitude"),
+    /** Ketelitian GPS dalam meter menurut HP. */
+    accuracyM: integer("accuracy_m"),
+    locationIssue: text("location_issue").$type<LocationIssue>(),
+    /** Jarak ke titik cabang saat absen; `null` bila titiknya belum ada. */
+    distanceM: integer("distance_m"),
+    /** Jam buka/tutup cabang `HH:MM` yang berlaku saat absen. */
+    scheduledTime: text("scheduled_time"),
+    /** Menit terlambat (`IN`) atau pulang lebih awal (`OUT`); 0 = tepat. */
+    offMinutes: integer("off_minutes").notNull().default(0),
+  },
+  (table) => [
+    uniqueIndex("shift_attendances_once").on(
+      table.shiftId,
+      table.staffId,
+      table.kind,
+    ),
+    index("shift_attendances_staff_idx").on(table.staffId),
+    check(
+      "shift_attendances_photo_or_issue",
+      sql`(${table.photoKey} is null) <> (${table.photoIssue} is null)`,
+    ),
+    check(
+      "shift_attendances_location_or_issue",
+      sql`(${table.latitude} is null) = (${table.longitude} is null) and (${table.latitude} is null) <> (${table.locationIssue} is null)`,
     ),
   ],
 );

@@ -358,6 +358,13 @@
       "when": 1798545222675,
       "tag": "0050_serah_terima",
       "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1798562235230,
+      "tag": "0051_absen_shift",
+      "breakpoints": true
     }
   ]
 }

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CLOCK_PATTERN, LOCATION_ISSUES } from "@/lib/attendance";
 import { isAllowedPushEndpoint } from "@/lib/push-endpoint";
 import { jakartaDateKey, PRODUCT_CATEGORIES } from "@/lib/format";
 import {
@@ -228,6 +229,41 @@ export const branchUpdateSchema = branchSchema.extend({
   isActive: z.boolean(),
   /** Staff yang boleh bergabung ke shift cabang ini; kosong = tidak diubah. */
   joinStaffIds: z.array(z.uuid("Staff tidak valid")).max(100).optional(),
+  /** Jam buka dan tutup; `null` = dikosongkan, tidak dikirim = tidak diubah. */
+  hours: z
+    .object({
+      openTime: z.string().regex(CLOCK_PATTERN, "Jam buka tidak valid"),
+      closeTime: z.string().regex(CLOCK_PATTERN, "Jam tutup tidak valid"),
+    })
+    .refine((value) => value.openTime !== value.closeTime, {
+      message: "Jam buka dan jam tutup tidak boleh sama",
+      path: ["closeTime"],
+    })
+    .nullable()
+    .optional(),
+});
+
+/** Teks form kosong dianggap tidak diisi. */
+const formNumber = (min: number, max: number) =>
+  z.preprocess(
+    (value) =>
+      typeof value === "string" && value.trim() !== ""
+        ? Number(value)
+        : undefined,
+    z.number().min(min).max(max).optional(),
+  );
+
+/**
+ * Isian absen (multipart). Lokasi yang tidak masuk akal tidak menggagalkan
+ * absen; service menyimpannya sebagai lokasi tidak terbaca.
+ */
+export const attendanceSchema = z.object({
+  kind: z.enum(["IN", "OUT"]),
+  photoIssue: z.string().trim().max(200, "Alasan maksimal 200 karakter").optional(),
+  latitude: formNumber(-90, 90).catch(undefined),
+  longitude: formNumber(-180, 180).catch(undefined),
+  accuracy: formNumber(0, 1_000_000).catch(undefined),
+  locationIssue: z.enum(LOCATION_ISSUES).optional().catch(undefined),
 });
 
 export const productSchema = z.object({

@@ -16,6 +16,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const TESTS_DIR = path.join(ROOT, "tests");
 
 const UNIT_TESTS = [
+  "tests/attendance.test.ts",
   "tests/audit-filters.test.ts",
   "tests/bulk-approval.test.ts",
   "tests/business-units.test.ts",

@@ -7,6 +7,7 @@
  */
 export * from "./shared";
 export * from "./shifts";
+export * from "./attendance";
 export * from "./sales";
 export * from "./reports";
 export * from "./dashboard";

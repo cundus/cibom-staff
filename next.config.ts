@@ -7,7 +7,8 @@ const nextConfig: NextConfig = {
   cacheComponents: false,
   serverExternalPackages: ["pg"],
   // Header keamanan dasar untuk semua halaman dan API. CSP belum dipasang:
-  // perlu nonce untuk script inline Next, dikerjakan terpisah.
+  // perlu nonce untuk script inline Next, dikerjakan terpisah. Kamera dan
+  // lokasi hanya untuk halaman sendiri (absen shift).
   async headers() {
     return [
       {
@@ -22,7 +23,7 @@ const nextConfig: NextConfig = {
           },
           {
             key: "Permissions-Policy",
-            value: "camera=(), microphone=(), geolocation=()",
+            value: "camera=(self), microphone=(), geolocation=(self)",
           },
         ],
       },

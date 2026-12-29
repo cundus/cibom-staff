@@ -165,6 +165,8 @@ export async function updateBranch(
         address: branches.address,
         businessUnitId: branches.businessUnitId,
         isActive: branches.isActive,
+        openTime: branches.openTime,
+        closeTime: branches.closeTime,
       })
       .from(branches)
       .where(eq(branches.id, id))
@@ -194,6 +196,12 @@ export async function updateBranch(
             address: input.address || null,
             businessUnitId: nextBusinessUnitId,
             isActive: input.isActive,
+            ...(input.hours === undefined
+              ? {}
+              : {
+                  openTime: input.hours?.openTime ?? null,
+                  closeTime: input.hours?.closeTime ?? null,
+                }),
             updatedAt: new Date(),
           })
           .where(eq(branches.id, id))
@@ -203,6 +211,8 @@ export async function updateBranch(
             address: branches.address,
             businessUnitId: branches.businessUnitId,
             isActive: branches.isActive,
+            openTime: branches.openTime,
+            closeTime: branches.closeTime,
           }),
       nameTaken,
     );
@@ -225,6 +235,8 @@ export async function updateBranch(
           address: branch.address,
           businessUnitId: branch.businessUnitId,
           isActive: branch.isActive,
+          openTime: branch.openTime,
+          closeTime: branch.closeTime,
           ...(joinStaff ? { joinStaff: joinStaff.after } : {}),
         },
       },

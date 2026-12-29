@@ -50,6 +50,9 @@ export async function getBranchList() {
         businessUnitName: businessUnits.name,
         businessUnitCode: businessUnits.code,
         isActive: branches.isActive,
+        openTime: branches.openTime,
+        closeTime: branches.closeTime,
+        hasPoint: sql<boolean>`${branches.latitude} is not null`,
         createdAt: branches.createdAt,
         createdByName: users.name,
       })

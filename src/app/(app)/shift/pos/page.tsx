@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { AttendanceReminder } from "@/components/attendance-reminder";
 import { requirePermission } from "@/lib/auth";
 import {
   getActiveShift,
@@ -50,15 +51,21 @@ export default async function PosPage() {
   ]);
 
   return (
-    <PosScreen
-      initialShift={toCashierShift(activeShift)}
-      version={version}
-      staffId={user.id}
-      expenseCategories={expenseCategories}
-      paymentMethods={paymentMethods}
-      pendingRestocks={pendingRestocks}
-      products={products}
-      materials={materials}
-    />
+    <>
+      <AttendanceReminder
+        staffId={user.id}
+        className="mx-4 mt-4 sm:mx-6 lg:mx-8"
+      />
+      <PosScreen
+        initialShift={toCashierShift(activeShift)}
+        version={version}
+        staffId={user.id}
+        expenseCategories={expenseCategories}
+        paymentMethods={paymentMethods}
+        pendingRestocks={pendingRestocks}
+        products={products}
+        materials={materials}
+      />
+    </>
   );
 }

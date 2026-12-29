@@ -4,6 +4,7 @@ import {
   branches,
   branchJoinStaff,
   restockRequests,
+  shiftAttendances,
   shiftExpenses,
   shiftMembers,
   shifts,
@@ -161,6 +162,17 @@ export async function joinShift(shiftId: string, staffId: string) {
         );
       }
 
+      // Pernah keluar lalu kembali jaga: absen pulangnya diambil lagi nanti.
+      const [removedOut] = await tx
+        .delete(shiftAttendances)
+        .where(
+          and(
+            eq(shiftAttendances.shiftId, shiftId),
+            eq(shiftAttendances.staffId, staffId),
+            eq(shiftAttendances.kind, "OUT"),
+          ),
+        )
+        .returning();
       await tx
         .insert(shiftMembers)
         .values({ shiftId, staffId, isActive: true })
@@ -175,7 +187,14 @@ export async function joinShift(shiftId: string, staffId: string) {
           entityType: AUDIT_ENTITY_TYPES.SHIFT,
           entityId: shiftId,
           reason: "Bergabung ke shift berjalan",
-          before: {},
+          before: removedOut
+            ? {
+                absenPulang: {
+                  recordedAt: removedOut.recordedAt.toISOString(),
+                  photoKey: removedOut.photoKey,
+                },
+              }
+            : {},
           after: { shiftId, branchId: shift.branchId, staffId },
         },
         tx,
@@ -192,7 +211,7 @@ export async function joinShift(shiftId: string, staffId: string) {
 
 /**
  * Keluar dari shift sebelum ditutup. Catatan yang sudah dibuat tetap atas
- * namanya; bila belum mencatat apa pun (salah gabung), namanya dihapus dari
+ * namanya; bila belum absen atau mencatat apa pun (salah gabung), namanya dihapus dari
  * shift supaya tidak ikut menanggung selisih kas.
  */
 export async function leaveShift(shiftId: string, staffId: string) {
@@ -214,6 +233,7 @@ export async function leaveShift(shiftId: string, staffId: string) {
           sql`exists (select 1 from ${transactions} where ${transactions.shiftId} = ${shiftId} and ${transactions.staffId} = ${staffId})`,
           sql`exists (select 1 from ${shiftExpenses} where ${shiftExpenses.shiftId} = ${shiftId} and ${shiftExpenses.createdById} = ${staffId})`,
           sql`exists (select 1 from ${restockRequests} where ${restockRequests.shiftId} = ${shiftId} and ${restockRequests.requestedById} = ${staffId})`,
+          sql`exists (select 1 from ${shiftAttendances} where ${shiftAttendances.shiftId} = ${shiftId} and ${shiftAttendances.staffId} = ${staffId})`,
         )}`,
       })
       .from(sql`(select 1) one`);

@@ -15,6 +15,7 @@ import {
   Store,
   TrendingUp,
 } from "lucide-react";
+import { AttendanceReminder } from "@/components/attendance-reminder";
 import { IncomingDeliveryCard } from "@/components/outlet-delivery-check";
 import { paymentLabel } from "@/components/payment-kind-badge";
 import { Badge } from "@/components/ui/badge";
@@ -80,6 +81,8 @@ export default async function DashboardPage() {
           {formatTime(new Date())} WIB
         </div>
       </div>
+
+      <AttendanceReminder staffId={user.id} />
 
       {activeShift ? (
         <section className="relative overflow-hidden rounded-[28px] bg-espresso p-5 text-white shadow-[0_24px_60px_-32px_rgba(43,27,18,0.8)] sm:p-7">

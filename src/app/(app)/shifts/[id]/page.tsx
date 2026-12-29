@@ -16,6 +16,8 @@ import {
   UserRound,
   Wallet,
 } from "lucide-react";
+import { AttendanceReminder } from "@/components/attendance-reminder";
+import { AttendanceTable } from "@/components/attendance-table";
 import { ProofThumbnail } from "@/components/proof-thumbnail";
 import { ChangePaymentMethodDialog } from "@/components/change-payment-method-dialog";
 import { ForceCloseShiftDialog } from "@/components/force-close-shift-dialog";
@@ -63,7 +65,7 @@ import {
   formatTime,
   shiftDuration,
 } from "@/lib/format";
-import { getShiftDetail } from "@/queries";
+import { getShiftDetail, listShiftAttendance } from "@/queries";
 import { isUuid } from "@/lib/validation";
 import { ReopenSettlementActions } from "@/app/(app)/admin/persetujuan/setoran/reopen-actions";
 import { SettlementReviewActions } from "@/app/(app)/admin/persetujuan/setoran/review-actions";
@@ -119,6 +121,9 @@ export default async function ShiftDetailPage({
     { txPage },
   );
   if (!shift) notFound();
+  const attendance = hasPermission(user.role, "reports:view", user.permissions)
+    ? await listShiftAttendance({ shiftId: id })
+    : [];
   // Staff hanya boleh mengoreksi transaksi di shift OPEN yang diikutinya (H06).
   const canCorrectOwnTransactions =
     canOperate &&
@@ -211,6 +216,8 @@ export default async function ShiftDetailPage({
         </Link>
         <PrintButton />
       </div>
+
+      {canOperate ? <AttendanceReminder staffId={user.id} /> : null}
 
       {justClosed && isClosed ? (
         <div className="flex items-start gap-3 rounded-2xl border border-leaf/15 bg-leaf-soft px-4 py-3.5">
@@ -425,6 +432,22 @@ export default async function ShiftDetailPage({
           ) : null}
         </div>
       </div>
+
+      {attendance.some((person) => person.in || person.out) ? (
+        <section className="card overflow-hidden">
+          <h2 className="border-b border-line/80 px-4 py-3.5 font-display text-base font-bold text-ink sm:px-5">
+            Absen
+          </h2>
+          <AttendanceTable
+            people={attendance}
+            canSetPoint={hasPermission(
+              user.role,
+              "master:manage",
+              user.permissions,
+            )}
+          />
+        </section>
+      ) : null}
 
       <div className="grid gap-4 lg:grid-cols-[1.5fr_1fr] lg:items-start">
         <div className="space-y-4">

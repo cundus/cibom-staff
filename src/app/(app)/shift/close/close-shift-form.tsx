@@ -12,6 +12,11 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import {
+  AttendanceCapture,
+  sendAttendance,
+  useAttendanceCapture,
+} from "@/components/attendance-capture";
+import {
   EMPTY_OUTLET_REQUEST,
   OutletRequestFields,
   toOutletRequestInput,
@@ -35,13 +40,19 @@ type StockCountItem = {
   remaining: number;
 };
 
+const ATTENDANCE_MISSING =
+  "Ambil foto absen pulang dulu, atau tulis alasannya.";
+
 export function CloseShiftForm({
   shiftId,
+  askAttendance,
   activityKey,
   stock,
   outletRequest,
 }: {
   shiftId: string;
+  /** `false` bila absen pulang sudah ada (mis. shift dibuka kembali admin). */
+  askAttendance: boolean;
   /** Isi shift yang sedang tampil; server menahan bila sudah berubah. */
   activityKey: string;
   stock: StockCountItem[];
@@ -61,6 +72,7 @@ export function CloseShiftForm({
   const [notes, setNotes] = useState("");
   const [needsGoods, setNeedsGoods] = useState<boolean | null>(null);
   const [goods, setGoods] = useState(EMPTY_OUTLET_REQUEST);
+  const attendance = useAttendanceCapture();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -167,6 +179,10 @@ export function CloseShiftForm({
       setError("Isi jumlah barang untuk besok, atau pilih Tidak butuh barang.");
       return;
     }
+    if (askAttendance && !attendance.ready) {
+      setError(ATTENDANCE_MISSING);
+      return;
+    }
 
     setError(null);
     setConfirmOpen(true);
@@ -202,6 +218,13 @@ export function CloseShiftForm({
         router.refresh();
       }
       return;
+    }
+
+    // Dikirim setelah shift tertutup supaya gagal kirim tidak menahan setoran;
+    // pengingatnya tetap tampil di halaman berikutnya.
+    if (askAttendance) {
+      const sent = await sendAttendance(shiftId, "OUT", await attendance.collect());
+      if (!sent.ok) toast.error(`Absen pulang belum terkirim. ${sent.error}`);
     }
 
     toast.success("Shift berhasil ditutup. Lihat hasil hitungan kas.");
@@ -442,7 +465,16 @@ export function CloseShiftForm({
           />
         </Field>
 
-        {error ? (
+        {askAttendance ? (
+          <div className="rounded-2xl border border-line bg-[#fffaf3] p-3.5">
+            <p className="mb-2.5 text-sm font-bold text-ink">
+              Foto absen pulang <span className="text-brand">*</span>
+            </p>
+            <AttendanceCapture capture={attendance} />
+          </div>
+        ) : null}
+
+        {error && !(error === ATTENDANCE_MISSING && attendance.ready) ? (
           <div className="flex items-start gap-2 rounded-xl bg-berry-soft px-3 py-2.5 text-sm leading-relaxed text-berry">
             <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
             <span>{error}</span>
