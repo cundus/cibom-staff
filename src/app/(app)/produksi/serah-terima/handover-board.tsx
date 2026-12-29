@@ -54,6 +54,9 @@ function statusBadge(handover: HandoverRow) {
     return <Badge tone="neutral">Dibatalkan</Badge>;
   }
   if (handover.status === "PENDING") {
+    if (handover.allocationId && !handover.needsKitchen) {
+      return <Badge tone="neutral">Tidak dicek</Badge>;
+    }
     if (handover.disputeNote) return <Badge tone="danger">Jumlah beda</Badge>;
     if (handover.allocationId) {
       return <Badge tone="danger">Shift sudah dibuka</Badge>;
@@ -86,13 +89,13 @@ export function HandoverBoard({
   const [busyId, setBusyId] = useState<string | null>(null);
   useLiveRefresh(dialog === null && busyId === null);
 
-  const waitingKitchen = handovers.filter(
-    (row) => row.status === "PENDING" && row.writtenByRecipient,
-  );
+  const waitingKitchen = handovers.filter((row) => row.needsKitchen);
   const waitingStaff = handovers.filter(
     (row) => row.status === "PENDING" && !row.writtenByRecipient,
   );
-  const done = handovers.filter((row) => row.status !== "PENDING");
+  const done = handovers.filter(
+    (row) => !waitingKitchen.includes(row) && !waitingStaff.includes(row),
+  );
 
   async function run(
     handover: HandoverRow,
@@ -131,7 +134,7 @@ export function HandoverBoard({
     const canConfirm =
       pending &&
       (handover.writtenByRecipient
-        ? handover.recipientId !== userId
+        ? handover.needsKitchen && handover.recipientId !== userId
         : canApproveForStaff && handover.writtenById !== userId);
     const canCancel = pending
       ? !inUse
@@ -172,7 +175,12 @@ export function HandoverBoard({
             Kata dapur: {handover.disputeNote}
           </p>
         ) : null}
-        {pending && inUse && canApproveForStaff ? (
+        {handover.allocationType === "RESTOCK" ? (
+          <p className="mt-1 text-xs text-muted-foreground">
+            Barang tambahan di luar paket.
+          </p>
+        ) : null}
+        {handover.needsKitchen && inUse && canApproveForStaff ? (
           <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
             Bila jumlahnya salah, koreksi dulu di{" "}
             <Link

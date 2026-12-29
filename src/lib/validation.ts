@@ -407,6 +407,20 @@ export const outletDeliveryReceiveSchema = z.object({
     .max(100),
 });
 
+const handoverItems = z
+  .array(
+    z.object({
+      productId: z.uuid("Produk tidak valid"),
+      qty: z
+        .number()
+        .int("Jumlah harus bilangan bulat")
+        .min(1, "Jumlah minimal 1")
+        .max(100_000, "Jumlah terlalu banyak"),
+    }),
+  )
+  .min(1, "Tambahkan minimal satu produk")
+  .max(100, "Maksimal 100 produk");
+
 export const openShiftSchema = z
   .object({
     /** Wajib hanya bila paket alokasi belum terkunci ke satu cabang. */
@@ -415,6 +429,8 @@ export const openShiftSchema = z
     allocationId: z.uuid("Paket alokasi tidak valid").optional(),
     /** Catatan serah terima staff yang belum sempat disetujui dapur. */
     handoverId: z.uuid("Serah terima tidak valid").optional(),
+    /** Barang yang dibawa tetapi tidak ada di paket `allocationId`. */
+    extraItems: handoverItems.optional(),
     /** Laporan fisik yang diterima staff bila berbeda dari angka admin. */
     discrepancies: z
       .array(
@@ -440,21 +456,11 @@ export const openShiftSchema = z
         "Catat dulu barang yang dibawa dari dapur. Muat ulang halaman bila tampilannya masih lama.",
       path: ["allocationId"],
     },
-  );
-
-const handoverItems = z
-  .array(
-    z.object({
-      productId: z.uuid("Produk tidak valid"),
-      qty: z
-        .number()
-        .int("Jumlah harus bilangan bulat")
-        .min(1, "Jumlah minimal 1")
-        .max(100_000, "Jumlah terlalu banyak"),
-    }),
   )
-  .min(1, "Tambahkan minimal satu produk")
-  .max(100, "Maksimal 100 produk");
+  .refine((value) => !value.extraItems || Boolean(value.allocationId), {
+    message: "Tambahkan barangnya langsung di catatan serah terima.",
+    path: ["extraItems"],
+  });
 
 const handoverNote = z
   .string()

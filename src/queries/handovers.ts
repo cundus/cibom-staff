@@ -13,10 +13,20 @@ import { jakartaDateKey } from "@/lib/format";
 
 /**
  * Serah terima yang menunggu dapur: ditulis staff dan belum disetujui, untuk
- * hari ini atau yang shift-nya sudah terlanjur dibuka.
+ * hari ini atau yang shift-nya masih berjalan. Setelah shift ditutup catatannya
+ * lepas dari antrean agar tidak menumpuk (tandanya tetap ada di laporan shift),
+ * kecuali dapur melaporkan jumlah beda yang masih bisa dikoreksi admin.
  */
-export function handoverNeedsKitchen(): SQL {
-  return sql`(${stockHandovers.status} = 'PENDING' and ${stockHandovers.writtenByRecipient} and (${stockHandovers.allocationId} is not null or ${stockHandovers.handoverDate} = ${jakartaDateKey()}))`;
+export function handoverNeedsKitchen(): SQL<boolean> {
+  return sql<boolean>`(${stockHandovers.status} = 'PENDING' and ${stockHandovers.writtenByRecipient} and case
+    when ${stockHandovers.allocationId} is null then ${stockHandovers.handoverDate} = ${jakartaDateKey()}
+    else exists (
+      select 1 from stock_allocations used_package
+      join shifts used_shift on used_shift.id = used_package.shift_id
+      where used_package.id = ${stockHandovers.allocationId}
+        and (used_shift.status = 'OPEN' or (used_shift.status = 'CLOSED' and ${stockHandovers.disputeNote} is not null))
+    )
+  end)`;
 }
 
 /** Tanpa harga dan HPP: dibaca staff produksi dan staff penjualan. */
@@ -43,6 +53,9 @@ async function listHandovers(where: SQL | undefined) {
       disputeNote: stockHandovers.disputeNote,
       allocationId: stockHandovers.allocationId,
       allocationStatus: stockAllocations.status,
+      /** `RESTOCK` = barang tambahan di luar paket saat buka shift. */
+      allocationType: stockAllocations.type,
+      needsKitchen: handoverNeedsKitchen().mapWith(Boolean),
       shiftId: stockAllocations.shiftId,
       shiftStatus: shifts.status,
       updatedAt: stockHandovers.updatedAt,

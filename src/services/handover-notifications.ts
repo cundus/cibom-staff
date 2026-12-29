@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { users } from "@/db/schema";
+import { stockAllocations, stockHandovers, users } from "@/db/schema";
 import { formatNumber } from "@/lib/format";
 import { NAV_BADGE_HREFS } from "@/lib/nav-badges";
 import { hasPermission } from "@/lib/permissions";
@@ -92,6 +92,25 @@ export async function handoverConfirmedNotification(
   };
 }
 
+/** Kabar untuk shift yang baru dibuka dengan barang yang belum dicek dapur. */
+export async function shiftUncheckedNotification(shiftId: string) {
+  const [row] = await db
+    .select({ id: stockHandovers.id })
+    .from(stockHandovers)
+    .innerJoin(
+      stockAllocations,
+      eq(stockAllocations.id, stockHandovers.allocationId),
+    )
+    .where(
+      and(
+        eq(stockAllocations.shiftId, shiftId),
+        eq(stockHandovers.status, "PENDING"),
+      ),
+    )
+    .limit(1);
+  return row ? handoverUncheckedNotification(row.id) : null;
+}
+
 /** Shift dibuka sebelum dicek dapur, atau dapur melaporkan jumlah beda. */
 export async function handoverUncheckedNotification(
   id: string,
@@ -107,7 +126,9 @@ export async function handoverUncheckedNotification(
     body: clip(
       handover.disputeNote
         ? `Kata dapur: ${handover.disputeNote}. Catatan ${handover.recipientName}: ${describe(handover)}`
-        : `${handover.recipientName} membuka shift membawa ${describe(handover)}`,
+        : handover.allocationType === "RESTOCK"
+          ? `${handover.recipientName} menambah barang di luar paket: ${describe(handover)}`
+          : `${handover.recipientName} membuka shift membawa ${describe(handover)}`,
     ),
     url: NAV_BADGE_HREFS.handovers,
     tag: `handover-${id}`,

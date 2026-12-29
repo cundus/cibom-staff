@@ -326,13 +326,14 @@ export async function createStockAllocation(
 /**
  * {@link createStockAllocation} di dalam transaksi pemanggil. `allowDuplicate`
  * dipakai saat staff harus tetap bisa membuka shift walau paket lain untuk
- * cabang yang sama belum dibereskan.
+ * cabang yang sama belum dibereskan. `receivedForShiftId` mencatat barang
+ * tambahan yang sudah di tangan staff: langsung diterima di shift itu.
  */
 export async function createStockAllocationTx(
   tx: Transaction,
   input: CreateAllocationInput,
   actorId: string,
-  options: { allowDuplicate?: boolean } = {},
+  options: { allowDuplicate?: boolean; receivedForShiftId?: string } = {},
 ) {
   const allocationDate = input.allocationDate ?? jakartaDateKey();
   const branchId = input.branchId ?? null;
@@ -408,12 +409,19 @@ export async function createStockAllocationTx(
     .insert(stockAllocations)
     .values({
       allocationDate,
-      type: "INITIAL",
       branchId,
       staffId,
-      status: "PENDING",
       note: input.note ?? null,
       createdById: actorId,
+      ...(options.receivedForShiftId
+        ? {
+            type: "RESTOCK" as const,
+            status: "RECEIVED" as const,
+            shiftId: options.receivedForShiftId,
+            receivedById: actorId,
+            receivedAt: new Date(),
+          }
+        : { type: "INITIAL" as const, status: "PENDING" as const }),
     })
     .returning({
       id: stockAllocations.id,

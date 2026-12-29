@@ -37,7 +37,7 @@ import { cancelStockAllocationTx } from "./allocations";
 import { AUDIT_ACTIONS, AUDIT_ENTITY_TYPES, recordAudit, requireReversalReason } from "./audit";
 import { assertProductsAllowedForBusinessUnit } from "./business-unit-products";
 import { isUniqueViolation, ServiceError } from "./errors";
-import { releaseUnconfirmedHandoverTx } from "./handovers";
+import { addExtraItemsTx, releaseUnconfirmedHandoverTx } from "./handovers";
 import {
   completeProductOnlyDelivery,
   receiveOutletDeliveryTx,
@@ -269,6 +269,9 @@ async function openShiftFromAllocation(
       updatedAt: receivedAt,
     })
     .where(eq(stockAllocations.id, allocationId));
+  if (input.extraItems) {
+    await addExtraItemsTx(tx, { id: shift.id, branchId }, staffId, input.extraItems);
+  }
   await completeProductOnlyDelivery(tx, allocationId, staffId);
   await receiveDeliveries(tx, branchId, input, staffId);
 

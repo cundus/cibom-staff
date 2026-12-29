@@ -10,8 +10,10 @@ import {
   CircleAlert,
   Cookie,
   PackageCheck,
+  Plus,
   Store,
   TriangleAlert,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -21,11 +23,12 @@ import {
   type DeliveryCheck,
 } from "@/components/outlet-delivery-check";
 import { HandoverEditor } from "@/components/handover-editor";
-import { QtyStepper } from "@/components/product-qty-editor";
+import { ProductQtyEditor, QtyStepper } from "@/components/product-qty-editor";
 import { useLiveRefresh } from "@/components/use-live-refresh";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field, Select, Textarea } from "@/components/ui/field";
+import { filterProductsForBusinessUnit } from "@/lib/business-units";
 import { apiRequest } from "@/lib/client-api";
 import {
   cn,
@@ -96,6 +99,8 @@ export function OpenShiftForm({
   const [physicalEnabled, setPhysicalEnabled] = useState(false);
   const [reportedQty, setReportedQty] = useState<Record<string, number>>({});
   const [discrepancyNote, setDiscrepancyNote] = useState("");
+  const [extraOpen, setExtraOpen] = useState(false);
+  const [extraQty, setExtraQty] = useState<Record<string, number>>({});
   const [deliveryChecks, setDeliveryChecks] = useState<
     Record<string, DeliveryCheck>
   >({});
@@ -111,7 +116,8 @@ export function OpenShiftForm({
           ? "allocation"
           : "write";
   // Dapur bisa menulis, menyetujui, atau membatalkan dari HP-nya kapan saja.
-  useLiveRefresh(view !== "write" && !submitting, mode === "waiting" ? 10_000 : 20_000);
+  // Berhenti saat staff sedang mengisi angka agar paketnya tidak berganti.
+  useLiveRefresh(view !== "write" && !submitting && !physicalEnabled && !extraOpen, mode === "waiting" ? 10_000 : 20_000);
 
   // Paket yang sudah ditujukan ke staff ini didahulukan.
   const selected =
@@ -132,6 +138,8 @@ export function OpenShiftForm({
     setPhysicalEnabled(false);
     setReportedQty({});
     setDiscrepancyNote("");
+    setExtraOpen(false);
+    setExtraQty({});
     setSubmitError(null);
   }
 
@@ -154,6 +162,19 @@ export function OpenShiftForm({
         (item) =>
           reportedFor(item.productId, item.allocatedQty) !== item.allocatedQty,
       )
+    : [];
+
+  const extraProducts = filterProductsForBusinessUnit(
+    products,
+    selectedBranch?.businessUnitId ?? null,
+  ).filter(
+    (product) =>
+      !allocationItems.some((item) => item.productId === product.id),
+  );
+  const extraItems = extraOpen
+    ? extraProducts
+        .filter((product) => (extraQty[product.id] ?? 0) > 0)
+        .map((product) => ({ productId: product.id, qty: extraQty[product.id] }))
     : [];
 
   const branchDeliveries = deliveries.filter(
@@ -196,6 +217,7 @@ export function OpenShiftForm({
         allocationId: selected.id,
         deliveries: checkedDeliveries,
         ...(selected.branchId ? {} : { branchId }),
+        ...(extraItems.length > 0 ? { extraItems } : {}),
         discrepancies:
           discrepancyItems.length > 0
             ? discrepancyItems.map((item) => ({
@@ -219,7 +241,9 @@ export function OpenShiftForm({
     toast.success(
       discrepancyItems.length > 0
         ? "Shift dibuka. Selisih terima dilaporkan ke admin."
-        : "Shift dibuka dari paket alokasi admin. Selamat jualan!",
+        : extraItems.length > 0
+          ? "Shift dibuka. Barang tambahan sudah masuk kasir."
+          : "Shift dibuka dari paket alokasi admin. Selamat jualan!",
     );
     router.replace("/shift/pos");
     router.refresh();
@@ -496,6 +520,55 @@ export function OpenShiftForm({
                     )}
                   </div>
                 ))}
+              </div>
+
+              <div className="border-t border-line/80 p-3.5 sm:p-4">
+                <button
+                  type="button"
+                  aria-expanded={extraOpen}
+                  onClick={() => {
+                    setExtraOpen((current) => !current);
+                    setSubmitError(null);
+                  }}
+                  className="flex min-h-11 w-full items-center gap-2.5 text-left"
+                >
+                  <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-brand-soft text-brand">
+                    {extraOpen ? (
+                      <X className="size-4" />
+                    ) : (
+                      <Plus className="size-4" />
+                    )}
+                  </span>
+                  <span className="text-sm font-bold text-ink">
+                    {extraOpen
+                      ? "Tidak jadi menambah barang"
+                      : "Tambah barang yang tidak ada di daftar"}
+                  </span>
+                </button>
+                {extraOpen ? (
+                  <div className="mt-3 space-y-2">
+                    <p className="text-xs leading-relaxed text-muted-foreground">
+                      Barang ini langsung bisa dijual. Dapur dan admin melihat
+                      tanda untuk mengeceknya.
+                    </p>
+                    {branchId ? (
+                      <ProductQtyEditor
+                        products={extraProducts}
+                        qty={extraQty}
+                        onQtyChange={(productId, value) =>
+                          setExtraQty((current) => ({
+                            ...current,
+                            [productId]: value,
+                          }))
+                        }
+                      />
+                    ) : (
+                      <p className="text-sm text-muted-foreground">
+                        Pilih cabang dulu agar daftar barangnya sesuai.
+                      </p>
+                    )}
+                  </div>
+                ) : null}
               </div>
 
               <div className="border-t border-line/80 bg-[#fffaf3] p-3.5 sm:p-4">

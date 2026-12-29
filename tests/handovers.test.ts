@@ -9,8 +9,8 @@ import { clearHandovers } from "./handover-fixture";
 
 const base = process.env.TEST_BASE_URL ?? "http://localhost:3000";
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
-const [unit, branch, product, batch, ani, budi, dapur, dapur2, admin] =
-  Array.from({ length: 9 }, () => randomUUID());
+const [unit, branch, product, batch, ani, budi, dapur, dapur2, admin, product2, batch2] =
+  Array.from({ length: 11 }, () => randomUUID());
 const people = [ani, budi, dapur, dapur2, admin];
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -59,7 +59,7 @@ async function clear() {
   await pool.query("DELETE FROM audit_logs WHERE actor_id = ANY($1::uuid[])", [people]);
   await clearHandovers(pool, [branch]);
   await pool.query("DELETE FROM shifts WHERE branch_id=$1", [branch]);
-  await pool.query("UPDATE production_batches SET qty_remaining=100 WHERE id=$1", [batch]);
+  await pool.query("UPDATE production_batches SET qty_remaining=100 WHERE id = ANY($1::uuid[])", [[batch, batch2]]);
 }
 
 before(async () => {
@@ -83,12 +83,17 @@ before(async () => {
     "INSERT INTO production_batches (id, batch_code, product_id, production_date, qty_produced, qty_remaining) VALUES ($1::uuid, $1::text, $2, now(), 100, 100)",
     [batch, product],
   );
+  await pool.query("INSERT INTO products (id, name, category, sell_price, hpp, business_unit_id) VALUES ($1::uuid, $2, 'Snack', 6000, 2345, $3)", [product2, `ZZ ${product2}`, unit]);
+  await pool.query(
+    "INSERT INTO production_batches (id, batch_code, product_id, production_date, qty_produced, qty_remaining) VALUES ($1::uuid, $1::text, $2, now(), 100, 100)",
+    [batch2, product2],
+  );
 });
 beforeEach(clear);
 after(async () => {
   await clear();
-  await pool.query("DELETE FROM production_batches WHERE id=$1", [batch]);
-  await pool.query("DELETE FROM products WHERE id=$1", [product]);
+  await pool.query("DELETE FROM production_batches WHERE id = ANY($1::uuid[])", [[batch, batch2]]);
+  await pool.query("DELETE FROM products WHERE id = ANY($1::uuid[])", [[product, product2]]);
   await pool.query("DELETE FROM branches WHERE id=$1", [branch]);
   await pool.query("DELETE FROM users WHERE id = ANY($1::uuid[])", [people]);
   await pool.query("DELETE FROM business_units WHERE id=$1", [unit]);
@@ -184,6 +189,77 @@ test("buka shift dan persetujuan bersamaan memotong stok sekali", async () => {
   assert.equal(confirmed.status, 200);
   assert.ok([201, 409].includes(opened.status));
   assert.equal(await kitchen(), 75);
+});
+
+test("setelah shift ditutup, catatan lepas dari antrean tetapi tanda laporan tetap", async () => {
+  // Hanya kartu cabang ini, karena tes lain bisa berjalan bersamaan.
+  const card = async () =>
+    (await page(dapur, "/produksi/serah-terima")).html
+      .split("<article")
+      .slice(1)
+      .map((part) => part.split("</article>")[0])
+      .find((part) => part.includes(`ZZ ${branch}`)) ?? "";
+  const waiting = /Jumlahnya beda/;
+  const open = async () => {
+    const id = await created(ani, 10);
+    const opened = await post(ani, "/api/shifts", { handoverId: id });
+    assert.equal(opened.status, 201, JSON.stringify(opened.body));
+    return { id, shiftId: opened.body.shiftId as string };
+  };
+  const close = (shiftId: string) =>
+    pool.query("UPDATE shifts SET status='CLOSED', closed_at=now(), closing_cash=0, expected_cash=0, cash_difference=0, settlement_status='PENDING' WHERE id=$1", [shiftId]);
+
+  const first = await open();
+  assert.match(await card(), waiting);
+  await close(first.shiftId);
+  const closed = await card();
+  assert.doesNotMatch(closed, waiting);
+  assert.match(closed, /Tidak dicek/);
+  assert.match((await page(admin, `/shifts/${first.shiftId}`)).html, /Belum dicek dapur/);
+
+  await clear();
+  // Laporan jumlah beda tetap terlihat sampai admin membereskannya.
+  const second = await open();
+  assert.equal((await act(dapur, second.id, "dispute", { note: "Cuma 8 pcs" })).status, 200);
+  await close(second.shiftId);
+  assert.match(await card(), waiting);
+  assert.equal((await act(admin, second.id, "confirm", { version: 1 })).status, 200);
+  assert.doesNotMatch(await card(), waiting);
+});
+
+test("barang di luar paket: langsung bisa dijual, stok dapur terpotong, ada tanda", async () => {
+  const id = await created(ani, 20);
+  assert.equal((await act(dapur, id, "confirm", { version: 1 })).status, 200);
+  const { allocation_id: allocationId } = await row(id);
+  const extra = (productId: string, qty: number) =>
+    post(ani, "/api/shifts", { allocationId, extraItems: [{ productId, qty }] });
+
+  assert.equal((await extra(product, 5)).status, 409, "sudah ada di paket");
+  assert.equal(await kitchen(), 80, "gagal berarti tidak ada yang berubah");
+  assert.equal((await extra(product2, 0)).status, 400);
+  const opened = await extra(product2, 7);
+  assert.equal(opened.status, 201, JSON.stringify(opened.body));
+  const { shiftId } = opened.body;
+
+  const stock = await one("SELECT * FROM shift_stock WHERE shift_id=$1 AND product_id=$2", [shiftId, product2]);
+  assert.equal(stock.opening_stock + stock.restocked_qty, 7);
+  assert.equal(stock.unit_price, 6000);
+  assert.equal((await one("SELECT qty_remaining FROM production_batches WHERE id=$1", [batch2])).qty_remaining, 93);
+  assert.equal(await kitchen(), 80);
+
+  assert.match((await page(admin, `/shifts/${shiftId}`)).html, /Belum dicek dapur/);
+  assert.match((await page(dapur, "/produksi/serah-terima")).html, /Barang tambahan di luar paket/);
+  const added = await one("SELECT h.id, h.allocation_id FROM stock_handovers h JOIN stock_allocations a ON a.id=h.allocation_id WHERE a.shift_id=$1 AND h.status='PENDING'", [shiftId]);
+
+  // Admin mengoreksi jumlahnya, lalu dapur menyetujui.
+  const corrected = await post(admin, `/api/admin/allocations/${added.allocation_id}/correct`, {
+    items: [{ productId: product2, qty: 5 }],
+    reason: "Dihitung ulang cuma 5",
+  });
+  assert.equal(corrected.status, 200, JSON.stringify(corrected.body));
+  assert.equal((await one("SELECT qty_remaining FROM production_batches WHERE id=$1", [batch2])).qty_remaining, 95);
+  assert.equal((await act(dapur, added.id, "confirm", { version: 1 })).status, 200);
+  assert.doesNotMatch((await page(admin, `/shifts/${shiftId}`)).html, /Belum dicek dapur/);
 });
 
 test("halaman: dapur tanpa akses setoran, HPP tidak bocor, tombol manual hilang", async () => {

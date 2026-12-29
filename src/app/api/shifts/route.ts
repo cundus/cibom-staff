@@ -4,7 +4,7 @@ import { requireApiPermission } from "@/lib/auth";
 import { notifyAdmins } from "@/lib/notify-admins";
 import { openShiftSchema } from "@/lib/validation";
 import { openShiftDiscrepancyNotifications } from "@/services/admin-notifications";
-import { handoverUncheckedNotification } from "@/services/handover-notifications";
+import { shiftUncheckedNotification } from "@/services/handover-notifications";
 import { openShift } from "@/services/shifts";
 
 export const POST = withRouteErrors(async function POST(request: Request) {
@@ -19,15 +19,15 @@ export const POST = withRouteErrors(async function POST(request: Request) {
 
   try {
     const shiftId = await openShift(user.id, parsed.data);
-    const { allocationId, handoverId, deliveries = [] } = parsed.data;
+    const { allocationId, handoverId, extraItems, deliveries = [] } = parsed.data;
     notifyAdmins(user, () =>
       openShiftDiscrepancyNotifications(
         allocationId,
         deliveries.map((delivery) => delivery.requestId),
       ),
     );
-    if (handoverId) {
-      notifyAdmins(user, () => handoverUncheckedNotification(handoverId));
+    if (handoverId || extraItems) {
+      notifyAdmins(user, () => shiftUncheckedNotification(shiftId));
     }
     return NextResponse.json({ shiftId }, { status: 201 });
   } catch (error) {

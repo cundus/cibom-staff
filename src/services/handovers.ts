@@ -1,7 +1,9 @@
-import { and, eq, isNull, or } from "drizzle-orm";
+import { and, eq, inArray, isNull, or } from "drizzle-orm";
 import type { z } from "zod";
 import { db } from "@/db";
 import {
+  products,
+  shiftStock,
   stockAllocations,
   stockHandovers,
   users,
@@ -439,4 +441,100 @@ export async function releaseUnconfirmedHandoverTx(
     { status: current.status, allocationId, items: current.items },
   );
   return allocationId;
+}
+
+/**
+ * Barang yang dibawa staff tetapi tidak ada di paketnya. Langsung masuk stok
+ * kasir dan memotong stok dapur; tercatat sebagai serah terima yang belum
+ * dicek supaya dapur dan admin melihat tandanya.
+ */
+export async function addExtraItemsTx(
+  tx: Transaction,
+  shift: { id: string; branchId: string },
+  staffId: string,
+  items: { productId: string; qty: number }[],
+) {
+  const stock = await tx
+    .select({
+      productId: shiftStock.productId,
+      productName: shiftStock.productName,
+    })
+    .from(shiftStock)
+    .where(eq(shiftStock.shiftId, shift.id));
+  const packaged = stock.find((row) =>
+    items.some((item) => item.productId === row.productId),
+  );
+  if (packaged) {
+    throw new ServiceError(
+      `${packaged.productName} sudah ada di paket. Laporkan lewat selisih jumlah bila angkanya beda.`,
+      409,
+    );
+  }
+
+  const allocation = await createStockAllocationTx(
+    tx,
+    {
+      allocationDate: jakartaDateKey(),
+      branchId: shift.branchId,
+      staffId,
+      note: "Barang tambahan di luar paket, dicatat staff saat buka shift",
+      items: items.map((item) => ({
+        productId: item.productId,
+        allocatedQty: item.qty,
+      })),
+    },
+    staffId,
+    { allowDuplicate: true, receivedForShiftId: shift.id },
+  );
+  const categories = await tx
+    .select({ id: products.id, category: products.category })
+    .from(products)
+    .where(
+      inArray(
+        products.id,
+        items.map((item) => item.productId),
+      ),
+    );
+  await tx.insert(shiftStock).values(
+    allocation.items.map((item, index) => ({
+      shiftId: shift.id,
+      productId: item.productId,
+      productName: item.productName,
+      category:
+        categories.find((row) => row.id === item.productId)?.category ??
+        "Lainnya",
+      unitPrice: item.unitPrice,
+      unitHpp: item.unitHpp,
+      openingStock: 0,
+      restockedQty: item.allocatedQty,
+      sortOrder: stock.length + index,
+    })),
+  );
+
+  const recorded = allocation.items.map((item) => ({
+    productId: item.productId,
+    productName: item.productName,
+    qty: item.allocatedQty,
+  }));
+  const [handover] = await tx
+    .insert(stockHandovers)
+    .values({
+      handoverDate: allocation.allocationDate,
+      branchId: shift.branchId,
+      recipientId: staffId,
+      items: recorded,
+      writtenById: staffId,
+      writtenByRecipient: true,
+      allocationId: allocation.id,
+    })
+    .returning({ id: stockHandovers.id });
+  await audit(
+    tx,
+    staffId,
+    AUDIT_ACTIONS.HANDOVER_OPEN_UNCONFIRMED,
+    handover.id,
+    "Staff menambah barang di luar paket saat buka shift",
+    {},
+    { status: "PENDING", allocationId: allocation.id, items: recorded },
+  );
 }
