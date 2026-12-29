@@ -647,7 +647,7 @@ export async function cancelStockAllocation(
 export async function cancelStockAllocationTx(
   tx: Transaction,
   id: string,
-  actorId: string,
+  actorId: string | null,
   input: CancelAllocationInput,
 ) {
   const reason = requireReversalReason(input.reason);

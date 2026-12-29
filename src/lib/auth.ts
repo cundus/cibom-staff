@@ -11,6 +11,7 @@ import {
   setCachedAuthUser,
   type CachedSessionUser,
 } from "@/lib/auth-cache";
+import { ensureNightlyCheck } from "@/lib/nightly";
 import {
   hasAnyPermission,
   hasPermission,
@@ -110,6 +111,7 @@ const sessionUserColumns = {
 export const getCurrentUser = cache(async (): Promise<AuthUser | null> => {
   const session = await getSession();
   if (!session) return null;
+  await ensureNightlyCheck();
 
   let user: CachedSessionUser | undefined = getCachedAuthUser(session.userId);
   if (!user) {

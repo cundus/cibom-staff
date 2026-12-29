@@ -67,7 +67,7 @@ export async function moveWarehouseMaterial(
     referenceType: string;
     referenceId: string;
     note: string;
-    actorId: string;
+    actorId: string | null;
   },
 ) {
   if (input.qtyDelta === 0) return;

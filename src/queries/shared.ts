@@ -16,6 +16,9 @@ export const shiftStaffNames = sql<string>`(
   where member.shift_id = ${shifts.id}
 )`;
 
+/** Ditutup sistem jam 00.00 dan uangnya belum diisi admin. */
+export const shiftIncomplete = sql<boolean>`(${shifts.autoClosedAt} is not null and ${shifts.closingCash} is null)`;
+
 /** Shift dibuka dari catatan staff yang belum disetujui dapur atau admin. */
 export const shiftHandoverUnconfirmed = sql<boolean>`exists (
   select 1 from stock_handovers handover

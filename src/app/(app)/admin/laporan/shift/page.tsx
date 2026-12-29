@@ -131,16 +131,18 @@ const columns: DataTableColumn<ShiftRow>[] = [
     sortKey: "cashDifference",
     align: "right",
     cell: (shift) =>
-      shift.status === "OPEN" ? (
-        <span className="text-muted-foreground">—</span>
+      shift.cashDifference === null ? (
+        <span className="text-muted-foreground">
+          {shift.status === "CLOSED" ? "Belum diisi" : "—"}
+        </span>
       ) : (
         <span
           className={cn(
             "font-semibold",
-            (shift.cashDifference ?? 0) === 0 ? "text-leaf" : "text-[#a0710a]",
+            shift.cashDifference === 0 ? "text-leaf" : "text-[#a0710a]",
           )}
         >
-          {formatRupiah(shift.cashDifference ?? 0)}
+          {formatRupiah(shift.cashDifference)}
         </span>
       ),
   },

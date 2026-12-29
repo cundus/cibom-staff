@@ -20,7 +20,10 @@ import { AttendanceReminder } from "@/components/attendance-reminder";
 import { AttendanceTable } from "@/components/attendance-table";
 import { ProofThumbnail } from "@/components/proof-thumbnail";
 import { ChangePaymentMethodDialog } from "@/components/change-payment-method-dialog";
-import { ForceCloseShiftDialog } from "@/components/force-close-shift-dialog";
+import {
+  CompleteShiftDialog,
+  ForceCloseShiftDialog,
+} from "@/components/force-close-shift-dialog";
 import {
   PaymentKindIcon,
   paymentLabel,
@@ -139,7 +142,9 @@ export default async function ShiftDetailPage({
   const difference = shift.cashDifference ?? 0;
   // Selama shift berjalan, staff tidak melihat angka yang bisa dipakai menebak
   // kas seharusnya; hasilnya baru tampil setelah shift ditutup.
-  const hideMoney = shift.status === "OPEN" && !canViewAllShifts;
+  // Shift yang ditutup sistem juga: uangnya belum dihitung.
+  const hideMoney =
+    (shift.status === "OPEN" || shift.incomplete) && !canViewAllShifts;
   const finalObligation =
     calculateExpectedCash(
       shift.openingCash,
@@ -236,7 +241,7 @@ export default async function ShiftDetailPage({
         </div>
       ) : null}
 
-      {justClosed && isClosed ? (
+      {justClosed && isClosed && !shift.incomplete ? (
         <section
           className={`rounded-2xl border px-4 py-4 sm:px-5 ${
             difference === 0
@@ -260,6 +265,35 @@ export default async function ShiftDetailPage({
             {difference === 0 ? "" : " Bila ada yang keliru, hubungi admin."}
           </p>
         </section>
+      ) : null}
+
+      {shift.autoClosedAt ? (
+        <div className="flex flex-col gap-3 rounded-2xl border border-sun/40 bg-sun-soft px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="text-sm font-bold text-ink">
+              Shift lupa ditutup, ditutup sistem jam 00.00
+            </p>
+            <p className="mt-0.5 text-sm leading-relaxed text-[#81631b]">
+              {shift.incomplete
+                ? canManageApprovals
+                  ? "Uang tunai dan sisa barang belum diisi. Hitung bersama staff, lalu lengkapi di sini."
+                  : "Uang tunai dan sisa barang belum diisi. Serahkan uang dan barangnya ke admin untuk dihitung."
+                : `Dilengkapi ${shift.completedByName ?? "admin"}${shift.completedAt ? ` pada ${formatDateTime(shift.completedAt)}` : ""}.`}
+            </p>
+          </div>
+          {shift.incomplete && canManageApprovals ? (
+            <CompleteShiftDialog
+              shiftId={shift.id}
+              staffName={shift.staffNames}
+              expectedCash={shift.expectedCash ?? 0}
+              stock={shift.stock.map(({ id, productName, remaining }) => ({
+                id,
+                productName,
+                remaining,
+              }))}
+            />
+          ) : null}
+        </div>
       ) : null}
 
       {shift.forceClosedAt ? (
@@ -405,7 +439,7 @@ export default async function ShiftDetailPage({
             <ReopenShiftActions
               shiftId={shift.id}
               staffName={shift.staffNames}
-              closingCash={shift.closingCash ?? 0}
+              closingCash={shift.closingCash}
             />
           ) : null}
           {canManageReversal &&
@@ -468,7 +502,10 @@ export default async function ShiftDetailPage({
               </div>
               {hideMoney ? (
                 <p className="mt-2 text-sm leading-relaxed text-white/70">
-                  Omzet dan hitungan kas tampil setelah shift ditutup.
+                  Omzet dan hitungan kas tampil setelah{" "}
+                  {shift.incomplete
+                    ? "admin mengisi uang tunainya."
+                    : "shift ditutup."}
                 </p>
               ) : (
                 <p className="mt-2 font-display text-[clamp(2.4rem,6vw,3.4rem)] leading-none font-extrabold tracking-[-0.035em]">
@@ -532,10 +569,16 @@ export default async function ShiftDetailPage({
             />
             <MiniStat
               label="Selisih kas"
-              value={isClosed ? formatRupiah(difference) : "—"}
+              value={
+                shift.incomplete
+                  ? "Belum diisi"
+                  : isClosed
+                    ? formatRupiah(difference)
+                    : "—"
+              }
               icon={<Wallet className="size-3.5" />}
               tone={
-                !isClosed ? "neutral" : difference === 0 ? "success" : "danger"
+                !isClosed || shift.incomplete ? "neutral" : difference === 0 ? "success" : "danger"
               }
             />
           </section>
@@ -819,7 +862,12 @@ export default async function ShiftDetailPage({
                   </span>
                 </div>
               )}
-              {isClosed ? (
+              {shift.incomplete ? (
+                <div className="rounded-xl bg-sun-soft px-3 py-2.5 text-sm leading-relaxed text-[#81631b]">
+                  Uang fisik belum diisi karena shift ditutup sistem. Ini bukan
+                  kas kurang.
+                </div>
+              ) : isClosed ? (
                 <>
                   <Row
                     label="Uang fisik dihitung"
@@ -1048,7 +1096,14 @@ export default async function ShiftDetailPage({
               <span>Retur {physicalStockTotal}</span>
               <span>·</span>
               <span>Waste {wasteStockTotal}</span>
-              {uncountedStockItems === 0 ? (
+              {shift.incomplete ? (
+                <>
+                  <span>·</span>
+                  <span className="font-semibold text-[#8a6107]">
+                    Belum dihitung
+                  </span>
+                </>
+              ) : uncountedStockItems === 0 ? (
                 <>
                   <span>·</span>
                   <span

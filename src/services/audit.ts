@@ -13,6 +13,8 @@ export const AUDIT_ACTIONS = {
   EXPENSE_CANCEL: "EXPENSE_CANCEL",
   SHIFT_CANCEL: "SHIFT_CANCEL",
   SHIFT_FORCE_CLOSE: "SHIFT_FORCE_CLOSE",
+  SHIFT_AUTO_CLOSE: "SHIFT_AUTO_CLOSE",
+  SHIFT_COMPLETE: "SHIFT_COMPLETE",
   SHIFT_JOIN: "SHIFT_JOIN",
   SHIFT_LEAVE: "SHIFT_LEAVE",
   STAFF_CREATE: "STAFF_CREATE",
@@ -135,7 +137,8 @@ export function requireReversalReason(reason: string) {
 }
 
 export type AuditInput = {
-  actorId: string;
+  /** `null` berarti dikerjakan sistem. */
+  actorId: string | null;
   action: AuditAction;
   entityType: AuditEntityType;
   entityId: string;

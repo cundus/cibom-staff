@@ -3,14 +3,16 @@
 Dibuat: 7 Desember 2026. Status: `[ ]` belum, `[~]` dikerjakan, `[x]` selesai.  
 Target infrastruktur: **100% Serverless tanpa VPS** (Vercel Cron / GitHub Actions `schedule` → API route terproteksi `CRON_SECRET`).
 
+> **30 Des 2026:** A01 dan A02 selesai dengan keputusan pemilik: ditutup jam 00.00 WIB, uang dan barang "belum diisi" (`null`), bukan 0. Kode: `src/services/nightly-check.ts`, `src/lib/nightly.ts`, `/api/cron/nightly`, `vercel.json`. Permintaan pertama setelah jam 00.00 juga menjalankannya, jadi tetap bekerja tanpa `CRON_SECRET`. Rancangan A02 di bawah sudah tidak berlaku.
+
 ---
 
 ## Ringkasan Status & Urutan Eksekusi
 
 | ID | Task | Prioritas | Estimasi | Tergantung | Status |
 | --- | --- | :---: | :---: | --- | :---: |
-| A01 | Fondasi Cron Serverless (`CRON_SECRET`, helper auth cron & sistem actor di Audit Log) | P1 | S | — | [ ] |
-| A02 | Auto-Close Shift Terbengkalai (`autoCloseStaleShifts` + endpoint cron) | P1 | M | A01 | [ ] |
+| A01 | Fondasi Cron Serverless (`CRON_SECRET`, helper auth cron & sistem actor di Audit Log) | P1 | S | — | [x] |
+| A02 | Auto-Close Shift Terbengkalai (`autoCloseStaleShifts` + endpoint cron) | P1 | M | A01 | [x] |
 | A03 | Auto-Delete Foto Bukti Kedaluwarsa (`cleanupExpiredProofFiles` + sinkronisasi DB) | P1 | M | A01 | [ ] |
 | A04 | Penjadwalan Tanpa VPS (`vercel.json` / GitHub Actions workflow) & Dry-Run | P1 | S | A02, A03 | [ ] |
 | A05 | Dokumentasi Env, Monitoring Hasil & Unit/Integration Test | P2 | S | A02, A03, A04 | [ ] |

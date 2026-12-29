@@ -926,6 +926,20 @@ export const shifts = pgTable(
       onDelete: "set null",
     }),
     forceCloseReason: text("force_close_reason"),
+    /**
+     * Shift yang lupa ditutup dan ditutup sistem jam 00.00. Selama
+     * `closingCash` masih `null`, uang dan barangnya "belum diisi".
+     */
+    autoClosedAt: timestamp("auto_closed_at", { withTimezone: true }),
+    /** Admin yang melengkapi uang dan barang setelah tutup otomatis. */
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    completedById: uuid("completed_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    /** Pemeriksaan malam "belum absen pulang" sudah dijalankan. */
+    attendanceOutCheckedAt: timestamp("attendance_out_checked_at", {
+      withTimezone: true,
+    }),
   },
   (table) => [
     uniqueIndex("shifts_one_open_per_staff")

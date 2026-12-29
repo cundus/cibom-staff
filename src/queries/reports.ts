@@ -47,6 +47,7 @@ import {
   salesSumColumns,
   shiftHasMember,
   shiftHandoverUnconfirmed,
+  shiftIncomplete,
   shiftStaffNames,
   transactionConditions,
   type ReportFilters,
@@ -1039,7 +1040,8 @@ export async function listReportCash(
 /**
  * Ringkasan kas per tanggal buka shift (Asia/Jakarta) atau per cabang. Angka
  * kas hanya dari shift yang sudah ditutup agar modal + tunai − pengeluaran =
- * kas seharusnya; shift aktif hanya dihitung jumlahnya.
+ * kas seharusnya; shift aktif dan shift yang uangnya belum diisi (ditutup
+ * sistem) hanya dihitung jumlahnya.
  */
 export async function getCashSummary(
   filters: ReportFilters,
@@ -1051,7 +1053,8 @@ export async function getCashSummary(
       day: day.as("day"),
       branchId: shifts.branchId,
       branchName: sql<string>`${branches.name}`.as("branch_name"),
-      closed: sql<boolean>`${shifts.status} = 'CLOSED'`.as("closed"),
+      closed: sql<boolean>`(${shifts.status} = 'CLOSED' and not ${shiftIncomplete})`.as("closed"),
+      incomplete: shiftIncomplete.as("incomplete"),
       openingCash: shifts.openingCash,
       cashSales: shiftCashSales.as("cash_sales"),
       pendingQrisSales: shiftPendingQrisSales.as("pending_qris_sales"),
@@ -1079,6 +1082,7 @@ export async function getCashSummary(
       label: sql<string>`max(${groupBy === "day" ? base.day : base.branchName})`,
       shiftCount: sql<number>`count(*)`.mapWith(Number),
       closedCount: sql<number>`count(*) filter (where ${base.closed})`.mapWith(Number),
+      incompleteCount: sql<number>`count(*) filter (where ${base.incomplete})`.mapWith(Number),
       verifiedSettlementCount:
         sql<number>`count(*) filter (where ${base.closed} and ${base.settlementVerified})`.mapWith(Number),
       openingCash: sumClosed(base.openingCash),

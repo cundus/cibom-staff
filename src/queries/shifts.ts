@@ -29,6 +29,7 @@ import {
   salesSumColumns,
   shiftHasActiveMember,
   shiftHasMember,
+  shiftIncomplete,
   shiftHandoverUnconfirmed,
   shiftStaffNames,
   type SalesMetrics,
@@ -569,6 +570,11 @@ export type ShiftDetail = {
   forceClosedAt: string | null;
   forceClosedByName: string | null;
   forceCloseReason: string | null;
+  autoClosedAt: string | null;
+  completedAt: string | null;
+  completedByName: string | null;
+  /** Ditutup sistem dan uangnya belum diisi admin. */
+  incomplete: boolean;
   notes: string | null;
   isFallbackAllocation: boolean;
   handoverUnconfirmed: boolean;
@@ -629,6 +635,7 @@ export async function getShiftDetail(
 ): Promise<ShiftDetail | null> {
   const settler = sql<string | null>`(select ${users.name} from ${users} where ${users.id} = ${shifts.settledById})`;
   const forceCloser = sql<string | null>`(select ${users.name} from ${users} where ${users.id} = ${shifts.forceClosedById})`;
+  const completer = sql<string | null>`(select ${users.name} from ${users} where ${users.id} = ${shifts.completedById})`;
   const closer = sql<string | null>`(select ${users.name} from ${users} where ${users.id} = ${shifts.closedById})`;
   const [row] = await db
     .select({
@@ -638,6 +645,8 @@ export async function getShiftDetail(
       settlerName: settler,
       forceClosedByName: forceCloser,
       closedByName: closer,
+      completedByName: completer,
+      incomplete: shiftIncomplete,
       handoverUnconfirmed: shiftHandoverUnconfirmed,
       allocationStatus: sql<string | null>`(
         select sa.status from stock_allocations sa
@@ -720,6 +729,10 @@ export async function getShiftDetail(
     forceClosedAt: row.shift.forceClosedAt?.toISOString() ?? null,
     forceClosedByName: row.forceClosedByName,
     forceCloseReason: row.shift.forceCloseReason,
+    autoClosedAt: row.shift.autoClosedAt?.toISOString() ?? null,
+    completedAt: row.shift.completedAt?.toISOString() ?? null,
+    completedByName: row.completedByName,
+    incomplete: row.incomplete,
     notes: row.shift.notes,
     isFallbackAllocation: row.shift.isFallbackAllocation,
     handoverUnconfirmed: row.handoverUnconfirmed,
@@ -791,6 +804,7 @@ export async function getStaffShiftHistory(staffId: string, limit = 30) {
       totalTransactions: shifts.totalTransactions,
       totalItemsSold: shifts.totalItemsSold,
       reopenCount: shifts.reopenCount,
+      incomplete: shiftIncomplete,
       branchName: branches.name,
       staffNames: shiftStaffNames,
       memberCount:
@@ -829,6 +843,7 @@ export async function getLastClosedShift(staffId: string) {
       totalTransactions: shifts.totalTransactions,
       cashDifference: shifts.cashDifference,
       openingCash: shifts.openingCash,
+      incomplete: shiftIncomplete,
       branchName: branches.name,
     })
     .from(shifts)
@@ -993,6 +1008,7 @@ export async function countPendingSettlements(businessUnitId?: string) {
   const clauses = [
     eq(shifts.status, "CLOSED"),
     eq(shifts.settlementStatus, "PENDING"),
+    sql`not ${shiftIncomplete}`,
   ];
   if (businessUnitId) {
     clauses.push(branchUnitCondition(shifts.branchId, businessUnitId));
@@ -1015,9 +1031,10 @@ export type SettlementApprovalSortKey =
 /**
  * Antrian serah-terima & verifikasi setoran shift (L13, AUDIT F04). Default
  * urut tutup terlama dulu saat PENDING, terbaru dulu untuk riwayat VERIFIED.
+ * `INCOMPLETE` adalah shift yang ditutup sistem dan uangnya belum diisi.
  */
 export async function listSettlementApprovals(
-  status: "PENDING" | "VERIFIED",
+  status: "PENDING" | "INCOMPLETE" | "VERIFIED",
   table: TableQuery<SettlementApprovalSortKey>,
   businessUnitId?: string,
 ) {
@@ -1037,7 +1054,8 @@ export async function listSettlementApprovals(
 
   const clauses: SQL[] = [
     eq(shifts.status, "CLOSED"),
-    eq(shifts.settlementStatus, status),
+    eq(shifts.settlementStatus, status === "VERIFIED" ? "VERIFIED" : "PENDING"),
+    status === "INCOMPLETE" ? shiftIncomplete : sql`not ${shiftIncomplete}`,
   ];
   if (businessUnitId) {
     clauses.push(branchUnitCondition(shifts.branchId, businessUnitId));

@@ -23,6 +23,7 @@ import { isProofKeyInFolder } from "@/lib/proof-image";
 import { calculateExpectedCash, shiftActivityKey } from "@/lib/shift-cash";
 import type {
   closeShiftSchema,
+  completeShiftSchema,
   forceCloseShiftSchema,
   openShiftSchema,
   settlementReopenSchema,
@@ -32,6 +33,7 @@ import type {
   shiftReopenSchema,
 } from "@/lib/validation";
 import { getActiveExpenseCategory } from "@/queries/expenses";
+import { shiftIncomplete } from "@/queries/shared";
 import { getShiftTotals, lockOpenShift } from "@/queries/shifts";
 import { cancelStockAllocationTx } from "./allocations";
 import { AUDIT_ACTIONS, AUDIT_ENTITY_TYPES, recordAudit, requireReversalReason } from "./audit";
@@ -54,6 +56,7 @@ import {
 type OpenShiftInput = z.infer<typeof openShiftSchema>;
 type CloseShiftInput = z.infer<typeof closeShiftSchema>;
 type ForceCloseShiftInput = z.infer<typeof forceCloseShiftSchema>;
+type CompleteShiftInput = z.infer<typeof completeShiftSchema>;
 type SettlementReviewInput = z.infer<typeof settlementReviewSchema>;
 type ShiftExpenseInput = z.infer<typeof shiftExpenseSchema>;
 type ShiftReopenInput = z.infer<typeof shiftReopenSchema>;
@@ -324,10 +327,11 @@ export async function openShift(staffId: string, input: OpenShiftInput) {
  * Batalkan request restock dan kiriman restock yang masih PENDING saat shift
  * ditutup/dibatalkan agar tidak tertinggal di antrian admin.
  */
-async function cancelPendingRestocksForShift(
+export async function cancelPendingRestocksForShift(
   tx: Transaction,
   shiftId: string,
-  actorId: string,
+  /** `null` bila ditutup sistem. */
+  actorId: string | null,
   note: string,
 ) {
   const now = new Date();
@@ -363,6 +367,21 @@ async function cancelPendingRestocksForShift(
     await cancelStockAllocationTx(tx, allocation.id, actorId, {
       reason: note,
     });
+  }
+}
+
+function assertWasteExplained(
+  input: Pick<CloseShiftInput, "stockCounts" | "notes">,
+) {
+  if (
+    input.stockCounts?.some((item) => item.wasteQty > 0) &&
+    !input.notes?.trim()
+  ) {
+    throw new ServiceError(
+      "Tulis catatan shift untuk menjelaskan barang rusak/waste.",
+      400,
+      { notes: "Wajib diisi bila ada waste" },
+    );
   }
 }
 
@@ -477,17 +496,7 @@ export async function closeShift(
     );
     const cashDifference = input.closingCash - expectedCash;
 
-    if (
-      input.stockCounts &&
-      input.stockCounts.some((item) => item.wasteQty > 0) &&
-      !input.notes?.trim()
-    ) {
-      throw new ServiceError(
-        "Tulis catatan shift untuk menjelaskan barang rusak/waste.",
-        400,
-        { notes: "Wajib diisi bila ada waste" },
-      );
-    }
+    assertWasteExplained(input);
 
     if (input.stockCounts && input.stockCounts.length > 0) {
       await saveStockCounts(tx, existingStock, input);
@@ -694,17 +703,7 @@ export async function forceCloseShift(
     );
     const cashDifference = input.closingCash - expectedCash;
 
-    if (
-      input.stockCounts &&
-      input.stockCounts.some((item) => item.wasteQty > 0) &&
-      !input.notes?.trim()
-    ) {
-      throw new ServiceError(
-        "Tulis catatan shift untuk menjelaskan barang rusak/waste.",
-        400,
-        { notes: "Wajib diisi bila ada waste" },
-      );
-    }
+    assertWasteExplained(input);
 
     const stockBefore = await tx
       .select({
@@ -818,6 +817,98 @@ export async function forceCloseShift(
 }
 
 /**
+ * Lengkapi shift yang ditutup sistem: admin mengisi uang tunai dan sisa barang
+ * yang sebelumnya "belum diisi". Baru setelah ini selisih kas ada dan setoran
+ * bisa diverifikasi. Barang boleh dikosongkan bila belum kembali; di setoran
+ * tetap bertanda belum dihitung.
+ */
+export async function completeShift(
+  shiftId: string,
+  adminId: string,
+  input: CompleteShiftInput,
+) {
+  return db.transaction(async (tx) => {
+    const [shift] = await tx
+      .select({
+        openingCash: shifts.openingCash,
+        notes: shifts.notes,
+        incomplete: shiftIncomplete,
+      })
+      .from(shifts)
+      .where(eq(shifts.id, shiftId))
+      .for("update")
+      .limit(1);
+    if (!shift) throw new ServiceError("Shift tidak ditemukan.", 404);
+    if (!shift.incomplete) {
+      throw new ServiceError(
+        "Shift ini sudah dilengkapi atau tidak ditutup otomatis.",
+        409,
+      );
+    }
+
+    assertWasteExplained(input);
+    const stock = await tx
+      .select({
+        id: shiftStock.id,
+        productName: shiftStock.productName,
+        openingStock: shiftStock.openingStock,
+        restockedQty: shiftStock.restockedQty,
+        soldQty: shiftStock.soldQty,
+      })
+      .from(shiftStock)
+      .where(eq(shiftStock.shiftId, shiftId));
+    if (input.stockCounts && input.stockCounts.length > 0) {
+      await saveStockCounts(tx, stock, input);
+    }
+
+    const totals = await getShiftTotals(shiftId, tx);
+    const expectedCash = calculateExpectedCash(
+      shift.openingCash,
+      totals.totalCashSales,
+      totals.totalExpenses,
+    );
+    const cashDifference = input.closingCash - expectedCash;
+    const notes = input.notes || shift.notes;
+    await tx
+      .update(shifts)
+      .set({
+        closingCash: input.closingCash,
+        expectedCash,
+        cashDifference,
+        notes,
+        completedAt: new Date(),
+        completedById: adminId,
+      })
+      .where(eq(shifts.id, shiftId));
+
+    await recordAudit(
+      {
+        actorId: adminId,
+        action: AUDIT_ACTIONS.SHIFT_COMPLETE,
+        entityType: AUDIT_ENTITY_TYPES.SHIFT,
+        entityId: shiftId,
+        reason: "Melengkapi shift yang ditutup otomatis",
+        before: { closingCash: null, cashDifference: null, notes: shift.notes },
+        after: {
+          closingCash: input.closingCash,
+          expectedCash,
+          cashDifference,
+          notes,
+          stockCounts: input.stockCounts ?? null,
+        },
+      },
+      tx,
+    );
+    return {
+      shiftId,
+      expectedCash,
+      closingCash: input.closingCash,
+      cashDifference,
+    };
+  });
+}
+
+/**
  * Buka kembali shift yang sudah ditutup agar admin bisa mengoreksi uang fisik,
  * stok fisik, atau transaksi yang salah (R03). Hanya boleh sebelum setoran
  * diverifikasi. Snapshot lama disimpan di audit log; hitungan stok fisik
@@ -892,6 +983,9 @@ export async function reopenShift(
           forceClosedAt: null,
           forceClosedById: null,
           forceCloseReason: null,
+          autoClosedAt: null,
+          completedAt: null,
+          completedById: null,
         })
         .where(and(eq(shifts.id, shiftId), eq(shifts.status, "CLOSED")))
         .returning({
@@ -931,6 +1025,7 @@ export async function reopenShift(
             forceClosedAt: shift.forceClosedAt?.toISOString() ?? null,
             forceClosedById: shift.forceClosedById,
             forceCloseReason: shift.forceCloseReason,
+            autoClosedAt: shift.autoClosedAt?.toISOString() ?? null,
             totals: {
               totalSales: shift.totalSales,
               totalCashSales: shift.totalCashSales,
@@ -1137,6 +1232,7 @@ export async function verifyShiftSettlement(
         settledById: shifts.settledById,
         settlementReceivedDate: shifts.settlementReceivedDate,
         settlementNote: shifts.settlementNote,
+        incomplete: shiftIncomplete,
       })
       .from(shifts)
       .where(eq(shifts.id, shiftId))
@@ -1145,6 +1241,12 @@ export async function verifyShiftSettlement(
 
     if (!shift) {
       throw new ServiceError("Shift tidak ditemukan.", 404);
+    }
+    if (shift.incomplete) {
+      throw new ServiceError(
+        "Shift ini ditutup otomatis. Isi uang tunai dan sisa barangnya dulu sebelum memverifikasi setoran.",
+        409,
+      );
     }
     if (shift.status !== "CLOSED") {
       throw new ServiceError("Shift masih berjalan. Tutup shift terlebih dahulu.", 409);

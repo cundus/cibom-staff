@@ -15,7 +15,8 @@ export function ReopenShiftActions({
 }: {
   shiftId: string;
   staffName: string;
-  closingCash: number;
+  /** `null` bila shift ditutup sistem dan uangnya belum diisi. */
+  closingCash: number | null;
 }) {
   return (
     <ReversalAction
@@ -24,7 +25,7 @@ export function ReopenShiftActions({
       title="Buka kembali shift"
       description={`Shift ${staffName} akan aktif lagi agar kas, stok, atau transaksi bisa dikoreksi.`}
       impact={[
-        { label: "Kas saat ditutup", value: formatRupiah(closingCash) },
+        { label: "Kas saat ditutup", value: closingCash === null ? "Belum diisi" : formatRupiah(closingCash) },
         { label: "Status shift", value: "CLOSED → OPEN" },
       ]}
       warning="Kas tercatat dan hitung stok fisik akan dikosongkan. Staff wajib menutup shift lagi setelah koreksi selesai. Snapshot lama tetap tersimpan di audit log."

@@ -17,15 +17,20 @@ export function notifyAdmins(
   build: () => Promise<Built | Built[]>,
 ) {
   if (isAdminPushRole(actor.role) || isPrivilegedRole(actor.role)) return;
-  after(async () => {
-    try {
-      for (const notification of [await build()].flat()) {
-        if (!notification) continue;
-        const { permissions, ...payload } = notification;
-        await pushToAdmins(payload, permissions);
-      }
-    } catch (error) {
-      console.error("[CIBOM notifikasi]", error);
+  after(() => sendAdminNotifications(build));
+}
+
+/** Kirim langsung; kegagalan hanya dicatat. */
+export async function sendAdminNotifications(
+  build: () => Promise<Built | Built[]>,
+) {
+  try {
+    for (const notification of [await build()].flat()) {
+      if (!notification) continue;
+      const { permissions, ...payload } = notification;
+      await pushToAdmins(payload, permissions);
     }
-  });
+  } catch (error) {
+    console.error("[CIBOM notifikasi]", error);
+  }
 }

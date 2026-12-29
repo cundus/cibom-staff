@@ -944,6 +944,12 @@ export const forceCloseShiftSchema = closeShiftSchema.omit({
   reason: reversalReason,
 });
 
+/** Admin mengisi uang dan barang shift yang ditutup otomatis. */
+export const completeShiftSchema = closeShiftSchema.omit({
+  outletRequest: true,
+  activityKey: true,
+});
+
 /**
  * Tanggal uang setoran fisik diterima admin (H07). Menerima `YYYY-MM-DD`
  * (dibaca sebagai tengah malam WIB agar tidak bergeser hari), ISO string, atau

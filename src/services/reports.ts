@@ -881,7 +881,7 @@ export async function buildReportCsv(
           formatDateTime(r.openedAt), r.closedAt ? formatDateTime(r.closedAt) : "",
           r.status === "OPEN" ? "AKTIF" : "SELESAI", r.staffName, r.branchName,
           r.totalTransactions, r.totalSales, r.totalExpenses, r.netSales,
-          r.status === "OPEN" ? "" : (r.cashDifference ?? 0), r.id,
+          r.cashDifference ?? "", r.id,
         ]));
     }
 
@@ -967,7 +967,7 @@ export async function buildReportCsv(
             r.status === "OPEN" ? "AKTIF" : "SELESAI", r.staffName, r.branchName,
             r.openingCash, r.cashSales, r.totalExpenses, r.pendingExpenses, r.pendingQrisSales, r.disputedQrisSales, r.expectedCash,
             r.storedExpectedCash, r.closingCash,
-            r.status === "OPEN" ? "" : (r.cashDifference ?? 0),
+            r.cashDifference ?? "",
             r.finalObligation,
             r.actualSettlement,
             r.settlementStatus === "VERIFIED" ? "TERVERIFIKASI" : r.settlementStatus === "PENDING" ? "MENUNGGU" : "",
@@ -978,9 +978,9 @@ export async function buildReportCsv(
       }
       const rows = await getCashSummaryReport(filters, view);
       return csvFile(type, filters,
-        [view === "hari" ? "Tanggal buka" : "Cabang", "Shift selesai", "Setoran terverifikasi", "Shift aktif", "Modal", "Penjualan tunai", "Pengeluaran", "Pengeluaran pending", "Kas seharusnya", "Kas dihitung", "Selisih hitung", "Kewajiban setor final", "Setoran aktual", "Selisih setoran"],
+        [view === "hari" ? "Tanggal buka" : "Cabang", "Shift selesai", "Setoran terverifikasi", "Shift aktif", "Shift belum dilengkapi", "Modal", "Penjualan tunai", "Pengeluaran", "Pengeluaran pending", "Kas seharusnya", "Kas dihitung", "Selisih hitung", "Kewajiban setor final", "Setoran aktual", "Selisih setoran"],
         rows.map((r) => [
-          r.label, r.closedCount, r.verifiedSettlementCount, r.shiftCount - r.closedCount, r.openingCash,
+          r.label, r.closedCount, r.verifiedSettlementCount, r.shiftCount - r.closedCount - r.incompleteCount, r.incompleteCount, r.openingCash,
           r.cashSales, r.totalExpenses, r.pendingExpenses, r.expectedCash, r.closingCash,
           r.cashDifference, r.finalObligation, r.actualSettlement, r.settlementDifference,
         ]));

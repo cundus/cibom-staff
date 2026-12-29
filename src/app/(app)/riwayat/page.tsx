@@ -41,8 +41,10 @@ export default async function HistoryPage() {
   const scopeHint =
     history.length >= HISTORY_LIMIT ? `Dari ${HISTORY_LIMIT} shift terakhir` : undefined;
   const closedShifts = history.filter((shift) => shift.status === "CLOSED");
+  // Uang shift yang ditutup sistem belum dihitung, jadi omzetnya disembunyikan
+  // seperti shift berjalan.
   const totalSales = closedShifts.reduce(
-    (sum, shift) => sum + shift.ownSales,
+    (sum, shift) => sum + (shift.incomplete ? 0 : shift.ownSales),
     0,
   );
   const totalTransactions = closedShifts.reduce(
@@ -139,7 +141,13 @@ export default async function HistoryPage() {
           label="Selisih kas"
           value={`${mismatchCount} shift`}
           icon={<Scale className="size-4" />}
-          hint={mismatchCount === 0 ? "Semua kas pas" : "Perlu dicek"}
+          hint={
+            closedShifts.some((shift) => shift.incomplete)
+              ? "Ada yang belum diisi"
+              : mismatchCount === 0
+                ? "Semua kas pas"
+                : "Perlu dicek"
+          }
         />
       </div>
 
@@ -200,10 +208,18 @@ export default async function HistoryPage() {
                             {shift.branchName}
                           </p>
                           <Badge
-                            tone={difference === 0 ? "success" : "warning"}
+                            tone={
+                              difference === 0 && !shift.incomplete
+                                ? "success"
+                                : "warning"
+                            }
                             className="hidden sm:inline-flex"
                           >
-                            {difference === 0 ? "Kas pas" : "Ada selisih"}
+                            {shift.incomplete
+                              ? "Lupa ditutup"
+                              : difference === 0
+                                ? "Kas pas"
+                                : "Ada selisih"}
                           </Badge>
                           {shift.reopenCount > 0 ? (
                             <ReversalBadge
@@ -227,8 +243,10 @@ export default async function HistoryPage() {
                           <span>{shift.totalItemsSold} item</span>
                           {shift.memberCount > 1 ? (
                             <span className="basis-full">
-                              {shift.staffNames} · omzet kamu{" "}
-                              {formatRupiah(shift.ownSales)}
+                              {shift.staffNames}
+                              {shift.incomplete
+                                ? ""
+                                : ` · omzet kamu ${formatRupiah(shift.ownSales)}`}
                             </span>
                           ) : null}
                         </p>
@@ -236,13 +254,17 @@ export default async function HistoryPage() {
 
                       <div className="shrink-0 text-right">
                         <p className="font-display text-base font-extrabold tracking-[-0.01em] text-ink sm:text-lg">
-                          {formatRupiah(shift.totalSales)}
+                          {shift.incomplete
+                            ? "—"
+                            : formatRupiah(shift.totalSales)}
                         </p>
                         <p className="mt-0.5 flex items-center justify-end gap-1 text-xs text-muted-foreground">
                           <Wallet className="size-3" />
-                          {difference === 0
-                            ? "kas pas"
-                            : `selisih ${formatRupiah(difference)}`}
+                          {shift.incomplete
+                            ? "uang belum diisi"
+                            : difference === 0
+                              ? "kas pas"
+                              : `selisih ${formatRupiah(difference)}`}
                         </p>
                       </div>
                       <ChevronRight className="hidden size-4 shrink-0 text-[#bdab9b] transition group-hover:translate-x-0.5 group-hover:text-ink sm:block" />

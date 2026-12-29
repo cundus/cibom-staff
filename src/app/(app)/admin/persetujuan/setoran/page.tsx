@@ -11,6 +11,7 @@ import { BusinessUnitBadge } from "@/components/business-unit-badge";
 import { BusinessUnitFilter } from "@/components/business-unit-filter";
 import { ReversalBadge } from "@/components/reversal-badge";
 import { Badge } from "@/components/ui/badge";
+import { buttonClass } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { requirePermission } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
@@ -39,12 +40,15 @@ const PATHNAME = "/admin/persetujuan/setoran";
 
 const STATUS_TABS = [
   { label: "Belum disetor", value: "PENDING", param: null },
+  { label: "Perlu dilengkapi", value: "INCOMPLETE", param: "belum-lengkap" },
   { label: "Sudah diverifikasi", value: "VERIFIED", param: "terverifikasi" },
 ] as const;
 
 type Row = Awaited<ReturnType<typeof listSettlementApprovals>>["rows"][number];
 
-function baseColumns(status: "PENDING" | "VERIFIED"): DataTableColumn<Row>[] {
+function baseColumns(
+  status: (typeof STATUS_TABS)[number]["value"],
+): DataTableColumn<Row>[] {
   return [
     {
       id: "shift",
@@ -110,7 +114,7 @@ function baseColumns(status: "PENDING" | "VERIFIED"): DataTableColumn<Row>[] {
               {row.settlerName ? ` oleh ${row.settlerName}` : ""}
             </p>
           ) : null}
-          {status === "PENDING" && row.closedAt ? (
+          {status !== "VERIFIED" && row.closedAt ? (
             (() => {
               const waitingDays = jakartaDayDifference(row.closedAt);
               return waitingDays > 0 ? (
@@ -209,7 +213,9 @@ function baseColumns(status: "PENDING" | "VERIFIED"): DataTableColumn<Row>[] {
         ) : (
           <>
             <span className="font-bold">
-              {formatRupiah(row.closingCash ?? 0)}
+              {status === "INCOMPLETE"
+                ? "Belum diisi"
+                : formatRupiah(row.closingCash ?? 0)}
             </span>
             <span className="block text-xs text-muted-foreground">
               wajib {formatRupiah(row.finalObligation)}
@@ -275,7 +281,7 @@ export default async function SettlementApprovalPage({
     sortKeys: SETTLEMENT_APPROVAL_SORT_KEYS,
     defaultSort: {
       key: "closedAt",
-      dir: tab.value === "PENDING" ? "asc" : "desc",
+      dir: tab.value === "VERIFIED" ? "desc" : "asc",
     },
   });
   const [{ rows, total, totalClosingCash }, businessUnits] = await Promise.all([
@@ -337,6 +343,23 @@ export default async function SettlementApprovalPage({
         />
       ),
     });
+  } else if (tab.value === "INCOMPLETE") {
+    columns.push({
+      id: "actions",
+      header: "Lengkapi",
+      align: "right",
+      cell: (row) => (
+        <Link
+          href={`/shifts/${row.id}`}
+          className={buttonClass({
+            size: "sm",
+            className: "min-h-11 sm:min-h-9",
+          })}
+        >
+          Lengkapi
+        </Link>
+      ),
+    });
   } else if (canManageReversal) {
     columns.push({
       id: "actions",
@@ -358,9 +381,15 @@ export default async function SettlementApprovalPage({
       title={
         tab.value === "PENDING"
           ? "Menunggu serah-terima setoran"
-          : "Setoran terverifikasi"
+          : tab.value === "INCOMPLETE"
+            ? "Shift lupa ditutup"
+            : "Setoran terverifikasi"
       }
-      description={`${total} shift · kas terhitung ${formatRupiah(totalClosingCash)}`}
+      description={
+        tab.value === "INCOMPLETE"
+          ? `${total} shift ditutup sistem jam 00.00. Isi uang tunai dan sisa barangnya.`
+          : `${total} shift · kas terhitung ${formatRupiah(totalClosingCash)}`
+      }
       actions={
         <div className="flex flex-wrap items-center gap-1.5">
           <div className="flex rounded-full border border-line bg-white p-0.5">
@@ -406,11 +435,15 @@ export default async function SettlementApprovalPage({
         title:
           tab.value === "PENDING"
             ? "Semua setoran sudah diterima"
-            : "Belum ada setoran terverifikasi",
+            : tab.value === "INCOMPLETE"
+              ? "Tidak ada shift yang lupa ditutup"
+              : "Belum ada setoran terverifikasi",
         description:
           tab.value === "PENDING"
             ? "Tidak ada shift selesai yang menunggu verifikasi setoran."
-            : "Data muncul setelah setoran shift diverifikasi.",
+            : tab.value === "INCOMPLETE"
+              ? "Shift yang ditutup sistem jam 00.00 akan muncul di sini."
+              : "Data muncul setelah setoran shift diverifikasi.",
       }}
     />
   );

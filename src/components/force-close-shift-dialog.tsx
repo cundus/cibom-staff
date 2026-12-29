@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { LockKeyhole, ShieldAlert, TriangleAlert } from "lucide-react";
+import { ClipboardPen, LockKeyhole, ShieldAlert, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { StockExcessConfirm } from "@/components/stock-excess-confirm";
 import { Button } from "@/components/ui/button";
@@ -21,25 +21,43 @@ import { cn, formatRupiah } from "@/lib/format";
  *
  * Dipakai di detail shift dan kartu Live Shift Berjalan (H09).
  */
-export function ForceCloseShiftDialog({
-  shiftId,
-  staffName,
-  expectedCash,
-  stock,
-  triggerLabel = "Tutup paksa shift",
-  triggerClassName,
-}: {
+export function ForceCloseShiftDialog(props: DialogProps) {
+  return <ShiftCountDialog {...props} mode="force" />;
+}
+
+/**
+ * Isi uang dan sisa barang shift yang ditutup sistem jam 00.00. Uang tidak
+ * terisi lebih dulu supaya admin benar-benar menghitungnya.
+ */
+export function CompleteShiftDialog(props: DialogProps) {
+  return <ShiftCountDialog {...props} mode="complete" />;
+}
+
+type DialogProps = {
   shiftId: string;
   staffName: string;
   expectedCash: number;
   stock: { id: string; productName: string; remaining: number }[];
   triggerLabel?: string;
   triggerClassName?: string;
-}) {
+};
+
+function ShiftCountDialog({
+  shiftId,
+  staffName,
+  expectedCash,
+  stock,
+  mode,
+  triggerLabel = mode === "force" ? "Tutup paksa shift" : "Lengkapi shift",
+  triggerClassName,
+}: DialogProps & { mode: "force" | "complete" }) {
+  const isForce = mode === "force";
+  const initialCash = isForce ? expectedCash : 0;
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [closingCash, setClosingCash] = useState(expectedCash);
+  const [closingCash, setClosingCash] = useState(initialCash);
+  const [noCash, setNoCash] = useState(false);
   const [counts, setCounts] = useState<
     Record<string, { returned?: string; waste?: string }>
   >({});
@@ -92,7 +110,8 @@ export function ForceCloseShiftDialog({
   }
 
   function openModal() {
-    setClosingCash(expectedCash);
+    setClosingCash(initialCash);
+    setNoCash(false);
     setCounts({});
     setExcessConfirmed(false);
     setNotes("");
@@ -108,15 +127,19 @@ export function ForceCloseShiftDialog({
       setError(invalidCount);
       return;
     }
+    if (!isForce && closingCash === 0 && !noCash) {
+      setError("Isi uang tunai, atau centang bila memang tidak ada uangnya.");
+      return;
+    }
     const trimmed = reason.trim();
-    if (trimmed.length < REVERSAL_REASON_MIN) {
+    if (isForce && trimmed.length < REVERSAL_REASON_MIN) {
       setError(`Tulis alasan minimal ${REVERSAL_REASON_MIN} karakter.`);
       return;
     }
 
     setSaving(true);
     setError(null);
-    const result = await apiRequest(`/api/admin/shifts/${shiftId}/force-close`, {
+    const result = await apiRequest(`/api/admin/shifts/${shiftId}/${isForce ? "force-close" : "complete"}`, {
       method: "POST",
       json: {
         closingCash,
@@ -129,7 +152,7 @@ export function ForceCloseShiftDialog({
           : undefined,
         stockExcessConfirmed: excessRows.length > 0 ? true : undefined,
         notes: notes.trim() || undefined,
-        reason: trimmed,
+        reason: isForce ? trimmed : undefined,
       },
     });
     setSaving(false);
@@ -139,7 +162,11 @@ export function ForceCloseShiftDialog({
       return;
     }
 
-    toast.success("Shift ditutup paksa dan menunggu verifikasi setoran.");
+    toast.success(
+      isForce
+        ? "Shift ditutup paksa dan menunggu verifikasi setoran."
+        : "Shift sudah lengkap dan menunggu verifikasi setoran.",
+    );
     setOpen(false);
     router.refresh();
   }
@@ -147,13 +174,17 @@ export function ForceCloseShiftDialog({
   return (
     <>
       <Button
-        variant="danger"
+        variant={isForce ? "danger" : "primary"}
         size="sm"
         className={cn("min-h-11 sm:min-h-9", triggerClassName)}
         onClick={openModal}
-        aria-label={`Tutup paksa shift ${staffName}`}
+        aria-label={`${triggerLabel} ${staffName}`}
       >
-        <ShieldAlert className="size-3.5" />
+        {isForce ? (
+          <ShieldAlert className="size-3.5" />
+        ) : (
+          <ClipboardPen className="size-3.5" />
+        )}
         {triggerLabel}
       </Button>
 
@@ -162,8 +193,12 @@ export function ForceCloseShiftDialog({
         onClose={() => {
           if (!saving) setOpen(false);
         }}
-        title="Tutup paksa shift"
-        description={`Tutup shift ${staffName} meskipun staff tidak bisa menutupnya sendiri.`}
+        title={isForce ? "Tutup paksa shift" : "Lengkapi shift"}
+        description={
+          isForce
+            ? `Tutup shift ${staffName} meskipun staff tidak bisa menutupnya sendiri.`
+            : `Isi uang tunai dan sisa barang shift ${staffName}.`
+        }
         size="sm"
         footer={
           <div className="flex gap-2">
@@ -176,25 +211,27 @@ export function ForceCloseShiftDialog({
               Batal
             </Button>
             <Button
-              variant="danger"
+              variant={isForce ? "danger" : "primary"}
               className="flex-1"
               onClick={submit}
               loading={saving}
               disabled={saving}
             >
-              Tutup paksa
+              {isForce ? "Tutup paksa" : "Simpan"}
             </Button>
           </div>
         }
       >
         <div className="space-y-3.5">
-          <div className="flex items-start gap-2 rounded-xl bg-berry-soft px-3 py-2.5 text-sm leading-relaxed text-berry">
-            <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
-            <span>
-              Shift langsung ditutup dan masuk antrian verifikasi setoran.
-              Tindakan ini tercatat di audit log beserta alasannya.
-            </span>
-          </div>
+          {isForce ? (
+            <div className="flex items-start gap-2 rounded-xl bg-berry-soft px-3 py-2.5 text-sm leading-relaxed text-berry">
+              <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
+              <span>
+                Shift langsung ditutup dan masuk antrian verifikasi setoran.
+                Tindakan ini tercatat di audit log beserta alasannya.
+              </span>
+            </div>
+          ) : null}
 
           <div className="space-y-1 rounded-xl bg-[#fff8ef] px-3.5 py-2.5 text-sm">
             <div className="flex justify-between gap-3">
@@ -225,29 +262,45 @@ export function ForceCloseShiftDialog({
               }}
             />
           </Field>
+          {!isForce && closingCash === 0 ? (
+            <label className="flex min-h-11 items-center gap-2.5 text-sm text-ink">
+              <input
+                type="checkbox"
+                checked={noCash}
+                onChange={(event) => {
+                  setNoCash(event.target.checked);
+                  setError(null);
+                }}
+                className="size-5 shrink-0 accent-brand"
+              />
+              Memang tidak ada uang tunai (Rp 0)
+            </label>
+          ) : null}
 
-          <div
-            className={cn(
-              "flex items-center justify-between rounded-xl px-3 py-2 text-sm",
-              difference === 0
-                ? "bg-leaf-soft text-leaf"
-                : difference > 0
-                  ? "bg-sun-soft text-[#81631b]"
-                  : "bg-berry-soft text-berry",
-            )}
-          >
-            <span className="font-semibold">
-              {difference === 0
-                ? "Kas sesuai"
-                : difference > 0
-                  ? "Kas lebih"
-                  : "Kas kurang"}
-            </span>
-            <span className="font-display font-extrabold">
-              {difference > 0 ? "+" : ""}
-              {formatRupiah(difference)}
-            </span>
-          </div>
+          {isForce || closingCash > 0 || noCash ? (
+            <div
+              className={cn(
+                "flex items-center justify-between rounded-xl px-3 py-2 text-sm",
+                difference === 0
+                  ? "bg-leaf-soft text-leaf"
+                  : difference > 0
+                    ? "bg-sun-soft text-[#81631b]"
+                    : "bg-berry-soft text-berry",
+              )}
+            >
+              <span className="font-semibold">
+                {difference === 0
+                  ? "Kas sesuai"
+                  : difference > 0
+                    ? "Kas lebih"
+                    : "Kas kurang"}
+              </span>
+              <span className="font-display font-extrabold">
+                {difference > 0 ? "+" : ""}
+                {formatRupiah(difference)}
+              </span>
+            </div>
+          ) : null}
 
           {rows.length > 0 ? (
             <section>
@@ -342,29 +395,35 @@ export function ForceCloseShiftDialog({
               value={notes}
               onChange={(event) => setNotes(event.target.value)}
               maxLength={500}
-              placeholder="mis. Staff berhenti mendadak, kas dan stok dihitung admin"
+              placeholder={
+                isForce
+                  ? "mis. Staff berhenti mendadak, kas dan stok dihitung admin"
+                  : "mis. Dihitung bersama staff keesokan paginya"
+              }
               className="min-h-[68px]"
             />
           </Field>
 
-          <Field
-            label="Alasan tutup paksa"
-            htmlFor={`force-close-reason-${shiftId}`}
-            required
-            hint={`Minimal ${REVERSAL_REASON_MIN} karakter.`}
-          >
-            <Textarea
-              id={`force-close-reason-${shiftId}`}
-              value={reason}
-              onChange={(event) => {
-                setReason(event.target.value);
-                setError(null);
-              }}
-              maxLength={300}
-              placeholder="mis. Staff berhenti mendadak dan tidak bisa menutup shift"
-              className="min-h-[72px]"
-            />
-          </Field>
+          {isForce ? (
+            <Field
+              label="Alasan tutup paksa"
+              htmlFor={`force-close-reason-${shiftId}`}
+              required
+              hint={`Minimal ${REVERSAL_REASON_MIN} karakter.`}
+            >
+              <Textarea
+                id={`force-close-reason-${shiftId}`}
+                value={reason}
+                onChange={(event) => {
+                  setReason(event.target.value);
+                  setError(null);
+                }}
+                maxLength={300}
+                placeholder="mis. Staff berhenti mendadak dan tidak bisa menutup shift"
+                className="min-h-[72px]"
+              />
+            </Field>
+          ) : null}
 
           {error ? (
             <p

@@ -417,16 +417,18 @@ export default async function ReportsPage({
                         <span
                           className={cn(
                             "text-sm font-semibold",
-                            shift.status === "OPEN"
+                            shift.cashDifference === null
                               ? "text-muted-foreground"
-                              : (shift.cashDifference ?? 0) === 0
+                              : shift.cashDifference === 0
                                 ? "text-leaf"
                                 : "text-[#a0710a]",
                           )}
                         >
-                          {shift.status === "OPEN"
-                            ? "—"
-                            : formatRupiah(shift.cashDifference ?? 0)}
+                          {shift.cashDifference !== null
+                            ? formatRupiah(shift.cashDifference)
+                            : shift.status === "CLOSED"
+                              ? "Belum diisi"
+                              : "—"}
                         </span>
                       </div>
                     </Link>

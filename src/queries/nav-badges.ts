@@ -14,8 +14,9 @@ import {
   transactions,
 } from "@/db/schema";
 import { hasPermission, type Permission, type Role } from "@/lib/permissions";
-import { NAV_BADGE_HREFS } from "@/lib/nav-badges";
+import { INCOMPLETE_SHIFTS_HREF, NAV_BADGE_HREFS } from "@/lib/nav-badges";
 import { handoverNeedsKitchen } from "./handovers";
+import { shiftIncomplete } from "./shared";
 
 /**
  * Jumlah item yang menunggu aksi Admin/Owner untuk setiap menu persetujuan,
@@ -64,7 +65,8 @@ export const getPendingNavBadges = cache(async (
     selects.push(
       sql`(SELECT count(*)::int FROM ${shiftExpenses} WHERE ${shiftExpenses.status} = 'PENDING') AS pending_expenses`,
       sql`(SELECT count(*)::int FROM ${transactions} WHERE ${transactions.status} = 'COMPLETED' AND ${transactions.qrisStatus} = 'PENDING') AS pending_qris`,
-      sql`(SELECT count(*)::int FROM ${shifts} WHERE ${shifts.settlementStatus} = 'PENDING') AS pending_settlements`,
+      sql`(SELECT count(*)::int FROM ${shifts} WHERE ${shifts.settlementStatus} = 'PENDING' AND NOT ${shiftIncomplete}) AS pending_settlements`,
+      sql`(SELECT count(*)::int FROM ${shifts} WHERE ${shiftIncomplete}) AS incomplete_shifts`,
       sql`(SELECT count(*)::int FROM ${masterRequests} WHERE ${masterRequests.status} = 'PENDING') AS pending_master_requests`,
       sql`(SELECT count(*)::int FROM ${stockAllocations} WHERE ${stockAllocations.status} = 'DISCREPANCY') AS discrepancy_allocations`,
       sql`(SELECT count(*)::int FROM ${restockRequests} INNER JOIN ${shifts} ON ${shifts.id} = ${restockRequests.shiftId} WHERE ${restockRequests.status} = 'PENDING' AND ${shifts.status} = 'OPEN') AS pending_restock_requests`,
@@ -116,6 +118,7 @@ export const getPendingNavBadges = cache(async (
     put(NAV_BADGE_HREFS.expenses, count("pending_expenses"));
     put(NAV_BADGE_HREFS.qris, count("pending_qris"));
     put(NAV_BADGE_HREFS.settlements, count("pending_settlements"));
+    put(INCOMPLETE_SHIFTS_HREF, count("incomplete_shifts"));
     put(NAV_BADGE_HREFS.masterRequests, count("pending_master_requests"));
     put(
       NAV_BADGE_HREFS.allocations,

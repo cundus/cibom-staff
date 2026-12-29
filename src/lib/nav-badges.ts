@@ -18,6 +18,10 @@ export const NAV_BADGE_HREFS = {
   staffRegistrations: "/admin/staff",
 } as const;
 
+/** Shift yang ditutup sistem dan menunggu uang serta barangnya diisi. */
+export const INCOMPLETE_SHIFTS_HREF =
+  "/admin/persetujuan/setoran?status=belum-lengkap";
+
 /** Halaman gabungan seluruh antrian yang perlu ditindak lanjuti. */
 export const FOLLOW_UP_HREF = "/admin/tindak-lanjut";
 
@@ -42,6 +46,11 @@ export const BADGE_POLL_PERMISSIONS: readonly Permission[] = [
  * "Perlu Tindak Lanjut".
  */
 export const FOLLOW_UP_ACTIONS = [
+  {
+    href: INCOMPLETE_SHIFTS_HREF,
+    label: "Shift lupa ditutup",
+    description: "Ditutup sistem jam 00.00, uang dan sisa barang belum diisi",
+  },
   {
     href: NAV_BADGE_HREFS.allocations,
     label: "Alokasi stok",

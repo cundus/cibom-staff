@@ -151,7 +151,9 @@ const shiftColumns: DataTableColumn<ShiftRow>[] = [
     hideBelow: "sm",
     cell: (shift) =>
       shift.closingCash === null ? (
-        <span className="text-muted-foreground">—</span>
+        <span className="text-muted-foreground">
+          {shift.status === "CLOSED" ? "Belum diisi" : "—"}
+        </span>
       ) : (
         formatRupiah(shift.closingCash)
       ),
@@ -161,9 +163,7 @@ const shiftColumns: DataTableColumn<ShiftRow>[] = [
     header: "Selisih",
     sortKey: "cashDifference",
     align: "right",
-    cell: (shift) => (
-      <Difference value={shift.status === "OPEN" ? null : (shift.cashDifference ?? 0)} />
-    ),
+    cell: (shift) => <Difference value={shift.cashDifference} />,
   },
   {
     id: "finalDifference",
@@ -245,9 +245,15 @@ function summaryColumns(view: "hari" | "cabang"): DataTableColumn<SummaryRow>[] 
                 })
               : row.label}
           </p>
-          {row.shiftCount > row.closedCount ? (
+          {row.shiftCount - row.closedCount - row.incompleteCount > 0 ? (
             <p className="mt-0.5 text-xs text-muted-foreground">
-              {row.shiftCount - row.closedCount} shift masih aktif (tidak dihitung)
+              {row.shiftCount - row.closedCount - row.incompleteCount} shift
+              masih aktif (tidak dihitung)
+            </p>
+          ) : null}
+          {row.incompleteCount > 0 ? (
+            <p className="mt-0.5 text-xs text-[#8a6107]">
+              {row.incompleteCount} shift uangnya belum diisi (tidak dihitung)
             </p>
           ) : null}
         </div>
@@ -384,7 +390,10 @@ export default async function ReportCashPage({
       closedCount: sum.closedCount + row.closedCount,
       verifiedSettlementCount:
         sum.verifiedSettlementCount + row.verifiedSettlementCount,
-      activeCount: sum.activeCount + (row.shiftCount - row.closedCount),
+      activeCount:
+        sum.activeCount +
+        (row.shiftCount - row.closedCount - row.incompleteCount),
+      incompleteCount: sum.incompleteCount + row.incompleteCount,
       finalObligation: sum.finalObligation + row.finalObligation,
       closingCash: sum.closingCash + row.closingCash,
       actualSettlement: sum.actualSettlement + row.actualSettlement,
@@ -394,6 +403,7 @@ export default async function ReportCashPage({
       closedCount: 0,
       verifiedSettlementCount: 0,
       activeCount: 0,
+      incompleteCount: 0,
       finalObligation: 0,
       closingCash: 0,
       actualSettlement: 0,
@@ -540,7 +550,11 @@ export default async function ReportCashPage({
           value={`${totals.activeCount}`}
           icon={<Coins className="size-4" />}
           accent="neutral"
-          hint="Belum masuk hitungan kas"
+          hint={
+            totals.incompleteCount > 0
+              ? `Belum dihitung, begitu juga ${totals.incompleteCount} shift yang uangnya belum diisi`
+              : "Belum masuk hitungan kas"
+          }
         />
       </div>
 

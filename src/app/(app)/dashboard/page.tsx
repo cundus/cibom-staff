@@ -325,7 +325,11 @@ export default async function DashboardPage() {
         />
         <StatCard
           label="Omzet 7 hari"
-          value={activeShift ? "—" : formatRupiah(data.week.totalSales)}
+          value={
+            activeShift || data.lastClosed?.incomplete
+              ? "—"
+              : formatRupiah(data.week.totalSales)
+          }
           icon={<Banknote className="size-4" />}
           accent="leaf"
           hint={`${data.week.totalTransactions} transaksi`}
@@ -447,14 +451,17 @@ export default async function DashboardPage() {
                 </div>
                 <Badge
                   tone={
-                    (data.lastClosed.cashDifference ?? 0) === 0
+                    (data.lastClosed.cashDifference ?? 0) === 0 &&
+                    !data.lastClosed.incomplete
                       ? "success"
                       : "warning"
                   }
                 >
-                  {(data.lastClosed.cashDifference ?? 0) === 0
-                    ? "Kas pas"
-                    : "Ada selisih"}
+                  {data.lastClosed.incomplete
+                    ? "Lupa ditutup"
+                    : (data.lastClosed.cashDifference ?? 0) === 0
+                      ? "Kas pas"
+                      : "Ada selisih"}
                 </Badge>
               </div>
 
@@ -463,7 +470,9 @@ export default async function DashboardPage() {
                   Omzet shift
                 </p>
                 <p className="mt-1 font-display text-2xl font-extrabold tracking-[-0.02em] text-ink">
-                  {formatRupiah(data.lastClosed.totalSales)}
+                  {data.lastClosed.incomplete
+                    ? "—"
+                    : formatRupiah(data.lastClosed.totalSales)}
                 </p>
                 <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
                   <div className="rounded-lg bg-white/80 px-2.5 py-2">
@@ -476,12 +485,15 @@ export default async function DashboardPage() {
                     <p className="text-muted-foreground">Selisih kas</p>
                     <p
                       className={`mt-0.5 font-bold ${
-                        (data.lastClosed.cashDifference ?? 0) === 0
+                        (data.lastClosed.cashDifference ?? 0) === 0 &&
+                        !data.lastClosed.incomplete
                           ? "text-leaf"
                           : "text-[#a0710a]"
                       }`}
                     >
-                      {formatRupiah(data.lastClosed.cashDifference ?? 0)}
+                      {data.lastClosed.incomplete
+                        ? "Belum diisi"
+                        : formatRupiah(data.lastClosed.cashDifference ?? 0)}
                     </p>
                   </div>
                 </div>
