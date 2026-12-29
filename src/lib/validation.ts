@@ -409,28 +409,12 @@ export const outletDeliveryReceiveSchema = z.object({
 
 export const openShiftSchema = z
   .object({
-    /**
-     * Opsional saat memakai paket alokasi admin yang sudah terkunci ke cabang.
-     * Wajib pada mode fallback manual.
-     */
+    /** Wajib hanya bila paket alokasi belum terkunci ke satu cabang. */
     branchId: z.uuid("Pilih cabang yang valid").optional(),
-    /** Wajib pada mode fallback; pada mode alokasi diambil dari angka admin. */
-    items: z
-      .array(
-        z.object({
-          productId: z.uuid("Produk tidak valid"),
-          openingStock: z
-            .number()
-            .int("Stok harus bilangan bulat")
-            .min(1, "Stok minimal 1")
-            .max(100_000),
-        }),
-      )
-      .min(1, "Tambahkan minimal satu produk")
-      .max(100, "Maksimal 100 produk per shift")
-      .optional(),
-    /** Paket alokasi stok admin (H03). Bila kosong → mode fallback darurat. */
+    /** Paket yang jumlahnya sudah disetujui. */
     allocationId: z.uuid("Paket alokasi tidak valid").optional(),
+    /** Catatan serah terima staff yang belum sempat disetujui dapur. */
+    handoverId: z.uuid("Serah terima tidak valid").optional(),
     /** Laporan fisik yang diterima staff bila berbeda dari angka admin. */
     discrepancies: z
       .array(
@@ -449,23 +433,65 @@ export const openShiftSchema = z
     /** Barang pendukung dari gudang yang dicek staff saat buka shift. */
     deliveries: z.array(outletDeliveryReceiveSchema).max(20).optional(),
   })
-  .superRefine((value, context) => {
-    if (value.allocationId) return;
-    if (!value.branchId) {
-      context.addIssue({
-        code: "custom",
-        path: ["branchId"],
-        message: "Pilih cabang yang valid",
-      });
-    }
-    if (!value.items || value.items.length === 0) {
-      context.addIssue({
-        code: "custom",
-        path: ["items"],
-        message: "Tambahkan minimal satu produk",
-      });
-    }
-  });
+  .refine(
+    (value) => Boolean(value.allocationId) !== Boolean(value.handoverId),
+    {
+      message:
+        "Catat dulu barang yang dibawa dari dapur. Muat ulang halaman bila tampilannya masih lama.",
+      path: ["allocationId"],
+    },
+  );
+
+const handoverItems = z
+  .array(
+    z.object({
+      productId: z.uuid("Produk tidak valid"),
+      qty: z
+        .number()
+        .int("Jumlah harus bilangan bulat")
+        .min(1, "Jumlah minimal 1")
+        .max(100_000, "Jumlah terlalu banyak"),
+    }),
+  )
+  .min(1, "Tambahkan minimal satu produk")
+  .max(100, "Maksimal 100 produk");
+
+const handoverNote = z
+  .string()
+  .trim()
+  .max(300, "Catatan maksimal 300 karakter")
+  .optional()
+  .transform((value) => (value ? value : undefined));
+
+const handoverVersion = z.number().int().min(1);
+
+/** Catat barang yang dibawa dari dapur ke cabang. */
+export const handoverCreateSchema = z.object({
+  branchId: z.uuid("Pilih cabang yang valid"),
+  /** Diisi dapur; staff yang menulis selalu menjadi penerimanya sendiri. */
+  recipientId: z.uuid("Pilih penerima yang valid").optional(),
+  items: handoverItems,
+  note: handoverNote,
+});
+
+/** Perbaiki jumlah sebelum disetujui; pihak lain harus menyetujui ulang. */
+export const handoverReviseSchema = z.object({
+  version: handoverVersion,
+  branchId: z.uuid("Pilih cabang yang valid"),
+  items: handoverItems,
+  note: handoverNote,
+});
+
+/** Versi yang dilihat di layar, agar angka yang baru diubah tidak ikut disetujui. */
+export const handoverConfirmSchema = z.object({ version: handoverVersion });
+
+export const handoverDisputeSchema = z.object({
+  note: z
+    .string()
+    .trim()
+    .min(5, "Tulis barang apa yang beda dan berapa jumlahnya")
+    .max(300, "Catatan maksimal 300 karakter"),
+});
 
 export const shiftExpenseSchema = z.object({
   categoryId: z.uuid("Pilih kategori pengeluaran"),

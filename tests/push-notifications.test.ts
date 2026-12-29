@@ -137,12 +137,11 @@ test("penerima dan isi notifikasi", async (t) => {
       await push.savePushSubscription(owner.id, device("o2"));
       await push.savePushSubscription(admin.id, device("a1"));
       await push.savePushSubscription(staff.id, device("s1"));
-      await assert.rejects(
-        push.savePushSubscription(productionStaff.id, device("p1")),
-        { status: 403 },
-      );
+      // Dapur dikabari serah terima, tetapi tidak menerima kiriman admin.
+      await push.savePushSubscription(productionStaff.id, device("p1"));
       assert.equal(push.canReceivePush("STAFF_PENJUALAN"), true);
-      assert.equal(push.canReceivePush("STAFF_PRODUKSI"), false);
+      assert.equal(push.canReceivePush("STAFF_PRODUKSI"), true);
+      assert.equal(push.canReceivePush("DEVELOPER"), false);
       assert.equal(push.isAdminPushRole("STAFF_PENJUALAN"), false);
       assert.equal(push.isAdminPushRole("OWNER"), true);
       assert.equal(push.isAdminPushRole("ADMIN"), true);

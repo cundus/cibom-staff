@@ -29,6 +29,7 @@ import {
   salesSumColumns,
   shiftHasActiveMember,
   shiftHasMember,
+  shiftHandoverUnconfirmed,
   shiftStaffNames,
   type SalesMetrics,
   type TableQuery,
@@ -570,6 +571,7 @@ export type ShiftDetail = {
   forceCloseReason: string | null;
   notes: string | null;
   isFallbackAllocation: boolean;
+  handoverUnconfirmed: boolean;
   allocationStatus: string | null;
   allocationHasDiscrepancy: boolean;
   cashToQrisChangeCount: number;
@@ -636,6 +638,7 @@ export async function getShiftDetail(
       settlerName: settler,
       forceClosedByName: forceCloser,
       closedByName: closer,
+      handoverUnconfirmed: shiftHandoverUnconfirmed,
       allocationStatus: sql<string | null>`(
         select sa.status from stock_allocations sa
         where sa.shift_id = ${shifts.id} and sa.type = 'INITIAL'
@@ -719,6 +722,7 @@ export async function getShiftDetail(
     forceCloseReason: row.shift.forceCloseReason,
     notes: row.shift.notes,
     isFallbackAllocation: row.shift.isFallbackAllocation,
+    handoverUnconfirmed: row.handoverUnconfirmed,
     allocationStatus: row.allocationStatus,
     allocationHasDiscrepancy: row.allocationHasDiscrepancy,
     cashToQrisChangeCount: row.cashToQrisChangeCount,
@@ -858,6 +862,7 @@ export async function getOpenShiftsOverview(businessUnitId?: string) {
       businessUnitId: branches.businessUnitId,
       businessUnitName: businessUnits.name,
       isFallbackAllocation: shifts.isFallbackAllocation,
+      handoverUnconfirmed: shiftHandoverUnconfirmed,
       allocationStatus: sql<string | null>`(
         select sa.status from stock_allocations sa
         where sa.shift_id = ${shifts.id} and sa.type = 'INITIAL'

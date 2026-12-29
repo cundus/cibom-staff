@@ -319,6 +319,7 @@ export default async function ShiftDetailPage({
             </Badge>
             <AllocationAnomalyBadges
               isFallbackAllocation={shift.isFallbackAllocation}
+              handoverUnconfirmed={shift.handoverUnconfirmed}
               allocationStatus={shift.allocationStatus}
               allocationHasDiscrepancy={shift.allocationHasDiscrepancy}
               cashToQrisChangeCount={shift.cashToQrisChangeCount}

@@ -351,6 +351,13 @@
       "when": 1798536317955,
       "tag": "0049_adonan",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1798545222675,
+      "tag": "0050_serah_terima",
+      "breakpoints": true
     }
   ]
 }

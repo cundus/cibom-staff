@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
+import { clearHandovers, seedHandover } from "./handover-fixture";
 import { SignJWT } from "jose";
 import {
   openShiftSchema,
@@ -111,14 +112,24 @@ test("skema alokasi & buka shift memvalidasi dua pintu dan fallback", () => {
     false,
   );
 
-  // Backward-compatible: payload lama tanpa allocationId tetap valid.
+  // Buka shift manual tanpa paket maupun serah terima sudah dihapus.
   assert.equal(
     openShiftSchema.safeParse({
       branchId,
       openingCash: 0,
       items: [{ productId, openingStock: 5 }],
     }).success,
+    false,
+  );
+  assert.equal(
+    openShiftSchema.safeParse({ handoverId: allocationId }).success,
     true,
+  );
+  assert.equal(
+    openShiftSchema.safeParse({ handoverId: allocationId, allocationId })
+      .success,
+    false,
+    "hanya satu asal barang",
   );
   assert.equal(
     openShiftSchema.safeParse({
@@ -132,7 +143,7 @@ test("skema alokasi & buka shift memvalidasi dua pintu dan fallback", () => {
   assert.equal(
     openShiftSchema.safeParse({ openingCash: 0 }).success,
     false,
-    "fallback tetap wajib cabang & item",
+    "wajib memakai paket atau serah terima",
   );
 });
 
@@ -203,6 +214,7 @@ function newFixture(): Fixture {
 }
 
 async function cleanup(pool: Pool, fixture: Fixture) {
+  await clearHandovers(pool, fixture.branches);
   if (fixture.users.length > 0) {
     await pool.query(
       `DELETE FROM stock_allocations
@@ -792,7 +804,7 @@ test("KEEP_ADMIN mempertahankan angka admin dan fallback manual ditandai anomali
     );
     assert.equal(keptItem.approved_qty, 20);
 
-    // Fallback manual: payload lama (tanpa allocationId) tetap diterima.
+    // Layar lama yang masih mengirim buka shift manual ditolak.
     const fallback = await request("/api/shifts", {
       method: "POST",
       cookie: await cookie(fallbackStaff.id),
@@ -802,24 +814,27 @@ test("KEEP_ADMIN mempertahankan angka admin dan fallback manual ditandai anomali
         items: [{ productId, openingStock: 6 }],
       },
     });
-    assert.equal(fallback.status, 201, JSON.stringify(fallback.body));
-    const fallbackShiftId = fallback.body.shiftId as string;
+    assert.equal(fallback.status, 400);
 
-    const { rows: [fallbackShift] } = await pool.query(
+    const opened2 = await request("/api/shifts", {
+      method: "POST",
+      cookie: await cookie(fallbackStaff.id),
+      body: {
+        openingCash: 75_000,
+        handoverId: await seedHandover(pool, {
+          staffId: fallbackStaff.id,
+          branchId: fallbackBranchId,
+          items: [{ productId, qty: 6 }],
+        }),
+      },
+    });
+    assert.equal(opened2.status, 201, JSON.stringify(opened2.body));
+    const { rows: [handoverShift] } = await pool.query(
       "SELECT is_fallback_allocation, opening_cash FROM shifts WHERE id = $1",
-      [fallbackShiftId],
+      [opened2.body.shiftId],
     );
-    assert.equal(fallbackShift.is_fallback_allocation, true);
-    assert.equal(fallbackShift.opening_cash, 0, "modal kas dari layar lama diabaikan");
-
-    const { rows: fallbackAudits } = await pool.query(
-      "SELECT action FROM audit_logs WHERE entity_id = $1",
-      [fallbackShiftId],
-    );
-    assert.ok(
-      fallbackAudits.some((row) => row.action === "ALLOCATION_FALLBACK"),
-      "fallback wajib tercatat di audit log",
-    );
+    assert.equal(handoverShift.is_fallback_allocation, false);
+    assert.equal(handoverShift.opening_cash, 0, "modal kas dari layar lama diabaikan");
   } finally {
     await cleanup(pool, fixture);
     await pool.end();

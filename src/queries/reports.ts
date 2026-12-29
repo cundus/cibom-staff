@@ -46,6 +46,7 @@ import {
   nonCashPortion,
   salesSumColumns,
   shiftHasMember,
+  shiftHandoverUnconfirmed,
   shiftStaffNames,
   transactionConditions,
   type ReportFilters,
@@ -365,6 +366,7 @@ export async function listReportShifts(
         reopenCount: shifts.reopenCount,
         settlementReopenCount: shifts.settlementReopenCount,
         isFallbackAllocation: shifts.isFallbackAllocation,
+        handoverUnconfirmed: shiftHandoverUnconfirmed,
         allocationStatus: sql<string | null>`(
           select sa.status from stock_allocations sa
           where sa.shift_id = ${shifts.id} and sa.type = 'INITIAL'

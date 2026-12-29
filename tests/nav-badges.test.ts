@@ -156,7 +156,12 @@ test("getPendingNavBadges mengembalikan {} tanpa permission approvals:manage", a
   const { getPendingNavBadges } = await import("../src/queries/nav-badges");
 
   assert.deepEqual(await getPendingNavBadges("STAFF_PENJUALAN"), {});
-  assert.deepEqual(await getPendingNavBadges("STAFF_PRODUKSI"), {});
+  assert.deepEqual(
+    Object.keys(await getPendingNavBadges("STAFF_PRODUKSI")).filter(
+      (href) => href !== NAV_BADGE_HREFS.handovers,
+    ),
+    [],
+  );
   // Permission efektif kosong juga harus menutup akses walau role ADMIN.
   assert.deepEqual(await getPendingNavBadges("ADMIN", []), {});
 });

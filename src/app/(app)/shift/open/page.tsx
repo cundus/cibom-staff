@@ -6,6 +6,7 @@ import { hasPermission } from "@/lib/permissions";
 import {
   getActiveShiftId,
   getAvailableAllocationsForStaff,
+  getWaitingHandover,
   listRunningShiftsForStaff,
 } from "@/queries";
 import {
@@ -30,6 +31,7 @@ export default async function OpenShiftPage() {
     branches,
     products,
     allocations,
+    handover,
     businessUnits,
     deliveries,
     runningShifts,
@@ -37,6 +39,7 @@ export default async function OpenShiftPage() {
     getCachedBranchOptions(),
     getCachedProductOptions(),
     getAvailableAllocationsForStaff(user.id, today),
+    getWaitingHandover(user.id),
     getCachedBusinessUnits(),
     listIncomingOutletDeliveries(),
     listRunningShiftsForStaff(user.id),
@@ -47,6 +50,7 @@ export default async function OpenShiftPage() {
       branches={branches}
       products={products}
       allocations={allocations}
+      handover={handover}
       businessUnits={businessUnits}
       deliveries={deliveries}
       runningShifts={runningShifts}

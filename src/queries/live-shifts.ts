@@ -16,6 +16,7 @@ import {
   cashPortion,
   cashToQrisChangeCount as cashToQrisChangeCountSql,
   nonCashPortion,
+  shiftHandoverUnconfirmed,
   shiftStaffNames,
 } from "./shared";
 
@@ -40,6 +41,7 @@ export type LiveOpenShift = {
   openedAt: string;
   openingCash: number;
   isFallbackAllocation: boolean;
+  handoverUnconfirmed: boolean;
   allocationStatus: string | null;
   allocationHasDiscrepancy: boolean;
   cashToQrisChangeCount: number;
@@ -105,6 +107,7 @@ export async function getLiveOpenShifts(
         openedAt: shifts.openedAt,
         openingCash: shifts.openingCash,
         isFallbackAllocation: shifts.isFallbackAllocation,
+        handoverUnconfirmed: shiftHandoverUnconfirmed,
         allocationStatus: sql<string | null>`(
           select sa.status from stock_allocations sa
           where sa.shift_id = ${shifts.id} and sa.type = 'INITIAL'
@@ -228,6 +231,7 @@ export async function getLiveOpenShifts(
     .map((row) => {
       const hasAnomaly =
         row.isFallbackAllocation ||
+        row.handoverUnconfirmed ||
         row.allocationStatus === "DISCREPANCY" ||
         row.allocationHasDiscrepancy ||
         row.cashToQrisChangeCount > CASH_TO_QRIS_ANOMALY_THRESHOLD;

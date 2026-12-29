@@ -5,6 +5,7 @@ import { CASH_TO_QRIS_ANOMALY_THRESHOLD } from "@/lib/payment-method";
 
 type AllocationAnomalyBadgesProps = {
   isFallbackAllocation?: boolean | null;
+  handoverUnconfirmed?: boolean | null;
   allocationStatus?: string | null;
   allocationHasDiscrepancy?: boolean | null;
   /** Jumlah transaksi CASH → QRIS di shift ini (H06). */
@@ -16,11 +17,13 @@ type AllocationAnomalyBadgesProps = {
  * Penanda anomali shift yang dipakai bersama di dashboard admin, riwayat shift,
  * dan detail shift (H04):
  * - merah "Tanpa Alokasi Admin" untuk shift fallback darurat;
+ * - kuning "Belum dicek dapur" bila shift dibuka sebelum jumlahnya disetujui;
  * - kuning "Selisih Terima" selama alokasi masih DISCREPANCY;
  * - kuning "Selisih Disesuaikan" bila selisih sudah diselesaikan admin.
  */
 export function AllocationAnomalyBadges({
   isFallbackAllocation,
+  handoverUnconfirmed,
   allocationStatus,
   allocationHasDiscrepancy,
   cashToQrisChangeCount,
@@ -34,6 +37,7 @@ export function AllocationAnomalyBadges({
 
   if (
     !isFallbackAllocation &&
+    !handoverUnconfirmed &&
     !showDiscrepancy &&
     !showResolvedDiscrepancy &&
     !showPaymentChangeAnomaly
@@ -47,6 +51,12 @@ export function AllocationAnomalyBadges({
         <Badge tone="danger" className="px-1.5 py-0.5 text-xs">
           <ShieldAlert className="size-2.5" />
           Tanpa Alokasi Admin
+        </Badge>
+      ) : null}
+      {handoverUnconfirmed ? (
+        <Badge tone="warning" className="px-1.5 py-0.5 text-xs">
+          <TriangleAlert className="size-2.5" />
+          Belum dicek dapur
         </Badge>
       ) : null}
       {showDiscrepancy ? (

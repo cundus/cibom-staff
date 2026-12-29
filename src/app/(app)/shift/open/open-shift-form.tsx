@@ -1,22 +1,15 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
-  Banknote,
   Check,
   CheckCircle2,
-  ChevronDown,
   CircleAlert,
   Cookie,
-  Minus,
   PackageCheck,
-  Plus,
-  Search,
-  ShieldAlert,
-  Sparkles,
   Store,
   TriangleAlert,
 } from "lucide-react";
@@ -27,18 +20,20 @@ import {
   readDeliveryCheck,
   type DeliveryCheck,
 } from "@/components/outlet-delivery-check";
+import { HandoverEditor } from "@/components/handover-editor";
+import { QtyStepper } from "@/components/product-qty-editor";
+import { useLiveRefresh } from "@/components/use-live-refresh";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Field, Input, Select, Textarea } from "@/components/ui/field";
-import { filterProductsForBusinessUnit } from "@/lib/business-units";
+import { Field, Select, Textarea } from "@/components/ui/field";
 import { apiRequest } from "@/lib/client-api";
 import {
-  categoryMeta,
   cn,
   formatNumber,
   formatRupiah,
 } from "@/lib/format";
 import type { AvailableAllocation } from "@/queries/allocations";
+import type { HandoverRow } from "@/queries/handovers";
 import type { IncomingOutletDelivery } from "@/queries/outlet-requests";
 import type { RunningShift } from "@/queries/shifts";
 import {
@@ -46,6 +41,7 @@ import {
   type MasterRequestBusinessUnitOption,
 } from "./master-request-dialog";
 import { BranchBusyNotice, JoinShiftCard } from "./running-shift-join";
+import { WaitingHandoverCard } from "./waiting-handover-card";
 
 type BranchOption = {
   id: string;
@@ -68,6 +64,8 @@ type OpenShiftFormProps = {
   branches: BranchOption[];
   products: ProductOption[];
   allocations: AvailableAllocation[];
+  /** Catatan serah terima hari ini yang belum disetujui kedua pihak. */
+  handover: HandoverRow | null;
   /** Unit usaha aktif untuk pilihan pada form pengajuan master. */
   businessUnits: MasterRequestBusinessUnitOption[];
   /** Barang pendukung dari gudang yang belum dicek, semua cabang. */
@@ -78,124 +76,67 @@ type OpenShiftFormProps = {
   canManageMaster: boolean;
 };
 
-function QtyStepper({
-  value,
-  onChange,
-  label,
-  min = 0,
-}: {
-  value: number;
-  onChange: (value: number) => void;
-  label: string;
-  min?: number;
-}) {
-  return (
-    <div className="flex h-11 items-center justify-between rounded-lg border border-line bg-white px-1">
-      <button
-        type="button"
-        onClick={() => onChange(Math.max(min, value - 1))}
-        disabled={value <= min}
-        className="grid size-9 place-items-center rounded-md text-muted-foreground transition hover:bg-[#f5ece2] hover:text-ink disabled:cursor-not-allowed disabled:opacity-35"
-        aria-label={`Kurangi ${label}`}
-      >
-        <Minus className="size-4" />
-      </button>
-      <input
-        type="text"
-        inputMode="numeric"
-        value={value}
-        onChange={(event) => {
-          const digits = event.target.value.replace(/\D/g, "").slice(0, 5);
-          onChange(digits ? Math.max(min, Number(digits)) : min);
-        }}
-        className="w-12 bg-transparent text-center text-base font-bold text-ink outline-none"
-        aria-label={`Jumlah ${label}`}
-      />
-      <button
-        type="button"
-        onClick={() => onChange(Math.min(100_000, value + 1))}
-        className="grid size-9 place-items-center rounded-md text-muted-foreground transition hover:bg-[#f5ece2] hover:text-ink"
-        aria-label={`Tambah ${label}`}
-      >
-        <Plus className="size-4" />
-      </button>
-    </div>
-  );
-}
-
 export function OpenShiftForm({
   branches,
   products,
   allocations,
+  handover,
   businessUnits,
   deliveries,
   runningShifts,
   canManageMaster,
 }: OpenShiftFormProps) {
   const router = useRouter();
-  const [mode, setMode] = useState<"allocation" | "manual">(
-    allocations.length > 0 ? "allocation" : "manual",
-  );
-  const [selectedId, setSelectedId] = useState(allocations[0]?.id ?? "");
-  const [branchId, setBranchId] = useState(
-    allocations[0]?.branchId ?? (branches.length === 1 ? branches[0].id : ""),
+  /** Pilihan staff; `null` berarti mengikuti data terbaru dari server. */
+  const [view, setView] = useState<"allocation" | "write" | null>(null);
+  const [selectedId, setSelectedId] = useState("");
+  const [chosenBranchId, setChosenBranchId] = useState(
+    branches.length === 1 ? branches[0].id : "",
   );
   const [physicalEnabled, setPhysicalEnabled] = useState(false);
   const [reportedQty, setReportedQty] = useState<Record<string, number>>({});
   const [discrepancyNote, setDiscrepancyNote] = useState("");
-  const [manualQty, setManualQty] = useState<Record<string, number>>({});
-  const [manualSearch, setManualSearch] = useState("");
   const [deliveryChecks, setDeliveryChecks] = useState<
     Record<string, DeliveryCheck>
   >({});
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
-  const selected = allocations.find((allocation) => allocation.id === selectedId);
+  const mode =
+    view === "write" || (view === "allocation" && allocations.length > 0)
+      ? view
+      : handover
+        ? "waiting"
+        : allocations.length > 0
+          ? "allocation"
+          : "write";
+  // Dapur bisa menulis, menyetujui, atau membatalkan dari HP-nya kapan saja.
+  useLiveRefresh(view !== "write" && !submitting, mode === "waiting" ? 10_000 : 20_000);
+
+  // Paket yang sudah ditujukan ke staff ini didahulukan.
+  const selected =
+    allocations.find((allocation) => allocation.id === selectedId) ??
+    allocations.find((allocation) => allocation.staffId) ??
+    allocations[0];
+  const branchId =
+    mode === "waiting"
+      ? (handover?.branchId ?? "")
+      : mode === "allocation"
+        ? (selected?.branchId ?? chosenBranchId)
+        : chosenBranchId;
   const selectedBranch = branches.find((branch) => branch.id === branchId);
   const busyShift = runningShifts.find((shift) => shift.branchId === branchId);
 
-  /**
-   * Mode fallback manual hanya menampilkan produk yang cocok dengan unit usaha
-   * cabang terpilih, plus produk bersama (`businessUnitId === null`).
-   */
-  const manualProducts = useMemo(
-    () =>
-      filterProductsForBusinessUnit(
-        products,
-        selectedBranch?.businessUnitId ?? null,
-      ),
-    [products, selectedBranch?.businessUnitId],
-  );
-
-  function changeBranch(nextBranchId: string) {
-    setBranchId(nextBranchId);
-    const nextBranch = branches.find((branch) => branch.id === nextBranchId);
-    if (!nextBranch) return;
-
-    const allowedIds = new Set(
-      filterProductsForBusinessUnit(products, nextBranch.businessUnitId).map(
-        (product) => product.id,
-      ),
-    );
-    setManualQty((current) =>
-      Object.fromEntries(
-        Object.entries(current).filter(([productId]) =>
-          allowedIds.has(productId),
-        ),
-      ),
-    );
-  }
-
   function selectAllocation(id: string) {
-    const next = allocations.find((allocation) => allocation.id === id);
     setSelectedId(id);
-    changeBranch(
-      next?.branchId ?? (branches.length === 1 ? branches[0].id : ""),
-    );
     setPhysicalEnabled(false);
     setReportedQty({});
     setDiscrepancyNote("");
+    setSubmitError(null);
+  }
+
+  function showView(next: typeof view) {
+    setView(next);
     setSubmitError(null);
   }
 
@@ -214,32 +155,6 @@ export function OpenShiftForm({
           reportedFor(item.productId, item.allocatedQty) !== item.allocatedQty,
       )
     : [];
-
-  const manualItems = useMemo(
-    () =>
-      manualProducts
-        .filter((product) => (manualQty[product.id] ?? 0) > 0)
-        .map((product) => ({
-          productId: product.id,
-          openingStock: manualQty[product.id] ?? 0,
-        })),
-    [manualQty, manualProducts],
-  );
-
-  const manualTotalPcs = manualItems.reduce(
-    (sum, item) => sum + item.openingStock,
-    0,
-  );
-
-  const manualFiltered = useMemo(() => {
-    const query = manualSearch.trim().toLowerCase();
-    if (!query) return manualProducts;
-    return manualProducts.filter(
-      (product) =>
-        product.name.toLowerCase().includes(query) ||
-        product.category.toLowerCase().includes(query),
-    );
-  }, [manualSearch, manualProducts]);
 
   const branchDeliveries = deliveries.filter(
     (delivery) => delivery.branchId === branchId,
@@ -310,62 +225,45 @@ export function OpenShiftForm({
     router.refresh();
   }
 
-  async function submitManual() {
-    if (submitting) return;
+  /** Dapur belum sempat mengecek: jualan tetap jalan, admin diberi tanda. */
+  async function submitUnconfirmed() {
+    if (!handover || submitting) return;
     setSubmitError(null);
-
-    if (!branchId) {
-      setSubmitError("Pilih cabang tempat shift ini dibuka.");
-      return;
-    }
-    if (manualItems.length === 0) {
-      setSubmitError("Tambahkan minimal satu produk untuk dijual.");
-      return;
-    }
     const checkedDeliveries = readDeliveries();
     if (!checkedDeliveries) return;
 
     setSubmitting(true);
     const result = await apiRequest<{ shiftId: string }>("/api/shifts", {
       method: "POST",
-      json: {
-        branchId,
-        items: manualItems,
-        deliveries: checkedDeliveries,
-      },
+      json: { handoverId: handover.id, deliveries: checkedDeliveries },
     });
     setSubmitting(false);
 
     if (!result.ok) {
       setSubmitError(result.error);
       toast.error(result.error);
-      // Mis. cabang baru saja dibuka teman: tampilkan tombol Gabung shift.
       if (result.status === 409) router.refresh();
       return;
     }
-
-    toast.success("Shift manual dibuka. Selamat jualan!");
+    toast.success("Shift dibuka. Dapur masih perlu mengecek jumlahnya.");
     router.replace("/shift/pos");
     router.refresh();
   }
 
+  const canOpenUnconfirmed =
+    mode === "waiting" && Boolean(handover?.writtenByRecipient);
+  const showPrimary = mode === "allocation" || canOpenUnconfirmed;
+
   function submitPrimary() {
-    if (mode === "allocation") {
-      void submitAllocation();
-    } else {
-      void submitManual();
-    }
+    if (mode === "allocation") void submitAllocation();
+    else void submitUnconfirmed();
   }
 
-  const primaryDisabled =
-    submitting ||
-    Boolean(busyShift) ||
-    (mode === "allocation"
-      ? !selected || (!selected.branchId && !branchId)
-      : !branchId || manualItems.length === 0);
-
+  const primaryDisabled = submitting || Boolean(busyShift) || !branchId;
   const primaryLabel =
-    mode === "allocation" ? "Terima & Buka Shift" : "Buka shift manual";
+    mode === "allocation"
+      ? "Terima & Buka Shift"
+      : "Buka shift tanpa menunggu dapur";
 
   return (
     <>
@@ -378,9 +276,6 @@ export function OpenShiftForm({
             <ArrowLeft className="size-3.5" />
             Beranda
           </Link>
-          <Badge tone="outline">
-            {mode === "allocation" ? "Paket admin" : "Mode darurat"}
-          </Badge>
         </div>
 
         <div className="mb-5">
@@ -389,8 +284,10 @@ export function OpenShiftForm({
           </h1>
           <p className="mt-1.5 max-w-lg text-sm leading-relaxed text-muted-foreground">
             {mode === "allocation"
-              ? "Periksa stok dari admin, lalu terima dan langsung mulai berjualan."
-              : "Isi cabang dan stok awal secara manual. Shift akan ditandai tanpa alokasi admin."}
+              ? "Periksa jumlah barang, lalu terima dan langsung mulai berjualan."
+              : mode === "waiting"
+                ? "Jumlah barang harus disetujui dapur dan kamu."
+                : "Hitung barang bersama orang dapur, lalu tulis jumlahnya di sini."}
           </p>
         </div>
 
@@ -409,7 +306,7 @@ export function OpenShiftForm({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 text-xs font-bold tracking-[0.08em] text-white/70 uppercase">
                     <PackageCheck className="size-3.5 text-sun" />
-                    Paket stok dari Admin
+                    Paket dagangan
                   </span>
                   <Badge tone="warning" className="px-2 py-0.5 text-xs">
                     {selected.branchId ? "Pintu 1 · terkunci" : "Pintu 2 · fleksibel"}
@@ -523,7 +420,7 @@ export function OpenShiftForm({
                     <Select
                       id="allocation-branch"
                       value={branchId}
-                      onChange={(event) => changeBranch(event.target.value)}
+                      onChange={(event) => setChosenBranchId(event.target.value)}
                     >
                       <option value="">Pilih cabang…</option>
                       {branches.map((branch) => (
@@ -550,10 +447,10 @@ export function OpenShiftForm({
               <div className="flex items-center justify-between gap-3 border-b border-line/80 px-4 py-3.5 sm:px-5">
                 <div>
                   <h2 className="font-display text-base font-bold text-ink">
-                    Barang dari admin
+                    Barang yang dibawa
                   </h2>
                   <p className="mt-0.5 text-xs text-muted-foreground">
-                    Stok POS mengikuti angka admin sampai selisih disetujui.
+                    Stok kasir mengikuti angka ini sampai admin menyetujui selisih.
                   </p>
                 </div>
                 <Badge tone="neutral">
@@ -575,7 +472,7 @@ export function OpenShiftForm({
                         {item.productName}
                       </p>
                       <p className="mt-0.5 text-xs text-muted-foreground">
-                        Admin: {formatNumber(item.allocatedQty)} pcs ·{" "}
+                        Tercatat: {formatNumber(item.allocatedQty)} pcs ·{" "}
                         {formatRupiah(item.unitPrice)}
                       </p>
                     </div>
@@ -672,204 +569,70 @@ export function OpenShiftForm({
               </div>
             </section>
           </div>
+        ) : mode === "waiting" && handover ? (
+          <div className="space-y-4">
+            <WaitingHandoverCard
+              handover={handover}
+              onEdit={() => showView("write")}
+            />
+            {busyShift ? <BranchBusyNotice shift={busyShift} /> : null}
+            {allocations.length > 0 ? (
+              <Button
+                variant="secondary"
+                className="w-full"
+                onClick={() => showView("allocation")}
+              >
+                <PackageCheck className="size-4" />
+                Pakai paket yang sudah siap
+              </Button>
+            ) : null}
+          </div>
         ) : (
           <div className="space-y-4">
-            {allocations.length > 0 ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setMode("allocation");
-                  setSubmitError(null);
-                }}
-                className="flex min-h-11 w-full items-center justify-between gap-3 rounded-2xl border border-line bg-white px-4 py-3 text-left transition hover:border-[#d8c6b5]"
-              >
-                <span className="flex items-center gap-2 text-sm font-semibold text-ink">
-                  <PackageCheck className="size-4 text-brand" />
-                  Kembali ke paket alokasi admin
-                </span>
-                <ChevronDown className="size-4 rotate-90 text-muted-foreground" />
-              </button>
-            ) : null}
-
-            <div className="flex items-start gap-3 rounded-2xl border border-berry/15 bg-berry-soft px-4 py-3.5">
-              <ShieldAlert className="mt-0.5 size-5 shrink-0 text-berry" />
-              <div>
-                <p className="text-sm font-bold text-berry">
-                  Mode darurat · Tanpa Alokasi Admin
-                </p>
-                <p className="mt-0.5 text-sm leading-relaxed text-berry">
-                  Shift ini akan ditandai merah di laporan admin. Pakai hanya
-                  bila belum ada paket stok dari admin.
-                </p>
-              </div>
-            </div>
-
-            {allocations.length === 0 ? (
-              <div className="flex items-start gap-2.5 rounded-2xl border border-line bg-[#fffaf3] px-4 py-3 text-sm text-muted-foreground">
-                <CircleAlert className="mt-0.5 size-4 shrink-0 text-[#a98f79]" />
-                <span>
-                  Belum ada alokasi stok dari admin untuk hari ini. Kamu tetap
-                  bisa membuka shift manual di bawah.
-                </span>
-              </div>
-            ) : null}
-
             <section className="card p-4 sm:p-5">
-              <h2 className="font-display text-base font-bold text-ink">
-                Cabang shift
-              </h2>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                Pilih tempat kamu berjualan hari ini.
-              </p>
-              <div className="mt-3">
-                <Field label="Pilih cabang" htmlFor="manual-branch" required>
-                  <Select
-                    id="manual-branch"
-                    value={branchId}
-                    onChange={(event) => changeBranch(event.target.value)}
-                  >
-                    <option value="">Pilih cabang…</option>
-                    {branches.map((branch) => (
-                      <option key={branch.id} value={branch.id}>
-                        {branch.name} — {branch.businessUnitName}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
-                {selectedBranch ? (
-                  <p className="mt-1.5 text-xs text-muted-foreground">
-                    Produk yang tampil hanya untuk unit usaha{" "}
-                    <span className="font-semibold text-ink">
-                      {selectedBranch.businessUnitName}
-                    </span>{" "}
-                    + produk bersama.
-                  </p>
-                ) : null}
-                {busyShift ? <BranchBusyNotice shift={busyShift} /> : null}
-              </div>
-              {branches.length === 0 ? (
-                <p className="mt-2 text-xs text-berry">
-                  Belum ada cabang aktif. Ajukan cabang baru ke admin lewat
-                  tombol di bawah.
+              <HandoverEditor
+                key={handover ? `${handover.id}-${handover.version}` : "new"}
+                branches={branches}
+                products={products}
+                handover={handover ?? undefined}
+                submitLabel="Kirim ke dapur"
+                onBranchChange={setChosenBranchId}
+                onSaved={() => {
+                  toast.success("Tersimpan. Minta dapur mengecek jumlahnya.");
+                  showView(null);
+                  router.refresh();
+                }}
+                onCancel={
+                  handover || allocations.length > 0
+                    ? () => showView(null)
+                    : undefined
+                }
+              />
+              {busyShift ? <BranchBusyNotice shift={busyShift} /> : null}
+            </section>
+            {!canManageMaster ? (
+              <section className="card p-4 sm:p-5">
+                <p className="mb-3 text-sm text-muted-foreground">
+                  Cabang atau produk belum terdaftar? Ajukan ke admin.
                 </p>
-              ) : null}
-              {!canManageMaster ? (
-                <div className="mt-3 border-t border-dashed border-line pt-3">
-                  <p className="mb-2 text-xs text-muted-foreground">
-                    Cabang belum terdaftar? Ajukan ke Admin — cabang baru aktif
-                    setelah disetujui.
-                  </p>
+                <div className="flex flex-wrap gap-2">
                   <MasterRequestDialog
                     kind="BRANCH"
-                    label="Ajukan cabang ke Admin"
+                    label="Ajukan cabang"
+                    businessUnits={businessUnits}
+                  />
+                  <MasterRequestDialog
+                    kind="PRODUCT"
+                    label="Ajukan produk"
                     businessUnits={businessUnits}
                   />
                 </div>
-              ) : null}
-            </section>
-
-            <section className="card overflow-hidden">
-              <div className="border-b border-line/80 px-4 py-3.5 sm:px-5">
-                <div className="flex items-center justify-between gap-3">
-                  <h2 className="font-display text-base font-bold text-ink">
-                    Stok awal manual
-                  </h2>
-                  <Badge tone="neutral">
-                    {manualItems.length} produk · {formatNumber(manualTotalPcs)} pcs
-                  </Badge>
-                </div>
-                <div className="relative mt-2.5">
-                  <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-[#ad9a8a]" />
-                  <Input
-                    value={manualSearch}
-                    onChange={(event) => setManualSearch(event.target.value)}
-                    placeholder="Cari produk..."
-                    className="pl-9"
-                    aria-label="Cari produk manual"
-                  />
-                </div>
-                {!canManageMaster ? (
-                  <div className="mt-2.5">
-                    <MasterRequestDialog
-                      kind="PRODUCT"
-                      label="Ajukan produk ke Admin"
-                      businessUnits={businessUnits}
-                    />
-                  </div>
-                ) : null}
-              </div>
-
-              {manualFiltered.length > 0 ? (
-                <div className="max-h-[420px] space-y-2 overflow-y-auto p-3.5 sm:p-4">
-                  {manualFiltered.map((product) => {
-                    const meta = categoryMeta(product.category);
-                    const qty = manualQty[product.id] ?? 0;
-                    return (
-                      <div
-                        key={product.id}
-                        className={cn(
-                          "flex items-center gap-2.5 rounded-xl border px-3 py-2.5",
-                          qty > 0
-                            ? "border-brand/30 bg-brand-soft/50"
-                            : "border-line bg-white",
-                        )}
-                      >
-                        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-[#fff7ed] text-base">
-                          {meta.emoji}
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-semibold text-ink">
-                            {product.name}
-                          </p>
-                          <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                            {product.category} · {formatRupiah(product.sellPrice)}
-                          </p>
-                        </div>
-                        <div className="w-32 shrink-0">
-                          <QtyStepper
-                            value={qty}
-                            onChange={(next) =>
-                              setManualQty((current) => ({
-                                ...current,
-                                [product.id]: next,
-                              }))
-                            }
-                            label={product.name}
-                          />
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : (
-                <div className="p-4 sm:p-5">
-                  <div className="rounded-xl border border-dashed border-line bg-[#fffaf3] px-4 py-6 text-center">
-                    <Cookie className="mx-auto size-5 text-brand" />
-                    <p className="mt-2 text-sm font-semibold text-ink">
-                      Produk tidak ditemukan
-                    </p>
-                    <p className="mt-0.5 text-xs text-muted-foreground">
-                      Coba kata kunci lain.
-                    </p>
-                  </div>
-                </div>
-              )}
-
-              {manualItems.length > 0 ? (
-                <div className="flex items-center justify-between border-t border-line/80 bg-[#fffaf3] px-4 py-3 text-sm sm:px-5">
-                  <span className="text-muted-foreground">
-                    {manualItems.length} produk dipilih
-                  </span>
-                  <span className="font-bold text-ink">
-                    {formatNumber(manualTotalPcs)} pcs
-                  </span>
-                </div>
-              ) : null}
-            </section>
+              </section>
+            ) : null}
           </div>
         )}
 
-        {branchDeliveries.map((delivery) => (
+        {(showPrimary ? branchDeliveries : []).map((delivery) => (
           <section key={delivery.id} className="card mt-4 p-4 sm:p-5">
             <h2 className="mb-1 font-display text-base font-bold text-ink">
               Barang pendukung dari gudang
@@ -906,64 +669,68 @@ export function OpenShiftForm({
         {mode === "allocation" ? (
           <button
             type="button"
-            onClick={() => {
-              setMode("manual");
-              setSubmitError(null);
-            }}
+            onClick={() => showView(handover ? null : "write")}
             className="mt-4 flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-[#d7c4b1] px-3 py-3 text-sm font-semibold text-[#8d765f] transition hover:border-brand hover:bg-brand-soft/50 hover:text-brand-dark"
           >
-            Belum ada alokasi dari Admin? Buka shift manual
+            {handover
+              ? "Kembali ke catatan yang menunggu dapur"
+              : "Paketmu tidak ada di sini? Catat barang yang dibawa"}
           </button>
         ) : null}
 
-        <div className="mt-4 hidden lg:block">
-          <Button
-            onClick={submitPrimary}
-            loading={submitting}
-            disabled={primaryDisabled}
-            size="lg"
-            className="w-full"
-          >
-            {mode === "allocation" ? (
+        {canOpenUnconfirmed ? (
+          <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
+            Dapur tidak menjawab? Kamu tetap bisa jualan. Admin akan melihat
+            tanda bahwa jumlahnya belum dicek.
+          </p>
+        ) : null}
+
+        {showPrimary ? (
+          <div className="mt-4 hidden lg:block">
+            <Button
+              onClick={submitPrimary}
+              loading={submitting}
+              disabled={primaryDisabled}
+              size="lg"
+              variant={mode === "allocation" ? "primary" : "secondary"}
+              className="w-full"
+            >
               <CheckCircle2 className="size-4" />
-            ) : (
-              <Sparkles className="size-4" />
-            )}
-            {primaryLabel}
-          </Button>
-        </div>
+              {primaryLabel}
+            </Button>
+          </div>
+        ) : null}
       </div>
 
       {/* Aksi utama mobile */}
-      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-canvas/95 px-4 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-xl lg:hidden">
-        <div className="mx-auto max-w-lg">
-          <div className="mb-2 flex items-center justify-between gap-3 rounded-lg bg-[#fff8ef] px-2.5 py-2 text-xs">
-            <span className="truncate font-semibold text-ink">
-              {mode === "allocation"
-                ? selected?.branchName ?? selectedBranch?.name ?? "Pilih cabang"
-                : selectedBranch?.name ?? "Pilih cabang"}
-            </span>
-            <span className="shrink-0 text-muted-foreground">
-              {mode === "allocation"
-                ? `${allocationItems.length} produk`
-                : `${manualItems.length} produk`}
-            </span>
-          </div>
-          <Button
-            onClick={submitPrimary}
-            loading={submitting}
-            disabled={primaryDisabled}
-            className="h-12 w-full"
-          >
-            {mode === "allocation" ? (
+      {showPrimary ? (
+        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-canvas/95 px-4 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-xl lg:hidden">
+          <div className="mx-auto max-w-lg">
+            <div className="mb-2 flex items-center justify-between gap-3 rounded-lg bg-[#fff8ef] px-2.5 py-2 text-xs">
+              <span className="truncate font-semibold text-ink">
+                {selectedBranch?.name ?? "Pilih cabang"}
+              </span>
+              <span className="shrink-0 text-muted-foreground">
+                {(mode === "allocation"
+                  ? allocationItems
+                  : (handover?.items ?? [])
+                ).length}{" "}
+                produk
+              </span>
+            </div>
+            <Button
+              onClick={submitPrimary}
+              loading={submitting}
+              disabled={primaryDisabled}
+              variant={mode === "allocation" ? "primary" : "secondary"}
+              className="h-12 w-full"
+            >
               <CheckCircle2 className="size-4" />
-            ) : (
-              <Banknote className="size-4" />
-            )}
-            {primaryLabel}
-          </Button>
+              {primaryLabel}
+            </Button>
+          </div>
         </div>
-      </div>
+      ) : null}
     </>
   );
 }

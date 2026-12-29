@@ -16,6 +16,13 @@ export const shiftStaffNames = sql<string>`(
   where member.shift_id = ${shifts.id}
 )`;
 
+/** Shift dibuka dari catatan staff yang belum disetujui dapur atau admin. */
+export const shiftHandoverUnconfirmed = sql<boolean>`exists (
+  select 1 from stock_handovers handover
+  join stock_allocations package on package.id = handover.allocation_id
+  where package.shift_id = ${shifts.id} and handover.status = 'PENDING'
+)`.mapWith(Boolean);
+
 /** Shift yang dijalankan staff ini, sebagai pembuka maupun anggota. */
 export function shiftHasMember(staffId: string | AnyPgColumn): SQL {
   return sql`exists (select 1 from ${shiftMembers} where ${shiftMembers.shiftId} = ${shifts.id} and ${shiftMembers.staffId} = ${staffId})`;

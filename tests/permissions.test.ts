@@ -37,6 +37,7 @@ import { ServiceError } from "../src/services/errors";
 const ADMIN_PERMISSIONS_EXPECTED: readonly Permission[] = [
   "production:view",
   "production:operate",
+  "handover:manage",
   "inventory:view",
   "inventory:manage",
   "inventory:master",
@@ -55,7 +56,12 @@ const ADMIN_PERMISSIONS_EXPECTED: readonly Permission[] = [
 
 const EXPECTED_PERMISSIONS: Record<Role, readonly Permission[]> = {
   STAFF_PENJUALAN: ["shift:operate"],
-  STAFF_PRODUKSI: ["production:view", "production:operate", "inventory:view"],
+  STAFF_PRODUKSI: [
+    "production:view",
+    "production:operate",
+    "handover:manage",
+    "inventory:view",
+  ],
   ADMIN: ADMIN_PERMISSIONS_EXPECTED,
   OWNER: [
     ...ADMIN_PERMISSIONS_EXPECTED,
@@ -326,6 +332,7 @@ test("getNavForRole & getMobileNavForRole expose the right menus and mobile nav 
   assert.deepEqual(groupHrefs("produksi"), [
     "/produksi",
     "/produksi/permintaan",
+    "/produksi/serah-terima",
     "/admin/produksi/adonan",
   ]);
   assert.ok(!productionHrefs.includes("/admin/produksi/permintaan"));

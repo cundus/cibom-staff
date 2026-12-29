@@ -14,7 +14,12 @@ type SubscriptionInput = z.infer<typeof pushSubscriptionSchema>;
 const ADMIN_NOTIFIED_ROLES: Role[] = ["OWNER", "ADMIN"];
 
 /** Role yang boleh mengaktifkan notifikasi di perangkat. */
-const PUSH_ENABLED_ROLES: Role[] = ["OWNER", "ADMIN", "STAFF_PENJUALAN"];
+const PUSH_ENABLED_ROLES: Role[] = [
+  "OWNER",
+  "ADMIN",
+  "STAFF_PENJUALAN",
+  "STAFF_PRODUKSI",
+];
 
 export function isAdminPushRole(role: Role) {
   return ADMIN_NOTIFIED_ROLES.includes(role);

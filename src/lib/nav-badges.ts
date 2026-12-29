@@ -12,6 +12,7 @@ export const NAV_BADGE_HREFS = {
   settlements: "/admin/persetujuan/setoran",
   masterRequests: "/admin/persetujuan/master",
   allocations: "/admin/alokasi-stok",
+  handovers: "/produksi/serah-terima",
   kitchenRequests: "/admin/produksi/permintaan",
   outletRequests: "/admin/produksi/permintaan-gerobak",
   staffRegistrations: "/admin/staff",
@@ -20,11 +21,20 @@ export const NAV_BADGE_HREFS = {
 /** Halaman gabungan seluruh antrian yang perlu ditindak lanjuti. */
 export const FOLLOW_UP_HREF = "/admin/tindak-lanjut";
 
-/** Cukup salah satu izin ini untuk melihat angka merah di menu. */
+/** Cukup salah satu izin ini untuk membuka halaman tindak lanjut. */
 export const NAV_BADGE_PERMISSIONS: readonly Permission[] = [
   "approvals:manage",
   "users:manage_staff",
   "inventory:manage",
+];
+
+/**
+ * Izin yang punya angka merah di menu. Dapur hanya melihat angka serah terima,
+ * tanpa halaman tindak lanjut milik admin.
+ */
+export const BADGE_POLL_PERMISSIONS: readonly Permission[] = [
+  ...NAV_BADGE_PERMISSIONS,
+  "handover:manage",
 ];
 
 /**
@@ -36,6 +46,11 @@ export const FOLLOW_UP_ACTIONS = [
     href: NAV_BADGE_HREFS.allocations,
     label: "Alokasi stok",
     description: "Permintaan restock & selisih kiriman dagangan",
+  },
+  {
+    href: NAV_BADGE_HREFS.handovers,
+    label: "Serah terima dagangan",
+    description: "Barang yang dibawa staff belum dicek dapur",
   },
   {
     href: NAV_BADGE_HREFS.outletRequests,

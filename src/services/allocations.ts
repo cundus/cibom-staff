@@ -61,7 +61,7 @@ type AllocationTargetUnit = {
  * Pastikan cabang/staff tujuan masih ada & aktif, sekaligus kembalikan unit
  * usaha cabang untuk validasi isolasi produk (M03).
  */
-async function assertAllocationTargets(
+export async function assertAllocationTargets(
   tx: Transaction,
   branchId: string | null,
   staffId: string | null,
@@ -119,7 +119,7 @@ async function assertAllocationTargets(
  * Validasi produk unik, ambil snapshot nama/harga/HPP, dan pastikan seluruh
  * produk kompatibel dengan unit usaha cabang tujuan (M03).
  */
-async function loadProductSnapshots(
+export async function loadProductSnapshots(
   tx: Transaction,
   items: { productId: string; allocatedQty: number }[],
   target?: AllocationTargetUnit,
@@ -323,11 +323,16 @@ export async function createStockAllocation(
   return db.transaction((tx) => createStockAllocationTx(tx, input, actorId));
 }
 
-/** {@link createStockAllocation} di dalam transaksi pemanggil. */
+/**
+ * {@link createStockAllocation} di dalam transaksi pemanggil. `allowDuplicate`
+ * dipakai saat staff harus tetap bisa membuka shift walau paket lain untuk
+ * cabang yang sama belum dibereskan.
+ */
 export async function createStockAllocationTx(
   tx: Transaction,
   input: CreateAllocationInput,
   actorId: string,
+  options: { allowDuplicate?: boolean } = {},
 ) {
   const allocationDate = input.allocationDate ?? jakartaDateKey();
   const branchId = input.branchId ?? null;
@@ -353,7 +358,7 @@ export async function createStockAllocationTx(
       ),
     )
     .limit(1);
-  if (duplicate) {
+  if (duplicate && !options.allowDuplicate) {
     throw new ServiceError(
       "Sudah ada paket alokasi PENDING untuk tujuan dan tanggal yang sama. Ubah atau batalkan paket lama terlebih dahulu.",
       409,

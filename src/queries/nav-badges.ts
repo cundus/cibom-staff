@@ -10,10 +10,12 @@ import {
   shifts,
   staffRegistrations,
   stockAllocations,
+  stockHandovers,
   transactions,
 } from "@/db/schema";
 import { hasPermission, type Permission, type Role } from "@/lib/permissions";
 import { NAV_BADGE_HREFS } from "@/lib/nav-badges";
+import { handoverNeedsKitchen } from "./handovers";
 
 /**
  * Jumlah item yang menunggu aksi Admin/Owner untuk setiap menu persetujuan,
@@ -42,7 +44,19 @@ export const getPendingNavBadges = cache(async (
     "inventory:manage",
     permissions,
   );
-  if (!canManageApprovals && !canManageStaff && !canManageInventory) return {};
+  const canManageHandovers = hasPermission(
+    role,
+    "handover:manage",
+    permissions,
+  );
+  if (
+    !canManageApprovals &&
+    !canManageStaff &&
+    !canManageInventory &&
+    !canManageHandovers
+  ) {
+    return {};
+  }
 
   const selects: SQL[] = [];
 
@@ -60,6 +74,12 @@ export const getPendingNavBadges = cache(async (
   if (canManageStaff) {
     selects.push(
       sql`(SELECT count(*)::int FROM ${staffRegistrations} WHERE ${staffRegistrations.status} = 'PENDING') AS pending_staff_registrations`,
+    );
+  }
+
+  if (canManageHandovers) {
+    selects.push(
+      sql`(SELECT count(*)::int FROM ${stockHandovers} WHERE ${handoverNeedsKitchen()}) AS waiting_handovers`,
     );
   }
 
@@ -101,6 +121,10 @@ export const getPendingNavBadges = cache(async (
       NAV_BADGE_HREFS.allocations,
       count("discrepancy_allocations") + count("pending_restock_requests"),
     );
+  }
+
+  if (canManageHandovers) {
+    put(NAV_BADGE_HREFS.handovers, count("waiting_handovers"));
   }
 
   if (canManageInventory) {

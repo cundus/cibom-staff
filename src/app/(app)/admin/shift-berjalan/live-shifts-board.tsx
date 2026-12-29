@@ -563,6 +563,7 @@ function LiveShiftCard({
         <div className="mt-2.5 flex flex-wrap gap-1.5">
           <AllocationAnomalyBadges
             isFallbackAllocation={shift.isFallbackAllocation}
+            handoverUnconfirmed={shift.handoverUnconfirmed}
             allocationStatus={shift.allocationStatus}
             allocationHasDiscrepancy={shift.allocationHasDiscrepancy}
             cashToQrisChangeCount={shift.cashToQrisChangeCount}

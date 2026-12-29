@@ -19,6 +19,7 @@ export * from "./shifts";
 export * from "./shift-members";
 export * from "./expenses";
 export * from "./allocations";
+export * from "./handovers";
 export * from "./restock";
 export * from "./sales";
 export * from "./reports";

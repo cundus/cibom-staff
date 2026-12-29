@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
+import { clearHandovers, seedHandover } from "./handover-fixture";
 import { SignJWT } from "jose";
 import { jakartaDateKey } from "../src/lib/format";
 import {
@@ -260,9 +261,11 @@ test("profit-loss integration: sale, approved expense, finance entry then void",
       method: "POST",
       headers: { "Content-Type": "application/json", Cookie: staff },
       body: JSON.stringify({
-        branchId,
-        openingCash: 50_000,
-        items: [{ productId, openingStock: 10 }],
+        handoverId: await seedHandover(pool, {
+          staffId,
+          branchId,
+          items: [{ productId, qty: 10 }],
+        }),
       }),
     });
     assert.equal(openResponse.status, 201);
@@ -424,6 +427,7 @@ test("profit-loss integration: sale, approved expense, finance entry then void",
       await pool.query("DELETE FROM shift_expenses WHERE shift_id = $1", [shiftId]);
       await pool.query("DELETE FROM transactions WHERE shift_id = $1", [shiftId]);
       await pool.query("DELETE FROM shift_stock WHERE shift_id = $1", [shiftId]);
+      await clearHandovers(pool, [branchId]);
       await pool.query("DELETE FROM shifts WHERE id = $1", [shiftId]);
     }
     await pool.query("DELETE FROM products WHERE id = $1", [productId]);

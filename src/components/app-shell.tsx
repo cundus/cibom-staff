@@ -24,7 +24,7 @@ import { useNavBadges } from "@/components/use-nav-badges";
 import { cn } from "@/lib/format";
 import {
   FOLLOW_UP_HREF,
-  NAV_BADGE_PERMISSIONS,
+  BADGE_POLL_PERMISSIONS,
   formatBadgeCount,
   sumPendingBadges,
 } from "@/lib/nav-badges";
@@ -248,7 +248,7 @@ export function AppShell({
   );
   const navBadges = useNavBadges(
     initialNavBadges,
-    hasAnyPermission(user.role, NAV_BADGE_PERMISSIONS, user.permissions),
+    hasAnyPermission(user.role, BADGE_POLL_PERMISSIONS, user.permissions),
   );
   const groups = getNavForRole(user.role, user.permissions);
   const rawBadgeCount = (href: string) => {

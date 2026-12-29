@@ -3,7 +3,8 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
-import { desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
+import { clearHandovers, seedHandover } from "./handover-fixture";
 import { jakartaDateKey } from "../src/lib/format";
 import {
   formatOutletQty,
@@ -67,7 +68,7 @@ test("permintaan gerobak dari tutup shift sampai barang diterima", async (t) => 
     t.skip("Hanya berjalan di database lokal");
     return;
   }
-  const { db } = await import("../src/db");
+  const { db, pool } = await import("../src/db");
   const s = await import("../src/db/schema");
   try {
     await db.select({ id: s.outletRequests.id }).from(s.outletRequests).limit(1);
@@ -187,11 +188,14 @@ test("permintaan gerobak dari tutup shift sampai barang diterima", async (t) => 
       receivedQty,
     })),
   });
-  const openManual = (branchId = branch.id) =>
-    openShift(staff.id, {
+  const writeHandover = (branchId: string) =>
+    seedHandover(pool, {
+      staffId: staff.id,
       branchId,
-      items: [{ productId: product.id, openingStock: 10 }],
+      items: [{ productId: product.id, qty: 10 }],
     });
+  const openManual = async (branchId = branch.id) =>
+    openShift(staff.id, { handoverId: await writeHandover(branchId) });
   const ask = {
     products: [{ productId: product.id, requestedQty: 20 }],
     materials: [
@@ -255,7 +259,13 @@ test("permintaan gerobak dari tutup shift sampai barang diterima", async (t) => 
       db
         .select()
         .from(s.stockAllocations)
-        .where(eq(s.stockAllocations.branchId, branch.id));
+        // Hanya kiriman admin; serah terima staff juga menjadi alokasi.
+        .where(
+          and(
+            eq(s.stockAllocations.branchId, branch.id),
+            eq(s.stockAllocations.createdById, admin.id),
+          ),
+        );
     assert.equal((await allocations()).length, 0);
     await assert.rejects(send(request, {}), /Semua jumlahnya 0/);
 
@@ -326,8 +336,7 @@ test("permintaan gerobak dari tutup shift sampai barang diterima", async (t) => 
     const short = received(second, { [balado.id]: 200, [kresek.id]: 448 });
     await assert.rejects(
       openShift(staff.id, {
-        branchId: otherBranch.id,
-        items: [{ productId: product.id, openingStock: 10 }],
+        handoverId: await writeHandover(otherBranch.id),
         deliveries: [short],
       }),
       /cabang lain/,
@@ -455,6 +464,7 @@ test("permintaan gerobak dari tutup shift sampai barang diterima", async (t) => 
     await db
       .delete(s.outletRequests)
       .where(inArray(s.outletRequests.branchId, branchIds));
+    await clearHandovers(pool, branchIds);
     await db
       .delete(s.stockAllocations)
       .where(inArray(s.stockAllocations.branchId, branchIds));

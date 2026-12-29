@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { db } from "@/db";
 import {
@@ -37,6 +37,7 @@ import { cancelStockAllocationTx } from "./allocations";
 import { AUDIT_ACTIONS, AUDIT_ENTITY_TYPES, recordAudit, requireReversalReason } from "./audit";
 import { assertProductsAllowedForBusinessUnit } from "./business-unit-products";
 import { isUniqueViolation, ServiceError } from "./errors";
+import { releaseUnconfirmedHandoverTx } from "./handovers";
 import {
   completeProductOnlyDelivery,
   receiveOutletDeliveryTx,
@@ -275,15 +276,14 @@ async function openShiftFromAllocation(
 }
 
 /**
- * Buka shift baru untuk staff: validasi cabang & produk aktif, lalu simpan
- * shift beserta stok awal. Satu staff hanya boleh ikut satu shift OPEN dan
- * satu cabang hanya boleh punya satu shift OPEN (dijaga juga oleh partial
- * unique index); orang kedua memakai `joinShift`.
+ * Buka shift baru untuk staff. Barang selalu berasal dari paket alokasi: yang
+ * sudah disetujui (`allocationId`), atau catatan serah terima staff yang belum
+ * sempat dicek dapur (`handoverId`). Yang kedua tetap memotong stok dapur dan
+ * ditandai ke admin, supaya jualan tidak pernah menunggu persetujuan.
  *
- * Dua mode (H03):
- * - `allocationId` diisi → pakai paket alokasi admin (Pintu 1/2).
- * - `allocationId` kosong → fallback darurat manual, ditandai
- *   `isFallbackAllocation` dan dicatat di audit log.
+ * Satu staff hanya boleh ikut satu shift OPEN dan satu cabang hanya boleh punya
+ * satu shift OPEN (dijaga juga oleh partial unique index); orang kedua memakai
+ * `joinShift`.
  */
 export async function openShift(staffId: string, input: OpenShiftInput) {
   try {
@@ -291,131 +291,15 @@ export async function openShift(staffId: string, input: OpenShiftInput) {
       if (await findActiveShiftId(tx, staffId)) {
         throw new ServiceError(ALREADY_OPEN, 409);
       }
-
-      if (input.allocationId) {
-        return await openShiftFromAllocation(
-          tx,
-          staffId,
-          input,
-          input.allocationId,
-        );
+      const allocationId =
+        input.allocationId ??
+        (input.handoverId
+          ? await releaseUnconfirmedHandoverTx(tx, input.handoverId, staffId)
+          : null);
+      if (!allocationId) {
+        throw new ServiceError("Catat dulu barang yang dibawa dari dapur.", 400);
       }
-
-      // ── Mode fallback darurat (manual) ─────────────────────────────────
-      const branchId = input.branchId;
-      const items = input.items;
-      if (!branchId || !items || items.length === 0) {
-        throw new ServiceError(
-          "Lengkapi cabang dan daftar produk untuk membuka shift manual.",
-          400,
-        );
-      }
-      await assertBranchFree(tx, branchId);
-
-      const [branch] = await tx
-        .select({
-          id: branches.id,
-          businessUnitId: branches.businessUnitId,
-          businessUnitName: businessUnits.name,
-        })
-        .from(branches)
-        .innerJoin(businessUnits, eq(businessUnits.id, branches.businessUnitId))
-        .where(and(eq(branches.id, branchId), eq(branches.isActive, true)))
-        .limit(1);
-      if (!branch) {
-        throw new ServiceError("Cabang tidak ditemukan atau sudah nonaktif.");
-      }
-
-      const uniqueIds = [...new Set(items.map((item) => item.productId))];
-      if (uniqueIds.length !== items.length) {
-        throw new ServiceError("Ada produk yang dipilih lebih dari sekali.");
-      }
-
-      const productRows = await tx
-        .select({
-          id: products.id,
-          name: products.name,
-          category: products.category,
-          sellPrice: products.sellPrice,
-          hpp: products.hpp,
-          businessUnitId: products.businessUnitId,
-          businessUnitName: businessUnits.name,
-        })
-        .from(products)
-        .leftJoin(businessUnits, eq(businessUnits.id, products.businessUnitId))
-        .where(and(inArray(products.id, uniqueIds), eq(products.isActive, true)));
-      if (productRows.length !== uniqueIds.length) {
-        throw new ServiceError(
-          "Beberapa produk tidak tersedia lagi. Muat ulang halaman lalu coba lagi.",
-        );
-      }
-
-      assertProductsAllowedForBusinessUnit(
-        productRows.map((product) => ({
-          productId: product.id,
-          productName: product.name,
-          businessUnitId: product.businessUnitId,
-          businessUnitName: product.businessUnitName,
-        })),
-        branch.businessUnitId,
-        branch.businessUnitName,
-      );
-
-      const productById = new Map(productRows.map((p) => [p.id, p]));
-
-      const [shift] = await tx
-        .insert(shifts)
-        .values({
-          staffId,
-          branchId,
-          // Tidak ada modal kas harian (keputusan pemilik 29 Des 2026).
-      openingCash: 0,
-          status: "OPEN",
-          isFallbackAllocation: true,
-        })
-        .returning({ id: shifts.id });
-
-      await tx.insert(shiftStock).values(
-        items.map((item, index) => {
-          const product = productById.get(item.productId)!;
-          return {
-            shiftId: shift.id,
-            productId: item.productId,
-            productName: product.name,
-            category: product.category,
-            // Harga selalu dari master, bukan dari request (lihat AUDIT F02).
-            unitPrice: product.sellPrice,
-            // Snapshot HPP saat buka shift agar histori tidak berubah saat HPP diedit.
-            unitHpp: product.hpp,
-            openingStock: item.openingStock,
-            sortOrder: index,
-          };
-        }),
-      );
-
-      await recordAudit(
-        {
-          actorId: staffId,
-          action: AUDIT_ACTIONS.ALLOCATION_FALLBACK,
-          entityType: AUDIT_ENTITY_TYPES.SHIFT,
-          entityId: shift.id,
-          reason: "Buka shift manual tanpa alokasi admin",
-          before: { allocationId: null },
-          after: {
-            shiftId: shift.id,
-            branchId,
-            isFallbackAllocation: true,
-            items: items.map((item) => ({
-              productId: item.productId,
-              openingStock: item.openingStock,
-            })),
-          },
-        },
-        tx,
-      );
-      await receiveDeliveries(tx, branchId, input, staffId);
-
-      return shift.id;
+      return openShiftFromAllocation(tx, staffId, input, allocationId);
     });
   } catch (error) {
     // Dua permintaan bersamaan lolos pengecekan di atas lalu ditahan index;

@@ -5,6 +5,7 @@ import test, { after, before, beforeEach } from "node:test";
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { SignJWT } from "jose";
+import { clearHandovers, seedHandover } from "./handover-fixture";
 import { shiftActivityKey } from "../src/lib/shift-cash";
 
 const base = process.env.TEST_BASE_URL ?? "http://localhost:3000";
@@ -61,10 +62,13 @@ async function page(userId: string, path: string) {
 const one = async (sql: string, params: unknown[] = []) =>
   (await pool.query(sql, params)).rows[0];
 
-const open = (userId: string, branch = branchId, openingStock = STOCK) =>
+const open = async (userId: string, branch = branchId, qty = STOCK) =>
   call(userId, "POST", "/api/shifts", {
-    branchId: branch,
-    items: [{ productId, openingStock }],
+    handoverId: await seedHandover(pool, {
+      staffId: userId,
+      branchId: branch,
+      items: [{ productId, qty }],
+    }),
   });
 const join = (userId: string, shiftId: string) =>
   call(userId, "POST", `/api/shifts/${shiftId}/join`);
@@ -134,6 +138,7 @@ async function clearShifts() {
   await pool.query(`DELETE FROM transactions WHERE shift_id IN ${own}`, branches);
   await pool.query(`DELETE FROM shift_expenses WHERE shift_id IN ${own}`, branches);
   await pool.query(`DELETE FROM restock_requests WHERE shift_id IN ${own}`, branches);
+  await clearHandovers(pool, [branchId, otherBranchId]);
   await pool.query("DELETE FROM stock_allocation_items WHERE allocation_id IN (SELECT id FROM stock_allocations WHERE branch_id = ANY($1::uuid[]))", branches);
   await pool.query("DELETE FROM stock_allocations WHERE branch_id = ANY($1::uuid[])", branches);
   await pool.query("DELETE FROM shifts WHERE branch_id = ANY($1::uuid[])", branches);

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
+import { clearHandovers, seedHandover } from "./handover-fixture";
 import { SignJWT } from "jose";
 import {
   closeShiftSchema,
@@ -145,6 +146,7 @@ async function cleanup(pool: Pool, fixture: Fixture) {
       [shiftIds],
     );
   }
+  await clearHandovers(pool, fixture.branches);
   await pool.query(
     `DELETE FROM stock_allocations
       WHERE shift_id = ANY($1::uuid[])
@@ -571,9 +573,11 @@ test("request restock bisa ditolak admin dan shift staff lain tidak bisa dipakai
       method: "POST",
       cookie: staffCookie,
       body: {
-        branchId,
-        openingCash: 0,
-        items: [{ productId, openingStock: 5 }],
+        handoverId: await seedHandover(pool, {
+          staffId: staff.id,
+          branchId,
+          items: [{ productId, qty: 5 }],
+        }),
       },
     });
     assert.equal(fallback.status, 201, JSON.stringify(fallback.body));

@@ -170,6 +170,16 @@ export const outletRequestStatusEnum = pgEnum("outlet_request_status", [
   "CANCELLED",
   "VOID",
 ]);
+/**
+ * Serah terima dagangan di dapur. `PENDING` menunggu pihak lain menekan
+ * "Jumlah sesuai"; stok dapur baru berkurang setelah itu, atau saat shift
+ * terpaksa dibuka lebih dulu.
+ */
+export const stockHandoverStatusEnum = pgEnum("stock_handover_status", [
+  "PENDING",
+  "CONFIRMED",
+  "CANCELLED",
+]);
 /** Nota belanja bahan mengikuti pola reversal: ACTIVE → VOID (tanpa hard-delete). */
 export const purchaseStatusEnum = pgEnum("purchase_status", ["ACTIVE", "VOID"]);
 /** Batch produksi mengikuti pola reversal: ACTIVE → VOID (tanpa hard-delete). */
@@ -1278,6 +1288,82 @@ export const stockAllocationItems = pgTable(
   ],
 );
 
+export type StockHandoverItem = {
+  productId: string;
+  productName: string;
+  qty: number;
+};
+
+/**
+ * Catatan serah terima dagangan antara dapur dan staff cabang. Satu pihak
+ * menulis jumlahnya, pihak lain menyetujui dari HP sendiri. Setelah disetujui
+ * barangnya menjadi paket di `stockAllocations` (`allocationId`).
+ */
+export const stockHandovers = pgTable(
+  "stock_handovers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** Tanggal serah terima `YYYY-MM-DD` (Asia/Jakarta). */
+    handoverDate: text("handover_date").notNull(),
+    branchId: uuid("branch_id")
+      .notNull()
+      .references(() => branches.id, { onDelete: "restrict" }),
+    /** Staff yang membawa barang ke cabang. */
+    recipientId: uuid("recipient_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    items: jsonb("items").$type<StockHandoverItem[]>().notNull(),
+    note: text("note"),
+    status: stockHandoverStatusEnum("status").notNull().default("PENDING"),
+    /** Naik setiap jumlah diubah agar tidak ada yang menyetujui angka lama. */
+    version: integer("version").notNull().default(1),
+    /** Penulis angka terakhir; yang menyetujui harus orang lain. */
+    writtenById: uuid("written_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    /** `true` bila angka terakhir ditulis penerima, `false` bila oleh dapur. */
+    writtenByRecipient: boolean("written_by_recipient").notNull(),
+    confirmedById: uuid("confirmed_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+    /** Laporan dapur bahwa jumlahnya beda setelah shift terlanjur dibuka. */
+    disputeNote: text("dispute_note"),
+    cancelledById: uuid("cancelled_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    /**
+     * Terisi begitu stok dapur dipotong. `PENDING` dengan alokasi berarti
+     * shift dibuka sebelum dapur menyetujui.
+     */
+    allocationId: uuid("allocation_id").references(() => stockAllocations.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("stock_handovers_date_status_idx").on(
+      table.handoverDate,
+      table.status,
+    ),
+    index("stock_handovers_branch_idx").on(table.branchId),
+    uniqueIndex("stock_handovers_allocation_unique").on(table.allocationId),
+    uniqueIndex("stock_handovers_one_waiting_per_recipient")
+      .on(table.recipientId, table.handoverDate)
+      .where(sql`${table.status} = 'PENDING' and ${table.allocationId} is null`),
+    check(
+      "stock_handovers_items_not_empty",
+      sql`jsonb_array_length(${table.items}) > 0`,
+    ),
+  ],
+);
+
 export type RestockRequestItem = {
   productId: string;
   productName: string;
@@ -1976,6 +2062,7 @@ export type TransactionItem = typeof transactionItems.$inferSelect;
 export type FinanceEntry = typeof financeEntries.$inferSelect;
 export type StockAllocation = typeof stockAllocations.$inferSelect;
 export type StockAllocationItem = typeof stockAllocationItems.$inferSelect;
+export type StockHandover = typeof stockHandovers.$inferSelect;
 export type RestockRequest = typeof restockRequests.$inferSelect;
 export type MasterRequest = typeof masterRequests.$inferSelect;
 export type PaymentMethod = typeof paymentMethods.$inferSelect;

@@ -55,6 +55,7 @@ const columns: DataTableColumn<ShiftRow>[] = [
           ) : null}
           <AllocationAnomalyBadges
             isFallbackAllocation={shift.isFallbackAllocation}
+            handoverUnconfirmed={shift.handoverUnconfirmed}
             allocationStatus={shift.allocationStatus}
             allocationHasDiscrepancy={shift.allocationHasDiscrepancy}
             cashToQrisChangeCount={shift.cashToQrisChangeCount}
