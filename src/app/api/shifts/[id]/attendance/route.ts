@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
 import { apiError, validationError, withRouteErrors } from "@/lib/api";
 import { requireApiPermission } from "@/lib/auth";
+import { notifyAdmins } from "@/lib/notify-admins";
 import { MAX_PROOF_IMAGE_BYTES } from "@/lib/storage";
 import { attendanceSchema, isUuid } from "@/lib/validation";
 import { recordAttendance } from "@/services/attendance";
+import { attendanceFlagNotification } from "@/services/attendance-notifications";
 
 export const runtime = "nodejs";
 
@@ -44,6 +46,9 @@ export const POST = withRouteErrors(async function POST(
         }
       : null,
   );
+  if (saved.isNew) {
+    notifyAdmins(auth.user, () => attendanceFlagNotification(saved.id));
+  }
   return NextResponse.json(
     { recordedAt: saved.recordedAt.toISOString() },
     { status: 201 },

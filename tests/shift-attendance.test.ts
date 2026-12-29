@@ -143,6 +143,8 @@ after(async () => {
   await pool.query("DELETE FROM users WHERE id = ANY($1::uuid[])", [people]);
   await pool.query("DELETE FROM business_units WHERE id=$1", [unitId]);
   await pool.end();
+  const { pool: appPool } = await import("../src/db");
+  await appPool.end();
 });
 
 test("tiap orang absen sendiri, sekali, dan hanya di shift-nya", async () => {
@@ -214,6 +216,29 @@ test("absen pulang setelah shift ditutup, juga untuk teman yang tidak menutup", 
     200,
   );
   assert.doesNotMatch((await send(budi, "GET", "/shift/pos")).html, /Kamu belum absen/);
+});
+
+test("admin dikabari hanya bila absen bertanda atau tidak ada", async () => {
+  const { attendanceFlagNotification, missingAttendanceNotification } =
+    await import("../src/services/attendance-notifications");
+  await pool.query("UPDATE branches SET latitude=$2, longitude=$3 WHERE id=$1", [branchId, POINT.latitude, POINT.longitude]);
+  const shiftId = await openTogether();
+  // Alasan tanpa foto selalu tanda; absen yang lengkap tidak dikabarkan.
+  assert.equal((await attend(ani, shiftId, "IN", { latitude: -6.905, longitude: 107.6 })).status, 201);
+  const row = await record(shiftId, ani, "IN");
+  const flagged = await attendanceFlagNotification(row.id);
+  assert.match(flagged!.title, /^Absen masuk: ZZ/);
+  assert.match(flagged!.body, /^ZZ Ani, jam .*Tanpa foto, 556 m dari cabang\.$/);
+  await pool.query("UPDATE shift_attendances SET photo_key='attendance/x', photo_issue=NULL, distance_m=20 WHERE id=$1", [row.id]);
+  assert.equal(await attendanceFlagNotification(row.id), null);
+  await pool.query("UPDATE shift_attendances SET off_minutes=1 WHERE id=$1", [row.id]);
+  assert.match((await attendanceFlagNotification(row.id))!.body, /Terlambat 1 menit/);
+
+  await close(ani, shiftId);
+  const missing = await missingAttendanceNotification(shiftId);
+  assert.match(missing!.body, /^ZZ Budi jaga/);
+  await pool.query("UPDATE shift_attendances SET staff_id=$2 WHERE id=$1", [row.id, budi]);
+  assert.match((await missingAttendanceNotification(shiftId))!.body, /^ZZ Ani jaga/);
 });
 
 test("absen pulang ditolak setelah 3 jam", async () => {

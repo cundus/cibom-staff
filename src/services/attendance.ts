@@ -83,7 +83,7 @@ export async function recordAttendance(
     return found;
   };
   const existing = await findExisting();
-  if (existing) return existing;
+  if (existing) return { ...existing, isNew: false };
 
   if (row.status === "CANCELLED" || row.reopenCount > 0) {
     throw new ServiceError("Shift ini tidak menerima absen lagi.", 409);
@@ -156,7 +156,7 @@ export async function recordAttendance(
       id: shiftAttendances.id,
       recordedAt: shiftAttendances.recordedAt,
     });
-  if (created) return created;
+  if (created) return { ...created, isNew: true };
 
   // Terkirim dua kali bersamaan: yang pertama berlaku, foto kedua dibuang.
   if (stored.photoKey) {
@@ -166,7 +166,7 @@ export async function recordAttendance(
   }
   const winner = await findExisting();
   if (!winner) throw new ServiceError("Absen belum tersimpan. Coba lagi.", 409);
-  return winner;
+  return { ...winner, isNew: false };
 }
 
 /** Jadikan lokasi sebuah absen sebagai titik cabangnya. */

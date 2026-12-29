@@ -4,6 +4,7 @@ import { requireApiPermission } from "@/lib/auth";
 import { notifyAdmins } from "@/lib/notify-admins";
 import { closeShiftSchema, isUuid } from "@/lib/validation";
 import { outletRequestNotification } from "@/services/admin-notifications";
+import { missingAttendanceNotification } from "@/services/attendance-notifications";
 import { closeShift } from "@/services/shifts";
 
 export const POST = withRouteErrors(async function POST(
@@ -26,6 +27,7 @@ export const POST = withRouteErrors(async function POST(
     if (parsed.data.outletRequest) {
       notifyAdmins(user, () => outletRequestNotification(shiftId));
     }
+    notifyAdmins(user, () => missingAttendanceNotification(shiftId));
     return NextResponse.json(result);
   } catch (error) {
     return handleRouteError(error);
