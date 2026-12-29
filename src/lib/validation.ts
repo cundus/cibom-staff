@@ -254,6 +254,8 @@ export const productSchema = z.object({
 });
 
 export const productUpdateSchema = productSchema.extend({
+  /** Tidak dikirim berarti tetap; jangan jadi 0 karena bisa hasil adonan. */
+  hpp: productSchema.shape.hpp.unwrap().optional(),
   isActive: z.boolean(),
 });
 
@@ -1456,53 +1458,9 @@ export const rawMaterialPurchaseVoidSchema = z.object({
   reason: reversalReason,
 });
 
-/** Resep/BOM per produk: komposisi bahan untuk 1 batch produksi. */
-export const productRecipeUpsertSchema = z.object({
-  productId: z.uuid("Produk tidak valid"),
-  batchYield: z
-    .number()
-    .int("Jumlah hasil batch harus bilangan bulat")
-    .min(1, "Jumlah hasil batch minimal 1")
-    .max(1_000_000, "Jumlah hasil batch terlalu besar"),
-  notes: z.preprocess(
-    (value) =>
-      typeof value === "string" && value.trim() === "" ? undefined : value,
-    z.string().trim().max(300, "Catatan maksimal 300 karakter").optional(),
-  ),
-  /** Terapkan estimasi HPP resep ke `products.hpp` sekaligus. */
-  syncProductHpp: z.boolean().optional(),
-  items: z
-    .array(
-      z.object({
-        rawMaterialId: z.uuid("Bahan baku tidak valid"),
-        qtyRequired: z
-          .number()
-          .int("Kebutuhan bahan harus bilangan bulat")
-          .min(1, "Kebutuhan bahan minimal 1")
-          .max(1_000_000_000, "Kebutuhan bahan terlalu besar"),
-      }),
-    )
-    .min(1, "Tambahkan minimal satu bahan")
-    .max(50, "Maksimal 50 bahan per resep")
-    .superRefine((items, ctx) => {
-      const seen = new Set<string>();
-      items.forEach((item, index) => {
-        if (seen.has(item.rawMaterialId)) {
-          ctx.addIssue({
-            code: "custom",
-            path: [index, "rawMaterialId"],
-            message:
-              "Bahan baku yang sama tidak boleh dipilih dua kali dalam resep.",
-          });
-        }
-        seen.add(item.rawMaterialId);
-      });
-    }),
-});
-
 /**
- * Catat batch produksi harian. `materials` boleh kosong hanya bila produk belum
- * punya resep (aturan ini dicek service karena butuh data DB); bila diisi,
+ * Catat batch produksi harian. `materials` boleh kosong (hanya mencatat hasil);
+ * bila diisi,
  * setiap bahan wajib unik dan minimal 1 satuan pakai.
  */
 export const productionBatchCreateSchema = z.object({
@@ -1556,6 +1514,65 @@ export const productionBatchCreateSchema = z.object({
 });
 
 /** Alasan wajib saat batch produksi dibatalkan (void). */
+const uniqueIds = (message: string) => (ids: string[], ctx: z.RefinementCtx) => {
+  if (new Set(ids).size !== ids.length) {
+    ctx.addIssue({ code: "custom", message });
+  }
+};
+
+/** Atur adonan: nama, bahan yang biasa dipakai, dan menu hasil pembagiannya. */
+export const doughSaveSchema = z.object({
+  id: z.uuid("Adonan tidak valid").optional(),
+  name: z
+    .string()
+    .trim()
+    .min(3, "Nama adonan minimal 3 karakter")
+    .max(80, "Nama adonan maksimal 80 karakter"),
+  notes: z.preprocess(
+    (value) =>
+      typeof value === "string" && value.trim() === "" ? undefined : value,
+    z.string().trim().max(300, "Catatan maksimal 300 karakter").optional(),
+  ),
+  isActive: z.boolean().default(true),
+  materialIds: z
+    .array(z.uuid("Bahan tidak valid"))
+    .min(1, "Pilih minimal satu bahan")
+    .max(50, "Maksimal 50 bahan per adonan")
+    .superRefine(uniqueIds("Bahan yang sama tidak boleh dipilih dua kali.")),
+  productIds: z
+    .array(z.uuid("Menu tidak valid"))
+    .min(1, "Pilih minimal satu menu")
+    .max(20, "Maksimal 20 menu per adonan")
+    .superRefine(uniqueIds("Menu yang sama tidak boleh dipilih dua kali.")),
+});
+
+/** Catat satu kali membuat adonan: bahan terpakai dan hasil porsi tiap menu. */
+export const doughBatchCreateSchema = z.object({
+  doughId: z.uuid("Pilih adonan"),
+  productionDate: optionalDateKey,
+  note: productionBatchCreateSchema.shape.note,
+  materials: productionBatchCreateSchema.shape.materials.refine(
+    (items) => items.length > 0,
+    "Isi minimal satu bahan yang dipakai",
+  ),
+  outputs: z
+    .array(
+      z.object({
+        productId: z.uuid("Menu tidak valid"),
+        qtyProduced: productionBatchCreateSchema.shape.qtyProduced,
+        qtyRejected: productionBatchCreateSchema.shape.qtyRejected,
+      }),
+    )
+    .min(1, "Isi hasil minimal satu menu")
+    .max(20, "Maksimal 20 menu per adonan")
+    .superRefine((items, ctx) =>
+      uniqueIds("Menu yang sama tidak boleh diisi dua kali.")(
+        items.map((item) => item.productId),
+        ctx as z.RefinementCtx,
+      ),
+    ),
+});
+
 export const productionBatchVoidSchema = z.object({
   reason: reversalReason,
 });

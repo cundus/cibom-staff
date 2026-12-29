@@ -32,5 +32,4 @@ export * from "./kitchen-requests";
 export * from "./outlet-requests";
 export * from "./raw-material-purchases";
 export * from "./inventory-reports";
-export * from "./recipes";
 export * from "./production-batches";

@@ -8,7 +8,6 @@ import {
   computeConsumablesBenchmark,
   computeMovingAverageCostCents,
   computeProductMovingAverageHpp,
-  computeRecipeCostSummary,
   formatStockQty,
   formatUnitCostCents,
   generateBatchCode,
@@ -30,12 +29,10 @@ import {
   rawMaterialCategoryLabel,
   RETURN_BATCH_PREFIX,
   returnBranchName,
-  scaleRecipeItemsForQty,
   standardUnitContent,
 } from "../src/lib/inventory";
 import {
   materialUnitSchema,
-  productRecipeUpsertSchema,
   productionBatchCreateSchema,
   productionBatchVoidSchema,
   rawMaterialAdjustSchema,
@@ -457,97 +454,6 @@ test("rawMaterialPurchaseVoidSchema mewajibkan alasan minimal 10 karakter", () =
   );
 });
 
-test("productRecipeUpsertSchema valid & menolak bahan duplikat", () => {
-  const valid = productRecipeUpsertSchema.safeParse({
-    productId: PRODUCT_ID,
-    batchYield: 50,
-    notes: "",
-    syncProductHpp: true,
-    items: [
-      { rawMaterialId: PURCHASE_MATERIAL_ID, qtyRequired: 1000 },
-      { rawMaterialId: SECOND_MATERIAL_ID, qtyRequired: 250 },
-    ],
-  });
-  assert.equal(valid.success, true);
-  if (valid.success) {
-    assert.equal(valid.data.batchYield, 50);
-    assert.equal(valid.data.notes, undefined);
-    assert.equal(valid.data.syncProductHpp, true);
-  }
-
-  const duplicate = productRecipeUpsertSchema.safeParse({
-    productId: PRODUCT_ID,
-    batchYield: 1,
-    items: [
-      { rawMaterialId: PURCHASE_MATERIAL_ID, qtyRequired: 10 },
-      { rawMaterialId: PURCHASE_MATERIAL_ID, qtyRequired: 20 },
-    ],
-  });
-  assert.equal(duplicate.success, false);
-
-  assert.equal(
-    productRecipeUpsertSchema.safeParse({
-      productId: PRODUCT_ID,
-      batchYield: 0,
-      items: [{ rawMaterialId: PURCHASE_MATERIAL_ID, qtyRequired: 10 }],
-    }).success,
-    false,
-  );
-  assert.equal(
-    productRecipeUpsertSchema.safeParse({
-      productId: PRODUCT_ID,
-      batchYield: 1,
-      items: [{ rawMaterialId: PURCHASE_MATERIAL_ID, qtyRequired: 0 }],
-    }).success,
-    false,
-  );
-});
-
-test("computeRecipeCostSummary menghitung total batch & HPP per unit", () => {
-  const summary = computeRecipeCostSummary(
-    [
-      { qtyRequired: 1000, avgUnitCostCents: 1250 },
-      { qtyRequired: 250, avgUnitCostCents: 333 },
-    ],
-    50,
-  );
-
-  assert.equal(summary.totalBatchCostCents, 1_333_250);
-  assert.equal(summary.totalBatchCostRupiah, 13_333);
-  assert.equal(summary.unitHppCents, 26_665);
-  assert.equal(summary.unitHppRupiah, 267);
-
-  // Biaya pecahan sen & pembulatan rupiah.
-  assert.deepEqual(computeRecipeCostSummary([], 10), {
-    totalBatchCostCents: 0,
-    totalBatchCostRupiah: 0,
-    unitHppCents: 0,
-    unitHppRupiah: 0,
-  });
-  const fractional = computeRecipeCostSummary(
-    [{ qtyRequired: 1, avgUnitCostCents: 125 }],
-    2,
-  );
-  assert.equal(fractional.totalBatchCostCents, 125);
-  assert.equal(fractional.unitHppCents, 63);
-  assert.equal(fractional.unitHppRupiah, 1);
-
-  // Biaya per satuan pecahan sen tidak dibulatkan sebelum dikalikan qty.
-  const fractionalCents = computeRecipeCostSummary(
-    [{ qtyRequired: 10, avgUnitCostCents: 12.5 }],
-    1,
-  );
-  assert.equal(fractionalCents.totalBatchCostCents, 125);
-  assert.equal(fractionalCents.unitHppCents, 125);
-
-  // Batch yield tidak valid diperlakukan sebagai 1 agar tidak NaN/Infinity.
-  const safeYield = computeRecipeCostSummary(
-    [{ qtyRequired: 10, avgUnitCostCents: 100 }],
-    0,
-  );
-  assert.equal(safeYield.unitHppCents, 1_000);
-});
-
 test("folder purchases valid untuk foto nota belanja", () => {
   assert.equal(isProofFolder("purchases"), true);
   assert.equal(isSafeProofKey(PURCHASE_PHOTO_KEY), true);
@@ -671,59 +577,6 @@ test("productionBatchVoidSchema mewajibkan alasan minimal 10 karakter", () => {
   assert.equal(
     productionBatchVoidSchema.safeParse({ reason: "pendek" }).success,
     false,
-  );
-});
-
-test("scaleRecipeItemsForQty proporsional, dibulatkan ke atas, minimal 1", () => {
-  const scaled = scaleRecipeItemsForQty(
-    [
-      { rawMaterialId: PURCHASE_MATERIAL_ID, qtyRequired: 1000 },
-      { rawMaterialId: SECOND_MATERIAL_ID, qtyRequired: 1 },
-    ],
-    50,
-    25,
-  );
-  assert.deepEqual(scaled, [
-    { rawMaterialId: PURCHASE_MATERIAL_ID, qtyRequired: 500 },
-    { rawMaterialId: SECOND_MATERIAL_ID, qtyRequired: 1 },
-  ]);
-
-  // Sisa pembagian dibulatkan ke atas agar bahan tidak kurang.
-  assert.deepEqual(
-    scaleRecipeItemsForQty(
-      [{ rawMaterialId: PURCHASE_MATERIAL_ID, qtyRequired: 100 }],
-      3,
-      4,
-    ),
-    [{ rawMaterialId: PURCHASE_MATERIAL_ID, qtyRequired: 134 }],
-  );
-
-  // Target sama dengan yield menghasilkan nilai resep apa adanya.
-  assert.deepEqual(
-    scaleRecipeItemsForQty(
-      [{ rawMaterialId: PURCHASE_MATERIAL_ID, qtyRequired: 250 }],
-      50,
-      50,
-    ),
-    [{ rawMaterialId: PURCHASE_MATERIAL_ID, qtyRequired: 250 }],
-  );
-
-  // Target 0 atau yield tidak valid tidak menghasilkan pemakaian.
-  assert.deepEqual(
-    scaleRecipeItemsForQty(
-      [{ rawMaterialId: PURCHASE_MATERIAL_ID, qtyRequired: 250 }],
-      50,
-      0,
-    ),
-    [],
-  );
-  assert.deepEqual(
-    scaleRecipeItemsForQty(
-      [{ rawMaterialId: PURCHASE_MATERIAL_ID, qtyRequired: 10 }],
-      0,
-      10,
-    ),
-    [{ rawMaterialId: PURCHASE_MATERIAL_ID, qtyRequired: 100 }],
   );
 });
 

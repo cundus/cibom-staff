@@ -626,6 +626,86 @@ export const productRecipeItems = pgTable(
  * Biaya bahan dibebankan ke qty layak jual sehingga `unitHpp` mencerminkan
  * tingkat reject riil.
  */
+/**
+ * Adonan: satu campuran bahan yang dibagi dapur menjadi beberapa menu, mis.
+ * Adonan Cimol menjadi Cimol dan Cirambay. Takaran tidak disimpan di sini
+ * karena berbeda setiap hari; yang dicatat adalah pemakaian di `dough_batches`.
+ */
+export const doughs = pgTable(
+  "doughs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    notes: text("notes"),
+    isActive: boolean("is_active").notNull().default(true),
+    updatedById: uuid("updated_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [uniqueIndex("doughs_name_unique").on(sql`lower(${table.name})`)],
+);
+
+/** Bahan yang biasa dipakai adonan; hanya daftar isian, tanpa takaran. */
+export const doughMaterials = pgTable(
+  "dough_materials",
+  {
+    doughId: uuid("dough_id")
+      .notNull()
+      .references(() => doughs.id, { onDelete: "cascade" }),
+    rawMaterialId: uuid("raw_material_id")
+      .notNull()
+      .references(() => rawMaterials.id, { onDelete: "restrict" }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.doughId, table.rawMaterialId] }),
+    index("dough_materials_material_idx").on(table.rawMaterialId),
+  ],
+);
+
+/** Menu hasil pembagian adonan. Satu menu hanya berasal dari satu adonan. */
+export const doughProducts = pgTable(
+  "dough_products",
+  {
+    doughId: uuid("dough_id")
+      .notNull()
+      .references(() => doughs.id, { onDelete: "cascade" }),
+    productId: uuid("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.doughId, table.productId] }),
+    uniqueIndex("dough_products_product_unique").on(table.productId),
+  ],
+);
+
+/**
+ * Satu kali membuat adonan. Hasil per menu, bahan, biaya, dan status batal ada
+ * di `production_batches` yang menunjuk ke baris ini.
+ */
+export const doughBatches = pgTable(
+  "dough_batches",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    doughId: uuid("dough_id")
+      .notNull()
+      .references(() => doughs.id, { onDelete: "restrict" }),
+    createdById: uuid("created_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [index("dough_batches_dough_idx").on(table.doughId)],
+);
+
 export const productionBatches = pgTable(
   "production_batches",
   {
@@ -651,6 +731,10 @@ export const productionBatches = pgTable(
       () => shifts.id,
       { onDelete: "set null" },
     ),
+    /** Adonan asal bila batch ini hasil pembagian satu adonan. */
+    doughBatchId: uuid("dough_batch_id").references(() => doughBatches.id, {
+      onDelete: "restrict",
+    }),
     status: productionBatchStatusEnum("status").notNull().default("ACTIVE"),
     voidedAt: timestamp("voided_at", { withTimezone: true }),
     voidedById: uuid("voided_by_id").references(() => users.id, {
@@ -671,6 +755,7 @@ export const productionBatches = pgTable(
     uniqueIndex("production_batches_batch_code_unique").on(table.batchCode),
     index("production_batches_product_idx").on(table.productId),
     index("production_batches_source_shift_idx").on(table.sourceShiftId),
+    index("production_batches_dough_batch_idx").on(table.doughBatchId),
     index("production_batches_production_date_idx").on(table.productionDate),
     index("production_batches_status_date_idx").on(
       table.status,

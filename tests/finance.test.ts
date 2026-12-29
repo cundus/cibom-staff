@@ -548,6 +548,22 @@ test("belanja bahan produksi tidak mengurangi laba dua kali", async (t) => {
     const withRecipe = await getProfitLossSummary(filters);
     assert.equal(withRecipe.supplyExpenses, 10_000);
 
+    // Sama halnya bila minyak masuk adonan, tanpa resep lama.
+    await pool.query("DELETE FROM product_recipe_items WHERE recipe_id = $1", [
+      recipeId,
+    ]);
+    assert.equal((await getProfitLossSummary(filters)).supplyExpenses, 25_000);
+    const dough = await pool.query(
+      "INSERT INTO doughs (name) VALUES ($1) RETURNING id",
+      [`Adonan Laba ${suffix}`],
+    );
+    await pool.query(
+      "INSERT INTO dough_materials (dough_id, raw_material_id) VALUES ($1, $2)",
+      [dough.rows[0].id, ids.oil],
+    );
+    assert.equal((await getProfitLossSummary(filters)).supplyExpenses, 10_000);
+    await pool.query("DELETE FROM doughs WHERE id = $1", [dough.rows[0].id]);
+
     // Nota dibatalkan: tidak tersisa di laba maupun arus kas.
     await voidRawMaterialPurchase(
       purchase.id,

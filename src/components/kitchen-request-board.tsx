@@ -25,7 +25,6 @@ import { cn } from "@/lib/utils";
 import {
   formatStockQty,
   parsePurchaseQty,
-  scaleRecipeItemsForQty,
   splitUsageQty,
   toUsageQty,
 } from "@/lib/inventory";
@@ -33,7 +32,6 @@ import type {
   KitchenMaterial,
   KitchenRequestRow,
 } from "@/queries/kitchen-requests";
-import type { ProductionFormProduct } from "@/queries/production-batches";
 
 export type KitchenBoardTab = "PENDING" | "HISTORY";
 
@@ -160,70 +158,25 @@ function ErrorNote({ children }: { children: string }) {
   );
 }
 
-/** Form dapur: isi dari resep atau pilih barang satu per satu. */
+/** Form dapur: pilih barang satu per satu. */
 function CreateRequestModal({
   onClose,
   onSaved,
   materials,
-  products,
 }: {
   onClose: () => void;
   onSaved: () => void;
   materials: KitchenMaterial[];
-  products: ProductionFormProduct[];
 }) {
   const [lines, setLines] = useState<RequestLine[]>([]);
   const [note, setNote] = useState("");
-  const [productId, setProductId] = useState("");
-  const [targetQty, setTargetQty] = useState("");
   const [picking, setPicking] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const withRecipe = products.filter((product) => product.recipe);
   const materialById = new Map(
     materials.map((material) => [material.id, material]),
   );
-
-  function fillFromRecipe() {
-    const recipe = withRecipe.find(
-      (product) => product.id === productId,
-    )?.recipe;
-    const target = Number(targetQty);
-    if (!recipe || !Number.isInteger(target) || target < 1) {
-      setError("Pilih produk dan isi jumlah yang mau dibuat.");
-      return;
-    }
-    const needed = scaleRecipeItemsForQty(
-      recipe.items,
-      recipe.batchYield,
-      target,
-    );
-    const missing = recipe.items.filter(
-      (item) => !materialById.has(item.rawMaterialId),
-    );
-    setError(
-      missing.length > 0
-        ? `${missing.map((item) => item.rawMaterialName).join(", ")} belum bisa diminta. Periksa di Data barang.`
-        : null,
-    );
-    // Barang di luar resep yang sudah dipilih tetap dipertahankan.
-    const neededIds = new Set(needed.map((item) => item.rawMaterialId));
-    setLines((current) => [
-      ...needed.flatMap((item) => {
-        const material = materialById.get(item.rawMaterialId);
-        return material
-          ? [
-              {
-                rawMaterialId: material.id,
-                ...toQtyInput(item.qtyRequired, material),
-              },
-            ]
-          : [];
-      }),
-      ...current.filter((line) => !neededIds.has(line.rawMaterialId)),
-    ]);
-  }
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -294,52 +247,6 @@ function CreateRequestModal({
         }
       >
         <form id="kitchen-request-form" onSubmit={submit} className="space-y-4">
-          {withRecipe.length > 0 ? (
-            <div className="space-y-2.5 rounded-xl border border-line bg-[#fffaf3] p-3">
-              <p className="text-sm font-semibold text-ink">
-                Hitung dari resep{" "}
-                <span className="font-normal text-muted-foreground">
-                  (opsional)
-                </span>
-              </p>
-              <div className="grid grid-cols-2 gap-2.5">
-                <Select
-                  aria-label="Produk yang mau dibuat"
-                  value={productId}
-                  onChange={(event) => setProductId(event.target.value)}
-                  className="min-h-11"
-                >
-                  <option value="">Pilih produk</option>
-                  {withRecipe.map((product) => (
-                    <option key={product.id} value={product.id}>
-                      {product.name}
-                    </option>
-                  ))}
-                </Select>
-                <Input
-                  aria-label="Jumlah yang mau dibuat"
-                  type="text"
-                  inputMode="numeric"
-                  autoComplete="off"
-                  value={targetQty}
-                  onChange={(event) =>
-                    setTargetQty(event.target.value.replace(/\D/g, ""))
-                  }
-                  placeholder="Jumlah porsi"
-                  className="min-h-11"
-                />
-              </div>
-              <Button
-                type="button"
-                variant="secondary"
-                className="w-full"
-                onClick={fillFromRecipe}
-              >
-                Isi bahan sesuai resep
-              </Button>
-            </div>
-          ) : null}
-
           <div className="space-y-2.5">
             {lines.map((line) => {
               const material = materialById.get(line.rawMaterialId)!;
@@ -670,7 +577,6 @@ export function KitchenRequestBoard({
   activeTab,
   tabHrefs,
   materials = [],
-  products = [],
   canOperate,
 }: {
   side: "KITCHEN" | "WAREHOUSE";
@@ -680,7 +586,6 @@ export function KitchenRequestBoard({
   activeTab: KitchenBoardTab;
   tabHrefs: Record<KitchenBoardTab, string>;
   materials?: KitchenMaterial[];
-  products?: ProductionFormProduct[];
   canOperate: boolean;
 }) {
   const router = useRouter();
@@ -876,7 +781,6 @@ export function KitchenRequestBoard({
           onClose={() => setCreating(false)}
           onSaved={saved}
           materials={materials}
-          products={products}
         />
       ) : null}
       {sending ? (

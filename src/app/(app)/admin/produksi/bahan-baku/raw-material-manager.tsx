@@ -819,7 +819,7 @@ export function RawMaterialManager({
               <div>
                 <p className="text-sm font-semibold text-ink">Barang aktif</p>
                 <p className="mt-0.5 text-xs text-muted-foreground">
-                  Barang nonaktif tidak muncul di pilihan resep & belanja.
+                  Barang nonaktif tidak muncul di pilihan adonan & belanja.
                 </p>
               </div>
               <button

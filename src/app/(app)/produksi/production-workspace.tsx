@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import {
   Building2,
   ChevronDown,
-  CircleAlert,
   CirclePlus,
   Factory,
   Info,
@@ -16,18 +15,16 @@ import {
   Trash2,
   TriangleAlert,
 } from "lucide-react";
-import { toast } from "sonner";
 import { ReversalDialog } from "@/components/reversal-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
-import { Field, Input, Select, Textarea } from "@/components/ui/field";
-import { Modal } from "@/components/ui/modal";
+import { Input, Select } from "@/components/ui/field";
 import { StatCard } from "@/components/ui/stat-card";
 import { apiRequest } from "@/lib/client-api";
 import { formatDate, formatNumber, formatRupiah } from "@/lib/format";
-import { scaleRecipeItemsForQty } from "@/lib/inventory";
 import type { BusinessUnitOption } from "@/queries/business-units";
+import type { DoughRow } from "@/queries/doughs";
 import type { ProductionOverview } from "@/queries/production";
 import type {
   KitchenStockRow,
@@ -36,6 +33,7 @@ import type {
   ProductionFormMaterial,
   ProductionFormProduct,
 } from "@/queries/production-batches";
+import { ProductionModal } from "./production-modal";
 
 type TodaySummary = {
   producedQty: number;
@@ -43,36 +41,13 @@ type TodaySummary = {
   batchCount: number;
 };
 
-type MaterialForm = {
-  rawMaterialId: string;
-  qtyUsed: string;
-};
-
-type CreateBatchResponse = {
-  batch: ProductionBatchRow;
-};
-
-function materialFormFromRecipe(
-  product: ProductionFormProduct | undefined,
-  targetQty: number,
-): MaterialForm[] {
-  if (!product?.recipe) return [];
-  return scaleRecipeItemsForQty(
-    product.recipe.items,
-    product.recipe.batchYield,
-    targetQty,
-  ).map((item) => ({
-    rawMaterialId: item.rawMaterialId,
-    qtyUsed: String(item.qtyRequired),
-  }));
-}
-
 export function ProductionWorkspace({
   overview,
   initialBatches,
   initialKitchenStock,
   initialTodaySummary,
   formOptions,
+  doughs,
   businessUnits,
   canOperate,
   canViewCosts,
@@ -87,6 +62,7 @@ export function ProductionWorkspace({
     products: ProductionFormProduct[];
     materials: ProductionFormMaterial[];
   };
+  doughs: DoughRow[];
   businessUnits: BusinessUnitOption[];
   canOperate: boolean;
   canViewCosts: boolean;
@@ -110,45 +86,20 @@ export function ProductionWorkspace({
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [voiding, setVoiding] = useState<ProductionBatchRow | null>(null);
 
-  const [open, setOpen] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [fields, setFields] = useState<Record<string, string>>({});
-  const [formError, setFormError] = useState<string | null>(null);
-
-  const [productId, setProductId] = useState("");
-  const [productionDate, setProductionDate] = useState(today);
-  const [qtyProduced, setQtyProduced] = useState("1");
-  const [qtyRejected, setQtyRejected] = useState("0");
-  const [note, setNote] = useState("");
-  const [manualMaterials, setManualMaterials] = useState<MaterialForm[] | null>(
-    null,
-  );
-
+  const [recording, setRecording] = useState(false);
   const firstLoad = useRef(true);
 
-  const productById = useMemo(
-    () => new Map(formOptions.products.map((product) => [product.id, product])),
-    [formOptions.products],
-  );
-  const materialById = useMemo(
-    () =>
-      new Map(formOptions.materials.map((material) => [material.id, material])),
-    [formOptions.materials],
-  );
-  const selectedProduct = productById.get(productId);
+  // Menu hasil adonan hanya dicatat lewat adonannya agar bahannya tidak dobel.
+  const plainProducts = useMemo(() => {
+    const inDough = new Set(
+      doughs.flatMap((dough) => dough.products.map((item) => item.id)),
+    );
+    return formOptions.products.filter((product) => !inDough.has(product.id));
+  }, [doughs, formOptions.products]);
 
-  const targetQty = (Number(qtyProduced) || 0) + (Number(qtyRejected) || 0);
   const totalKitchenStock = kitchenStock.reduce(
     (total, row) => total + row.totalQty,
     0,
-  );
-
-  // Saran bahan mengikuti resep & target qty; begitu user mengubah manual,
-  // nilai manual dipakai sampai direset.
-  const materials = useMemo(
-    () =>
-      manualMaterials ?? materialFormFromRecipe(selectedProduct, targetQty),
-    [manualMaterials, selectedProduct, targetQty],
   );
 
   useEffect(() => {
@@ -203,122 +154,6 @@ export function ProductionWorkspace({
     setPage(1);
   }
 
-  function openCreate() {
-    setProductId("");
-    setProductionDate(today);
-    setQtyProduced("1");
-    setQtyRejected("0");
-    setNote("");
-    setManualMaterials(null);
-    setFields({});
-    setFormError(null);
-    setOpen(true);
-  }
-
-  function chooseProduct(id: string) {
-    setProductId(id);
-    setManualMaterials(null);
-    setFields({});
-    setFormError(null);
-  }
-
-  function patchMaterial(rawMaterialId: string, qtyUsed: string) {
-    setManualMaterials((current) =>
-      (current ?? materialFormFromRecipe(selectedProduct, targetQty)).map(
-        (item) =>
-          item.rawMaterialId === rawMaterialId ? { ...item, qtyUsed } : item,
-      ),
-    );
-  }
-
-  function resetMaterialsToRecipe() {
-    setManualMaterials(null);
-  }
-
-  async function submit(event: React.FormEvent) {
-    event.preventDefault();
-    if (saving) return;
-
-    setFormError(null);
-    setFields({});
-
-    const good = Number(qtyProduced);
-    const rejected = Number(qtyRejected);
-    if (!productId) {
-      setFormError("Pilih produk yang diproduksi.");
-      return;
-    }
-    if (!Number.isInteger(good) || good < 1) {
-      setFormError("Jumlah jadi harus bilangan bulat minimal 1.");
-      return;
-    }
-    if (!Number.isInteger(rejected) || rejected < 0) {
-      setFormError("Jumlah gagal harus bilangan bulat minimal 0.");
-      return;
-    }
-
-    if (selectedProduct?.recipe) {
-      if (materials.length === 0) {
-        setFormError(
-          "Produk ini punya resep. Isi pemakaian bahan atau tekan Reset sesuai resep.",
-        );
-        return;
-      }
-      const invalid = materials.find(
-        (item) =>
-          !Number.isInteger(Number(item.qtyUsed)) || Number(item.qtyUsed) < 1,
-      );
-      if (invalid) {
-        setFormError("Pemakaian setiap bahan minimal 1 satuan pakai.");
-        return;
-      }
-      const shortage = materials.find((item) => {
-        const material = materialById.get(item.rawMaterialId);
-        return material ? Number(item.qtyUsed) > material.stockQty : false;
-      });
-      if (shortage) {
-        const material = materialById.get(shortage.rawMaterialId);
-        setFormError(
-          `Stok dapur ${material?.name ?? "bahan"} tidak cukup. Kurangi pemakaian atau minta barang ke gudang dulu.`,
-        );
-        return;
-      }
-    }
-
-    setSaving(true);
-    const result = await apiRequest<CreateBatchResponse>(
-      "/api/production/batches",
-      {
-        method: "POST",
-        json: {
-          productId,
-          productionDate,
-          qtyProduced: good,
-          qtyRejected: rejected,
-          note: note.trim() || undefined,
-          materials: selectedProduct?.recipe
-            ? materials.map((item) => ({
-                rawMaterialId: item.rawMaterialId,
-                qtyUsed: Number(item.qtyUsed),
-              }))
-            : [],
-        },
-      },
-    );
-    setSaving(false);
-
-    if (!result.ok) {
-      setFormError(result.error);
-      setFields(result.fields ?? {});
-      return;
-    }
-
-    toast.success("Batch produksi berhasil dicatat.");
-    setOpen(false);
-    setPage(1);
-    refresh();
-  }
-
   return (
     <div className="space-y-5 animate-fade-up sm:space-y-6">
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
@@ -338,11 +173,11 @@ export function ProductionWorkspace({
         {canOperate ? (
           <Button
             size="sm"
-            onClick={openCreate}
+            onClick={() => setRecording(true)}
             className="min-h-11 w-fit text-sm sm:min-h-9"
           >
             <CirclePlus className="size-4" />
-            Catat Produksi Harian
+            Catat produksi
           </Button>
         ) : null}
       </div>
@@ -613,6 +448,13 @@ export function ProductionWorkspace({
                           <span>{formatNumber(batch.items.length)} bahan</span>
                         ) : null}
                       </div>
+                      {batch.doughName && batch.doughPortions ? (
+                        <p className="text-xs text-muted-foreground">
+                          Dari{" "}
+                          <strong className="text-ink">{batch.doughName}</strong>
+                          , total jadi {formatNumber(batch.doughPortions)} porsi
+                        </p>
+                      ) : null}
                       {batch.status === "VOID" ? (
                         <p className="text-xs leading-relaxed text-berry">
                           Dibatalkan oleh {batch.voidedByName ?? "Sistem"}:{" "}
@@ -824,230 +666,21 @@ export function ProductionWorkspace({
         </p>
       </div>
 
-      <Modal
-        open={open}
-        onClose={() => {
-          if (!saving) setOpen(false);
-        }}
-        title="Catat produksi harian"
-        description="Satu batch untuk satu produk. Isi jumlah layak jual dan pemakaian bahan aktual."
-        size="lg"
-        footer={
-          <div className="flex gap-2">
-            <Button
-              variant="secondary"
-              className="flex-1"
-              onClick={() => setOpen(false)}
-              disabled={saving}
-            >
-              Batal
-            </Button>
-            <Button
-              type="submit"
-              form="production-batch-form"
-              className="flex-1"
-              loading={saving}
-            >
-              Simpan batch
-            </Button>
-          </div>
-        }
-      >
-        <form
-          id="production-batch-form"
-          onSubmit={submit}
-          className="space-y-4"
-        >
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field
-              label="Produk"
-              htmlFor="batch-product"
-              required
-              error={fields.productId}
-            >
-              <Select
-                id="batch-product"
-                value={productId}
-                onChange={(event) => chooseProduct(event.target.value)}
-              >
-                <option value="">Pilih produk</option>
-                {formOptions.products.map((product) => (
-                  <option key={product.id} value={product.id}>
-                    {product.name}
-                    {product.recipe ? "" : " (tanpa resep)"}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            <Field
-              label="Tanggal produksi"
-              htmlFor="batch-date"
-              required
-              error={fields.productionDate}
-            >
-              <Input
-                id="batch-date"
-                type="date"
-                value={productionDate}
-                onChange={(event) => setProductionDate(event.target.value)}
-              />
-            </Field>
-          </div>
-
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field
-              label="Jumlah jadi (layak jual)"
-              htmlFor="batch-good"
-              required
-              error={fields.qtyProduced}
-              hint="Tidak termasuk produk gagal/rusak."
-            >
-              <Input
-                id="batch-good"
-                type="number"
-                inputMode="numeric"
-                min={1}
-                value={qtyProduced}
-                onChange={(event) => setQtyProduced(event.target.value)}
-              />
-            </Field>
-            <Field
-              label="Jumlah gagal / reject"
-              htmlFor="batch-reject"
-              error={fields.qtyRejected}
-              hint="Biaya bahan tetap dibebankan ke jumlah layak jual."
-            >
-              <Input
-                id="batch-reject"
-                type="number"
-                inputMode="numeric"
-                min={0}
-                value={qtyRejected}
-                onChange={(event) => setQtyRejected(event.target.value)}
-              />
-            </Field>
-          </div>
-
-          <Field label="Catatan" htmlFor="batch-note" optional error={fields.note}>
-            <Textarea
-              id="batch-note"
-              value={note}
-              onChange={(event) => setNote(event.target.value)}
-              maxLength={300}
-              placeholder="mis. Produksi pagi, adonan lebih lembap"
-              className="min-h-[64px]"
-            />
-          </Field>
-
-          {productId ? (
-            selectedProduct?.recipe ? (
-              <div className="space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="text-sm font-semibold text-ink">
-                      Pemakaian bahan
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      Saran dari resep ({formatNumber(selectedProduct.recipe.batchYield)}{" "}
-                      pcs/batch) untuk{" "}
-                      {formatNumber(Math.max(targetQty, 0))} pcs; sesuaikan
-                      dengan pemakaian aktual.
-                    </p>
-                  </div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="secondary"
-                    onClick={resetMaterialsToRecipe}
-                    className="shrink-0"
-                  >
-                    <RotateCcw className="size-3.5" />
-                    Reset sesuai resep
-                  </Button>
-                </div>
-
-                <div className="space-y-2">
-                  {materials.map((item) => {
-                    const material = materialById.get(item.rawMaterialId);
-                    if (!material) return null;
-                    const qty = Number(item.qtyUsed) || 0;
-                    const insufficient = qty > material.stockQty;
-
-                    return (
-                      <div
-                        key={item.rawMaterialId}
-                        className="rounded-xl border border-line bg-white p-3"
-                      >
-                        <div className="grid gap-2.5 sm:grid-cols-[minmax(0,1.5fr)_minmax(0,0.8fr)] sm:items-end">
-                          <div>
-                            <p className="text-sm font-semibold text-ink">
-                              {material.name}
-                            </p>
-                            <p className="mt-0.5 text-xs text-muted-foreground">
-                              Stok di dapur{" "}
-                              <strong className="text-ink">
-                                {formatNumber(material.stockQty)}{" "}
-                                {material.usageUnit}
-                              </strong>
-                            </p>
-                          </div>
-                          <div>
-                            <label
-                              htmlFor={`batch-material-${item.rawMaterialId}`}
-                              className="mb-1 block text-xs font-semibold text-muted-foreground"
-                            >
-                              Pemakaian ({material.usageUnit})
-                            </label>
-                            <Input
-                              id={`batch-material-${item.rawMaterialId}`}
-                              type="number"
-                              inputMode="numeric"
-                              min={1}
-                              value={item.qtyUsed}
-                              onChange={(event) =>
-                                patchMaterial(
-                                  item.rawMaterialId,
-                                  event.target.value,
-                                )
-                              }
-                              className="min-h-10 rounded-lg text-xs"
-                            />
-                          </div>
-                        </div>
-                        {insufficient ? (
-                          <p className="mt-2 flex items-start gap-1.5 rounded-lg bg-berry-soft px-2.5 py-1.5 text-xs font-semibold text-berry">
-                            <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
-                            Stok dapur tidak cukup. Minta barang ke gudang dulu.
-                          </p>
-                        ) : null}
-                      </div>
-                    );
-                  })}
-                </div>
-                {fields.materials ? (
-                  <p className="text-xs font-semibold text-berry">
-                    {fields.materials}
-                  </p>
-                ) : null}
-              </div>
-            ) : (
-              <div className="flex items-start gap-2 rounded-xl border border-sun-soft bg-sun-soft/60 px-3 py-2.5 text-xs leading-relaxed text-[#8a6107]">
-                <Info className="mt-0.5 size-3.5 shrink-0" />
-                Produk ini belum punya resep. Batch akan dicatat sebagai output
-                fisik tanpa memotong stok bahan; atur resep di menu Resep &amp;
-                HPP agar HPP otomatis akurat.
-              </div>
-            )
-          ) : null}
-
-          {formError ? (
-            <div className="flex items-start gap-2 rounded-xl bg-berry-soft px-3 py-2.5 text-sm leading-relaxed text-berry">
-              <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
-              <span>{formError}</span>
-            </div>
-          ) : null}
-        </form>
-      </Modal>
+      {recording ? (
+        <ProductionModal
+          doughs={doughs}
+          plainProducts={plainProducts}
+          materials={formOptions.materials}
+          canViewCosts={canViewCosts}
+          today={today}
+          onClose={() => setRecording(false)}
+          onSaved={() => {
+            setRecording(false);
+            setPage(1);
+            refresh();
+          }}
+        />
+      ) : null}
 
       <ReversalDialog
         open={Boolean(voiding)}
@@ -1055,7 +688,9 @@ export function ProductionWorkspace({
         title="Batalkan batch produksi"
         description={
           voiding
-            ? `${voiding.batchCode} — ${voiding.productName}. Stok bahan akan dikembalikan.`
+            ? voiding.doughName
+              ? `Semua menu dari ${voiding.doughName} pada catatan ini ikut dibatalkan. Stok bahan akan dikembalikan.`
+              : `${voiding.batchCode} — ${voiding.productName}. Stok bahan akan dikembalikan.`
             : undefined
         }
         impact={

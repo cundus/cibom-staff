@@ -114,19 +114,19 @@ export const PERMISSION_META: Record<
   "inventory:view": {
     label: "Lihat inventori dapur",
     description:
-      "Melihat stok bahan baku, pembelian, resep, dan riwayat mutasi stok.",
+      "Melihat stok bahan baku, pembelian, dan riwayat mutasi stok.",
     group: "Operasional & Produksi",
   },
   "inventory:manage": {
     label: "Kelola inventori dapur",
     description:
-      "Mengatur data barang, belanja bahan, resep/BOM, dan stock opname.",
+      "Mengatur data barang, belanja bahan, adonan, dan stock opname.",
     group: "Operasional & Produksi",
   },
   "inventory:master": {
     label: "Kelola data barang",
     description:
-      "Menambah dan melengkapi data barang (satuan, isi, kategori) tanpa akses belanja, resep, harga, atau stok.",
+      "Menambah dan melengkapi data barang (satuan, isi, kategori) tanpa akses belanja, adonan, harga, atau stok.",
     group: "Operasional & Produksi",
   },
   "admin:dashboard": {

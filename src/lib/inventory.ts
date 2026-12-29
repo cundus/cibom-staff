@@ -84,6 +84,24 @@ export function parsePurchaseQty(text: string): number | null {
 }
 
 /**
+ * Baca pemakaian bahan yang diketik dapur menjadi satuan stok. `kg` menerima
+ * desimal; satuan dasar hanya bilangan bulat, dan `1.000` dibaca seribu.
+ */
+export function parseUsageInput(
+  text: string,
+  unit: "kg" | "base",
+): number | null {
+  if (unit === "kg") {
+    const kg = parsePurchaseQty(text);
+    return kg === null ? null : toUsageQty(kg, 1000);
+  }
+  const value = text.trim();
+  if (!/^(\d+|\d{1,3}(\.\d{3})+)$/.test(value)) return null;
+  const qty = Number(value.replaceAll(".", ""));
+  return qty > 0 ? qty : null;
+}
+
+/**
  * Jumlah beli menjadi satuan hitung. Stok disimpan bulat, jadi `null` bila
  * hasilnya pecahan (mis. 0,5 tabung) supaya tidak dibulatkan diam-diam.
  */
@@ -389,81 +407,6 @@ export function replayAverageCostCents(
   return avg;
 }
 
-export type RecipeCostItem = {
-  /** Kebutuhan bahan dalam satuan pakai untuk 1 batch. */
-  qtyRequired: number;
-  /** Biaya rata-rata per satuan pakai dalam sen rupiah. */
-  avgUnitCostCents: number;
-};
-
-export type RecipeCostSummary = {
-  totalBatchCostCents: number;
-  totalBatchCostRupiah: number;
-  unitHppCents: number;
-  unitHppRupiah: number;
-};
-
-/**
- * Estimasi biaya resep: total biaya 1 batch dan HPP per unit layak jual.
- * Semua biaya dihitung dalam sen lalu dibulatkan ke rupiah penuh agar nilai
- * `products.hpp` (integer rupiah) konsisten dengan laporan keuangan.
- */
-export function computeRecipeCostSummary(
-  items: readonly RecipeCostItem[],
-  batchYield: number,
-): RecipeCostSummary {
-  const totalBatchCostCents = Math.round(
-    items.reduce((total, item) => {
-      const qty = Math.max(0, Math.round(Number(item.qtyRequired) || 0));
-      const cost = Math.max(0, Number(item.avgUnitCostCents) || 0);
-      return total + qty * cost;
-    }, 0),
-  );
-
-  const safeYield = Math.max(1, Math.round(Number(batchYield) || 1));
-  const unitHppCents = Math.round(totalBatchCostCents / safeYield);
-
-  return {
-    totalBatchCostCents,
-    totalBatchCostRupiah: Math.round(totalBatchCostCents / 100),
-    unitHppCents,
-    unitHppRupiah: Math.round(unitHppCents / 100),
-  };
-}
-
-export type RecipeScaleItem = {
-  rawMaterialId: string;
-  /** Kebutuhan bahan untuk 1 batch resep (satuan pakai). */
-  qtyRequired: number;
-};
-
-/**
- * Saran pemakaian bahan proporsional untuk target produksi tertentu.
- * Rasio = `targetQty / batchYield`; hasil dibulatkan ke atas dan minimal 1
- * satuan pakai agar bahan tidak pernah tersimpan 0.
- *
- * Contoh: resep 1 batch (yield 50) butuh 1.000 gram, target 25 pcs →
- * `ceil(25 / 50 × 1.000) = 500 gram`.
- */
-export function scaleRecipeItemsForQty(
-  items: readonly RecipeScaleItem[],
-  batchYield: number,
-  targetQty: number,
-): RecipeScaleItem[] {
-  const safeYield = Math.max(1, Math.round(Number(batchYield) || 1));
-  const target = Math.max(0, Number(targetQty) || 0);
-  if (target <= 0) return [];
-
-  const ratio = target / safeYield;
-  return items.map((item) => ({
-    rawMaterialId: item.rawMaterialId,
-    qtyRequired: Math.max(
-      1,
-      Math.ceil(ratio * Math.max(0, Number(item.qtyRequired) || 0)),
-    ),
-  }));
-}
-
 /**
  * Moving Average HPP produk jadi (rupiah integer) setelah batch baru masuk.
  *
@@ -486,6 +429,31 @@ export function computeProductMovingAverageHpp(
   if (totalQty <= 0 || added <= 0) return hpp;
 
   return Math.round((qty * hpp + addedCost) / totalQty);
+}
+
+/**
+ * Bagi `total` menurut `weights` menjadi bilangan bulat yang jumlahnya persis
+ * `total`; sisa pembulatan diberikan ke pecahan terbesar.
+ */
+export function splitByWeight(
+  total: number,
+  weights: readonly number[],
+): number[] {
+  const sum = weights.reduce((acc, weight) => acc + weight, 0);
+  if (sum <= 0) return weights.map(() => 0);
+
+  const exact = weights.map((weight) => (total * weight) / sum);
+  const parts = exact.map(Math.floor);
+  let rest = total - parts.reduce((acc, part) => acc + part, 0);
+  const order = exact
+    .map((value, index) => ({ index, fraction: value - parts[index] }))
+    .sort((a, b) => b.fraction - a.fraction || a.index - b.index);
+  for (const { index } of order) {
+    if (rest <= 0) break;
+    parts[index] += 1;
+    rest -= 1;
+  }
+  return parts;
 }
 
 /** Suffix 6 karakter hex untuk kode batch; deterministik bila diisi manual. */

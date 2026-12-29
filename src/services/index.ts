@@ -26,7 +26,6 @@ export * from "./finance";
 export * from "./payment-methods";
 export * from "./raw-materials";
 export * from "./raw-material-purchases";
-export * from "./recipes";
 export * from "./production-batches";
 export * from "./kitchen-requests";
 export * from "./outlet-requests";

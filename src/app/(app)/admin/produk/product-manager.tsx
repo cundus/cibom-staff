@@ -72,9 +72,12 @@ function formatMargin(sellPrice: number, hpp: number) {
 export function ProductManager({
   initialProducts,
   businessUnits,
+  doughByProduct,
 }: {
   initialProducts: ProductRow[];
   businessUnits: BusinessUnitListItem[];
+  /** Nama adonan per id produk; HPP produk ini dihitung dari produksi. */
+  doughByProduct: Record<string, string>;
 }) {
   const router = useRouter();
   const [products, setProducts] = useState(initialProducts);
@@ -88,6 +91,7 @@ export function ProductManager({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
+  const editingDough = editing ? doughByProduct[editing.id] : undefined;
   const activeCount = products.filter((product) => product.isActive).length;
   const categoryCount = new Set(products.map((product) => product.category)).size;
   const formProfit = form.sellPrice - form.hpp;
@@ -142,7 +146,8 @@ export function ProductManager({
       name: form.name,
       category: form.category,
       sellPrice: form.sellPrice,
-      hpp: form.hpp,
+      // HPP dari adonan tidak dikirim agar tidak menimpa hasil produksi terbaru.
+      hpp: editingDough ? undefined : form.hpp,
       businessUnitId: form.businessUnitId || null,
     };
 
@@ -573,10 +578,15 @@ export function ProductManager({
             label="HPP (Harga Modal)"
             htmlFor="product-hpp"
             error={fields.hpp}
-            hint="Kosongkan bila belum diketahui. HPP dipakai untuk hitung laba kotor."
+            hint={
+              editingDough
+                ? `Dihitung otomatis dari ${editingDough} saat produksi dicatat.`
+                : "Kosongkan bila belum diketahui. HPP dipakai untuk hitung laba kotor."
+            }
           >
             <MoneyInput
               id="product-hpp"
+              disabled={Boolean(editingDough)}
               value={form.hpp}
               onValueChange={(value) =>
                 setForm((current) => ({ ...current, hpp: value }))

@@ -8,6 +8,8 @@ import {
   financeEntries,
   outletRequestItems,
   outletRequests,
+  doughMaterials,
+  productionBatchMaterials,
   productRecipeItems,
   products,
   rawMaterialMovements,
@@ -145,7 +147,7 @@ function shiftExpenseConditions(
 
 /**
  * Barang yang biayanya masuk HPP produk: kategori Bahan Produksi, atau barang
- * lain yang dipakai di resep. Kirimannya ke dapur tidak boleh dihitung sebagai
+ * lain yang masuk adonan, pernah dipakai produksi, atau ada di resep lama. Kirimannya ke dapur tidak boleh dihitung sebagai
  * biaya karena sudah mengurangi laba saat produknya terjual.
  */
 const costedInHpp = sql`(
@@ -153,6 +155,14 @@ const costedInHpp = sql`(
   or exists (
     select 1 from ${productRecipeItems}
     where ${productRecipeItems.rawMaterialId} = ${rawMaterials.id}
+  )
+  or exists (
+    select 1 from ${doughMaterials}
+    where ${doughMaterials.rawMaterialId} = ${rawMaterials.id}
+  )
+  or exists (
+    select 1 from ${productionBatchMaterials}
+    where ${productionBatchMaterials.rawMaterialId} = ${rawMaterials.id}
   )
 )`;
 

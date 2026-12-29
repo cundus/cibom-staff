@@ -1,10 +1,12 @@
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { db } from "@/db";
 import {
+  doughBatches,
+  doughProducts,
+  doughs,
   productionBatchMaterials,
   productionBatches,
-  productRecipes,
   products,
   rawMaterialMovements,
   rawMaterials,
@@ -13,9 +15,11 @@ import {
   computeProductMovingAverageHpp,
   generateBatchCode,
   planFifoDeduction,
+  splitByWeight,
 } from "@/lib/inventory";
 import { jakartaDateKey } from "@/lib/format";
 import type {
+  doughBatchCreateSchema,
   productionBatchCreateSchema,
   productionBatchVoidSchema,
 } from "@/lib/validation";
@@ -28,6 +32,7 @@ import {
 import { isUniqueViolation, ServiceError } from "./errors";
 
 type ProductionBatchInput = z.infer<typeof productionBatchCreateSchema>;
+type DoughBatchInput = z.infer<typeof doughBatchCreateSchema>;
 type ProductionBatchVoidInput = z.infer<typeof productionBatchVoidSchema>;
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -55,6 +60,7 @@ function batchSnapshot(
     status: string;
     voidedAt: Date | null;
     voidReason: string | null;
+    doughBatchId: string | null;
   },
   items: {
     rawMaterialId: string;
@@ -78,6 +84,7 @@ function batchSnapshot(
     status: row.status,
     voidedAt: row.voidedAt?.toISOString() ?? null,
     voidReason: row.voidReason,
+    doughBatchId: row.doughBatchId,
     items,
   };
 }
@@ -94,6 +101,15 @@ export async function createProductionBatch(
   input: ProductionBatchInput,
   actorId: string,
 ) {
+  return db.transaction((tx) => insertProductionBatch(tx, input, actorId));
+}
+
+async function insertProductionBatch(
+  tx: Transaction,
+  input: ProductionBatchInput,
+  actorId: string,
+  doughBatchId: string | null = null,
+) {
   const materialIds = input.materials.map((item) => item.rawMaterialId);
   if (new Set(materialIds).size !== materialIds.length) {
     throw new ServiceError(
@@ -103,257 +119,363 @@ export async function createProductionBatch(
     );
   }
 
-  return db.transaction(async (tx) => {
-    const [product] = await tx
-      .select({
-        id: products.id,
-        name: products.name,
-        hpp: products.hpp,
-        businessUnitId: products.businessUnitId,
-        isActive: products.isActive,
-      })
-      .from(products)
-      .where(eq(products.id, input.productId))
-      .for("update")
-      .limit(1);
+  const [product] = await tx
+    .select({
+      id: products.id,
+      name: products.name,
+      hpp: products.hpp,
+      businessUnitId: products.businessUnitId,
+      isActive: products.isActive,
+    })
+    .from(products)
+    .where(eq(products.id, input.productId))
+    .for("update")
+    .limit(1);
 
-    if (!product) {
-      throw new ServiceError("Produk tidak ditemukan.", 404, {
-        productId: "Pilih produk yang valid",
-      });
-    }
-    if (!product.isActive) {
-      throw new ServiceError(
-        "Produk sudah nonaktif dan tidak bisa diproduksi.",
-        400,
-        { productId: "Pilih produk aktif" },
-      );
-    }
-
-    const [recipe] = await tx
-      .select({ id: productRecipes.id })
-      .from(productRecipes)
-      .where(eq(productRecipes.productId, product.id))
-      .limit(1);
-
-    if (input.materials.length === 0 && recipe) {
-      throw new ServiceError(
-        "Produk ini sudah punya resep. Isi pemakaian bahan agar stok dapur akurat.",
-        400,
-        { materials: "Tambahkan minimal satu bahan sesuai resep" },
-      );
-    }
-
-    const [kitchenRow] = await tx
-      .select({
-        qty: sql<number>`coalesce(sum(${productionBatches.qtyRemaining}), 0)`.mapWith(
-          Number,
-        ),
-      })
-      .from(productionBatches)
-      .where(
-        and(
-          eq(productionBatches.productId, product.id),
-          eq(productionBatches.status, "ACTIVE"),
-        ),
-      );
-    const existingKitchenQty = kitchenRow?.qty ?? 0;
-
-    const sortedIds = [...new Set(materialIds)].sort();
-    const materials =
-      sortedIds.length > 0
-        ? await tx
-            .select({
-              id: rawMaterials.id,
-              name: rawMaterials.name,
-              usageUnit: rawMaterials.usageUnit,
-              kitchenStockQty: rawMaterials.kitchenStockQty,
-              avgUnitCostCents: rawMaterials.avgUnitCostCents,
-              isActive: rawMaterials.isActive,
-              isComplete: rawMaterials.isComplete,
-            })
-            .from(rawMaterials)
-            .where(inArray(rawMaterials.id, sortedIds))
-            .orderBy(asc(rawMaterials.id))
-            .for("update")
-        : [];
-
-    const materialById = new Map(
-      materials.map((material) => [material.id, material]),
-    );
-    if (
-      materials.length !== sortedIds.length ||
-      materials.some((material) => !material.isActive || !material.isComplete)
-    ) {
-      throw new ServiceError(
-        "Sebagian bahan baku tidak ditemukan, nonaktif, atau datanya belum lengkap.",
-        400,
-        { materials: "Periksa kembali bahan yang dipilih" },
-      );
-    }
-
-    const lines = input.materials.map((item) => {
-      const material = materialById.get(item.rawMaterialId)!;
-      if (material.kitchenStockQty < item.qtyUsed) {
-        throw new ServiceError(
-          `Stok dapur ${material.name} tidak cukup. Tersedia ${material.kitchenStockQty} ${material.usageUnit}, kebutuhan ${item.qtyUsed} ${material.usageUnit}.`,
-          400,
-          { materials: `Kurangi pemakaian ${material.name} atau minta barang ke gudang` },
-        );
-      }
-
-      const totalCost = Math.round(
-        (item.qtyUsed * material.avgUnitCostCents) / 100,
-      );
-      if (totalCost > PG_INT_MAX) {
-        throw new ServiceError(
-          `Total biaya bahan ${material.name} melebihi batas sistem.`,
-          400,
-          { materials: "Perkecil jumlah pemakaian bahan" },
-        );
-      }
-
-      return {
-        rawMaterialId: material.id,
-        rawMaterialName: material.name,
-        usageUnit: material.usageUnit,
-        qtyUsed: item.qtyUsed,
-        unitCostCents: material.avgUnitCostCents,
-        totalCost,
-        newStockQty: material.kitchenStockQty - item.qtyUsed,
-      };
+  if (!product) {
+    throw new ServiceError("Produk tidak ditemukan.", 404, {
+      productId: "Pilih produk yang valid",
     });
-
-    const totalMaterialCost = lines.reduce(
-      (total, line) => total + line.totalCost,
-      0,
+  }
+  if (!product.isActive) {
+    throw new ServiceError(
+      "Produk sudah nonaktif dan tidak bisa diproduksi.",
+      400,
+      { productId: "Pilih produk aktif" },
     );
-    if (totalMaterialCost > PG_INT_MAX) {
+  }
+
+  const [kitchenRow] = await tx
+    .select({
+      qty: sql<number>`coalesce(sum(${productionBatches.qtyRemaining}), 0)`.mapWith(
+        Number,
+      ),
+    })
+    .from(productionBatches)
+    .where(
+      and(
+        eq(productionBatches.productId, product.id),
+        eq(productionBatches.status, "ACTIVE"),
+      ),
+    );
+  const existingKitchenQty = kitchenRow?.qty ?? 0;
+
+  const sortedIds = [...new Set(materialIds)].sort();
+  const materials =
+    sortedIds.length > 0
+      ? await tx
+          .select({
+            id: rawMaterials.id,
+            name: rawMaterials.name,
+            usageUnit: rawMaterials.usageUnit,
+            kitchenStockQty: rawMaterials.kitchenStockQty,
+            avgUnitCostCents: rawMaterials.avgUnitCostCents,
+            isActive: rawMaterials.isActive,
+            isComplete: rawMaterials.isComplete,
+          })
+          .from(rawMaterials)
+          .where(inArray(rawMaterials.id, sortedIds))
+          .orderBy(asc(rawMaterials.id))
+          .for("update")
+      : [];
+
+  const materialById = new Map(
+    materials.map((material) => [material.id, material]),
+  );
+  if (
+    materials.length !== sortedIds.length ||
+    materials.some((material) => !material.isActive || !material.isComplete)
+  ) {
+    throw new ServiceError(
+      "Sebagian bahan baku tidak ditemukan, nonaktif, atau datanya belum lengkap.",
+      400,
+      { materials: "Periksa kembali bahan yang dipilih" },
+    );
+  }
+
+  const lines = input.materials.map((item) => {
+    const material = materialById.get(item.rawMaterialId)!;
+    if (material.kitchenStockQty < item.qtyUsed) {
       throw new ServiceError(
-        "Total biaya bahan batch melebihi batas sistem.",
+        `Stok dapur ${material.name} tidak cukup. Tersedia ${material.kitchenStockQty} ${material.usageUnit}, kebutuhan ${item.qtyUsed} ${material.usageUnit}.`,
+        400,
+        { materials: `Kurangi pemakaian ${material.name} atau minta barang ke gudang` },
+      );
+    }
+
+    const totalCost = Math.round(
+      (item.qtyUsed * material.avgUnitCostCents) / 100,
+    );
+    if (totalCost > PG_INT_MAX) {
+      throw new ServiceError(
+        `Total biaya bahan ${material.name} melebihi batas sistem.`,
         400,
         { materials: "Perkecil jumlah pemakaian bahan" },
       );
     }
 
-    const unitHpp =
-      totalMaterialCost > 0
-        ? Math.round(totalMaterialCost / input.qtyProduced)
-        : product.hpp;
-    const productionDate = productionDateFrom(input.productionDate);
-    const productionDateKey = input.productionDate ?? jakartaDateKey();
+    return {
+      rawMaterialId: material.id,
+      rawMaterialName: material.name,
+      usageUnit: material.usageUnit,
+      qtyUsed: item.qtyUsed,
+      unitCostCents: material.avgUnitCostCents,
+      totalCost,
+      newStockQty: material.kitchenStockQty - item.qtyUsed,
+    };
+  });
 
-    let batch;
-    for (let attempt = 1; ; attempt += 1) {
-      try {
-        // Savepoint agar kode batch yang bentrok bisa dicoba ulang tanpa
-        // membatalkan seluruh transaksi produksi.
-        [batch] = await tx.transaction((savepoint) =>
-          savepoint
-            .insert(productionBatches)
-            .values({
-              batchCode: generateBatchCode(productionDateKey),
-              productId: product.id,
-              productionDate,
-              qtyProduced: input.qtyProduced,
-              qtyRejected: input.qtyRejected,
-              qtyRemaining: input.qtyProduced,
-              totalMaterialCost,
-              unitHpp,
-              note: input.note ?? null,
-              createdById: actorId,
-            })
-            .returning(),
-        );
-        break;
-      } catch (error) {
-        if (
-          attempt < BATCH_CODE_ATTEMPTS &&
-          isUniqueViolation(error, BATCH_CODE_CONSTRAINT)
-        ) {
-          continue;
-        }
-        throw error;
-      }
-    }
+  const totalMaterialCost = lines.reduce(
+    (total, line) => total + line.totalCost,
+    0,
+  );
+  if (totalMaterialCost > PG_INT_MAX) {
+    throw new ServiceError(
+      "Total biaya bahan batch melebihi batas sistem.",
+      400,
+      { materials: "Perkecil jumlah pemakaian bahan" },
+    );
+  }
 
-    if (lines.length > 0) {
-      await tx.insert(productionBatchMaterials).values(
-        lines.map((line) => ({
-          batchId: batch.id,
-          rawMaterialId: line.rawMaterialId,
-          qtyUsed: line.qtyUsed,
-          unitCostCents: line.unitCostCents,
-          totalCost: line.totalCost,
-        })),
+  const unitHpp =
+    totalMaterialCost > 0
+      ? Math.round(totalMaterialCost / input.qtyProduced)
+      : product.hpp;
+  const productionDate = productionDateFrom(input.productionDate);
+  const productionDateKey = input.productionDate ?? jakartaDateKey();
+
+  let batch;
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      // Savepoint agar kode batch yang bentrok bisa dicoba ulang tanpa
+      // membatalkan seluruh transaksi produksi.
+      [batch] = await tx.transaction((savepoint) =>
+        savepoint
+          .insert(productionBatches)
+          .values({
+            batchCode: generateBatchCode(productionDateKey),
+            productId: product.id,
+            productionDate,
+            qtyProduced: input.qtyProduced,
+            qtyRejected: input.qtyRejected,
+            qtyRemaining: input.qtyProduced,
+            totalMaterialCost,
+            unitHpp,
+            note: input.note ?? null,
+            doughBatchId,
+            createdById: actorId,
+          })
+          .returning(),
       );
-
-      for (const line of lines) {
-        await tx
-          .update(rawMaterials)
-          .set({ kitchenStockQty: line.newStockQty, updatedAt: new Date() })
-          .where(eq(rawMaterials.id, line.rawMaterialId));
-
-        await tx.insert(rawMaterialMovements).values({
-          rawMaterialId: line.rawMaterialId,
-          type: "PRODUCTION_USE",
-          location: "KITCHEN",
-          qtyDelta: -line.qtyUsed,
-          balanceAfter: line.newStockQty,
-          unitCostCents: line.unitCostCents,
-          referenceType: "PRODUCTION_BATCH",
-          referenceId: batch.id,
-          note: `Produksi ${batch.batchCode}`,
-          createdById: actorId,
-        });
+      break;
+    } catch (error) {
+      if (
+        attempt < BATCH_CODE_ATTEMPTS &&
+        isUniqueViolation(error, BATCH_CODE_CONSTRAINT)
+      ) {
+        continue;
       }
+      throw error;
     }
+  }
 
-    let updatedHpp: number | null = null;
-    if (totalMaterialCost > 0) {
-      updatedHpp = computeProductMovingAverageHpp(
-        existingKitchenQty,
-        product.hpp,
-        input.qtyProduced,
-        totalMaterialCost,
-      );
-      await tx
-        .update(products)
-        .set({ hpp: updatedHpp, updatedAt: new Date() })
-        .where(eq(products.id, product.id));
-    }
-
-    const items = lines.map((line) => ({
-      rawMaterialId: line.rawMaterialId,
-      rawMaterialName: line.rawMaterialName,
-      usageUnit: line.usageUnit,
-      qtyUsed: line.qtyUsed,
-      unitCostCents: line.unitCostCents,
-      totalCost: line.totalCost,
-    }));
-
-    await recordAudit(
-      {
-        actorId,
-        action: AUDIT_ACTIONS.PRODUCTION_BATCH_CREATE,
-        entityType: AUDIT_ENTITY_TYPES.PRODUCTION_BATCH,
-        entityId: batch.id,
-        reason: "Catat batch produksi harian",
-        before: { hpp: product.hpp },
-        after: {
-          ...batchSnapshot(batch, items),
-          productName: product.name,
-          existingKitchenQty,
-          updatedHpp,
-        },
-      },
-      tx,
+  if (lines.length > 0) {
+    await tx.insert(productionBatchMaterials).values(
+      lines.map((line) => ({
+        batchId: batch.id,
+        rawMaterialId: line.rawMaterialId,
+        qtyUsed: line.qtyUsed,
+        unitCostCents: line.unitCostCents,
+        totalCost: line.totalCost,
+      })),
     );
 
-    return {
-      ...batch,
-      items,
-    };
+    for (const line of lines) {
+      await tx
+        .update(rawMaterials)
+        .set({ kitchenStockQty: line.newStockQty, updatedAt: new Date() })
+        .where(eq(rawMaterials.id, line.rawMaterialId));
+
+      await tx.insert(rawMaterialMovements).values({
+        rawMaterialId: line.rawMaterialId,
+        type: "PRODUCTION_USE",
+        location: "KITCHEN",
+        qtyDelta: -line.qtyUsed,
+        balanceAfter: line.newStockQty,
+        unitCostCents: line.unitCostCents,
+        referenceType: "PRODUCTION_BATCH",
+        referenceId: batch.id,
+        note: `Produksi ${batch.batchCode}`,
+        createdById: actorId,
+      });
+    }
+  }
+
+  let updatedHpp: number | null = null;
+  if (totalMaterialCost > 0) {
+    updatedHpp = computeProductMovingAverageHpp(
+      existingKitchenQty,
+      product.hpp,
+      input.qtyProduced,
+      totalMaterialCost,
+    );
+    await tx
+      .update(products)
+      .set({ hpp: updatedHpp, updatedAt: new Date() })
+      .where(eq(products.id, product.id));
+  }
+
+  const items = lines.map((line) => ({
+    rawMaterialId: line.rawMaterialId,
+    rawMaterialName: line.rawMaterialName,
+    usageUnit: line.usageUnit,
+    qtyUsed: line.qtyUsed,
+    unitCostCents: line.unitCostCents,
+    totalCost: line.totalCost,
+  }));
+
+  await recordAudit(
+    {
+      actorId,
+      action: AUDIT_ACTIONS.PRODUCTION_BATCH_CREATE,
+      entityType: AUDIT_ENTITY_TYPES.PRODUCTION_BATCH,
+      entityId: batch.id,
+      reason: "Catat batch produksi harian",
+      before: { hpp: product.hpp },
+      after: {
+        ...batchSnapshot(batch, items),
+        productName: product.name,
+        existingKitchenQty,
+        updatedHpp,
+      },
+    },
+    tx,
+  );
+
+  return {
+    ...batch,
+    items,
+  };
+}
+
+/**
+ * Catat satu adonan yang dibagi menjadi beberapa menu. Tiap menu menjadi batch
+ * produksi sendiri sehingga FIFO, alokasi, dan retur berjalan seperti biasa;
+ * bahan dibagi menurut jumlah porsi layak jual karena berat porsinya sama.
+ */
+export async function createDoughBatch(input: DoughBatchInput, actorId: string) {
+  return db.transaction(async (tx) => {
+    const [dough] = await tx
+      .select({ id: doughs.id, name: doughs.name, isActive: doughs.isActive })
+      .from(doughs)
+      .where(eq(doughs.id, input.doughId))
+      .for("share")
+      .limit(1);
+    if (!dough || !dough.isActive) {
+      throw new ServiceError("Adonan tidak ditemukan atau nonaktif.", 404, {
+        doughId: "Pilih adonan aktif",
+      });
+    }
+
+    const outputs = [...input.outputs].sort((a, b) =>
+      a.productId < b.productId ? -1 : 1,
+    );
+    const productIds = outputs.map((output) => output.productId);
+    const allowed = await tx
+      .select({ productId: doughProducts.productId })
+      .from(doughProducts)
+      .where(
+        and(
+          eq(doughProducts.doughId, dough.id),
+          inArray(doughProducts.productId, productIds),
+        ),
+      );
+    if (allowed.length !== productIds.length) {
+      throw new ServiceError(
+        `Sebagian menu bukan hasil ${dough.name}. Muat ulang halaman lalu coba lagi.`,
+        409,
+        { outputs: "Periksa menu hasil adonan" },
+      );
+    }
+
+    // Kunci semua produk lalu semua bahan lebih dulu, dengan urutan yang sama
+    // seperti pencatatan biasa, agar dua pencatatan tidak saling menunggu.
+    await tx
+      .select({ id: products.id })
+      .from(products)
+      .where(inArray(products.id, productIds))
+      .orderBy(asc(products.id))
+      .for("update");
+    const materials = await tx
+      .select({
+        id: rawMaterials.id,
+        name: rawMaterials.name,
+        usageUnit: rawMaterials.usageUnit,
+        kitchenStockQty: rawMaterials.kitchenStockQty,
+      })
+      .from(rawMaterials)
+      .where(
+        inArray(
+          rawMaterials.id,
+          input.materials.map((item) => item.rawMaterialId),
+        ),
+      )
+      .orderBy(asc(rawMaterials.id))
+      .for("update");
+    // Cek stok terhadap total adonan supaya pesan menyebut jumlah sebenarnya,
+    // bukan bagian salah satu menu.
+    for (const material of materials) {
+      const used = input.materials.find(
+        (item) => item.rawMaterialId === material.id,
+      )!.qtyUsed;
+      if (used > material.kitchenStockQty) {
+        throw new ServiceError(
+          `Stok dapur ${material.name} tidak cukup. Tersedia ${material.kitchenStockQty} ${material.usageUnit}, kebutuhan ${used} ${material.usageUnit}.`,
+          400,
+          { materials: `Stok dapur ${material.name} tidak cukup` },
+        );
+      }
+    }
+
+    const [doughBatch] = await tx
+      .insert(doughBatches)
+      .values({
+        doughId: dough.id,
+        createdById: actorId,
+      })
+      .returning();
+
+    const portions = outputs.map((output) => output.qtyProduced);
+    const shares = input.materials.map((item) => ({
+      rawMaterialId: item.rawMaterialId,
+      parts: splitByWeight(item.qtyUsed, portions),
+    }));
+
+    const batches = [];
+    for (const [index, output] of outputs.entries()) {
+      batches.push(
+        await insertProductionBatch(
+          tx,
+          {
+            productId: output.productId,
+            productionDate: input.productionDate,
+            qtyProduced: output.qtyProduced,
+            qtyRejected: output.qtyRejected,
+            note: input.note,
+            materials: shares
+              .map((share) => ({
+                rawMaterialId: share.rawMaterialId,
+                qtyUsed: share.parts[index],
+              }))
+              .filter((item) => item.qtyUsed > 0),
+          },
+          actorId,
+          doughBatch.id,
+        ),
+      );
+    }
+
+    return { ...doughBatch, batches };
   });
 }
 
@@ -491,7 +613,9 @@ export async function restoreKitchenBatchQty(
 /**
  * Batalkan batch produksi (ACTIVE → VOID) selama stoknya belum tersentuh
  * distribusi: kembalikan seluruh bahan ke stok, catat jurnal pembalik, dan
- * simpan alasan pada batch + audit log.
+ * simpan alasan pada batch + audit log. Batch hasil adonan dibatalkan bersama
+ * semua menu dari adonan yang sama; bila salah satunya sudah dikirim, semuanya
+ * ditolak.
  */
 export async function voidProductionBatch(
   id: string,
@@ -501,124 +625,154 @@ export async function voidProductionBatch(
   const voidReason = requireReversalReason(input.reason);
 
   return db.transaction(async (tx) => {
-    const [batch] = await tx
-      .select()
+    const [target] = await tx
+      .select({ doughBatchId: productionBatches.doughBatchId })
       .from(productionBatches)
       .where(eq(productionBatches.id, id))
-      .for("update")
       .limit(1);
-
-    if (!batch) {
+    if (!target) {
       throw new ServiceError("Batch produksi tidak ditemukan.", 404);
     }
-    if (batch.status === "VOID") {
-      throw new ServiceError("Batch produksi sudah dibatalkan.", 409, {
-        reason: "Batch ini sudah berstatus VOID",
-      });
+
+    const batches = await tx
+      .select()
+      .from(productionBatches)
+      .where(
+        target.doughBatchId
+          ? or(
+              eq(productionBatches.id, id),
+              eq(productionBatches.doughBatchId, target.doughBatchId),
+            )
+          : eq(productionBatches.id, id),
+      )
+      .orderBy(asc(productionBatches.id))
+      .for("update");
+
+    let result: typeof productionBatches.$inferSelect | undefined;
+    for (const batch of batches) {
+      const voided = await voidLockedBatch(tx, batch, voidReason, actorId);
+      if (batch.id === id) result = voided;
     }
-    if (batch.qtyRemaining < batch.qtyProduced) {
+    return result!;
+  });
+}
+
+async function voidLockedBatch(
+  tx: Transaction,
+  batch: typeof productionBatches.$inferSelect,
+  voidReason: string,
+  actorId: string,
+) {
+  const { id } = batch;
+  if (batch.status === "VOID") {
+    throw new ServiceError("Batch produksi sudah dibatalkan.", 409, {
+      reason: "Batch ini sudah berstatus VOID",
+    });
+  }
+  if (batch.qtyRemaining < batch.qtyProduced) {
+    throw new ServiceError(
+      batch.doughBatchId
+        ? "Sebagian hasil adonan ini sudah dikirim ke cabang, jadi tidak bisa dibatalkan."
+        : "Sebagian stok batch sudah didistribusikan ke cabang dan tidak bisa dibatalkan.",
+      409,
+      {
+        reason:
+          "Stok batch sudah terpakai distribusi. Koreksi lewat penyesuaian stok bila perlu.",
+      },
+    );
+  }
+
+  const items = await tx
+    .select({
+      rawMaterialId: productionBatchMaterials.rawMaterialId,
+      rawMaterialName: rawMaterials.name,
+      usageUnit: rawMaterials.usageUnit,
+      qtyUsed: productionBatchMaterials.qtyUsed,
+      unitCostCents: productionBatchMaterials.unitCostCents,
+      totalCost: productionBatchMaterials.totalCost,
+    })
+    .from(productionBatchMaterials)
+    .innerJoin(
+      rawMaterials,
+      eq(rawMaterials.id, productionBatchMaterials.rawMaterialId),
+    )
+    .where(eq(productionBatchMaterials.batchId, id))
+    .orderBy(asc(productionBatchMaterials.rawMaterialId));
+
+  const materialIds = [
+    ...new Set(items.map((item) => item.rawMaterialId)),
+  ].sort();
+  const materials =
+    materialIds.length > 0
+      ? await tx
+          .select({
+            id: rawMaterials.id,
+            kitchenStockQty: rawMaterials.kitchenStockQty,
+          })
+          .from(rawMaterials)
+          .where(inArray(rawMaterials.id, materialIds))
+          .orderBy(asc(rawMaterials.id))
+          .for("update")
+      : [];
+  const materialById = new Map(
+    materials.map((material) => [material.id, material]),
+  );
+
+  for (const item of items) {
+    const material = materialById.get(item.rawMaterialId);
+    if (!material) {
       throw new ServiceError(
-        "Sebagian stok batch sudah didistribusikan ke cabang dan tidak bisa dibatalkan.",
+        `Bahan ${item.rawMaterialName} tidak ditemukan untuk pembalikan stok.`,
         409,
-        {
-          reason:
-            "Stok batch sudah terpakai distribusi. Koreksi lewat penyesuaian stok bila perlu.",
-        },
       );
     }
+    const balanceAfter = material.kitchenStockQty + item.qtyUsed;
 
-    const items = await tx
-      .select({
-        rawMaterialId: productionBatchMaterials.rawMaterialId,
-        rawMaterialName: rawMaterials.name,
-        usageUnit: rawMaterials.usageUnit,
-        qtyUsed: productionBatchMaterials.qtyUsed,
-        unitCostCents: productionBatchMaterials.unitCostCents,
-        totalCost: productionBatchMaterials.totalCost,
-      })
-      .from(productionBatchMaterials)
-      .innerJoin(
-        rawMaterials,
-        eq(rawMaterials.id, productionBatchMaterials.rawMaterialId),
-      )
-      .where(eq(productionBatchMaterials.batchId, id))
-      .orderBy(asc(productionBatchMaterials.rawMaterialId));
+    await tx
+      .update(rawMaterials)
+      .set({ kitchenStockQty: balanceAfter, updatedAt: new Date() })
+      .where(eq(rawMaterials.id, item.rawMaterialId));
 
-    const materialIds = [
-      ...new Set(items.map((item) => item.rawMaterialId)),
-    ].sort();
-    const materials =
-      materialIds.length > 0
-        ? await tx
-            .select({
-              id: rawMaterials.id,
-              kitchenStockQty: rawMaterials.kitchenStockQty,
-            })
-            .from(rawMaterials)
-            .where(inArray(rawMaterials.id, materialIds))
-            .orderBy(asc(rawMaterials.id))
-            .for("update")
-        : [];
-    const materialById = new Map(
-      materials.map((material) => [material.id, material]),
-    );
+    await tx.insert(rawMaterialMovements).values({
+      rawMaterialId: item.rawMaterialId,
+      type: "PRODUCTION_VOID",
+      location: "KITCHEN",
+      qtyDelta: item.qtyUsed,
+      balanceAfter,
+      unitCostCents: item.unitCostCents,
+      referenceType: "PRODUCTION_BATCH",
+      referenceId: id,
+      note: voidReason,
+      createdById: actorId,
+    });
+  }
 
-    for (const item of items) {
-      const material = materialById.get(item.rawMaterialId);
-      if (!material) {
-        throw new ServiceError(
-          `Bahan ${item.rawMaterialName} tidak ditemukan untuk pembalikan stok.`,
-          409,
-        );
-      }
-      const balanceAfter = material.kitchenStockQty + item.qtyUsed;
+  const voidedAt = new Date();
+  const [voided] = await tx
+    .update(productionBatches)
+    .set({
+      status: "VOID",
+      qtyRemaining: 0,
+      voidedAt,
+      voidedById: actorId,
+      voidReason,
+      updatedAt: voidedAt,
+    })
+    .where(eq(productionBatches.id, id))
+    .returning();
 
-      await tx
-        .update(rawMaterials)
-        .set({ kitchenStockQty: balanceAfter, updatedAt: new Date() })
-        .where(eq(rawMaterials.id, item.rawMaterialId));
+  await recordAudit(
+    {
+      actorId,
+      action: AUDIT_ACTIONS.PRODUCTION_BATCH_VOID,
+      entityType: AUDIT_ENTITY_TYPES.PRODUCTION_BATCH,
+      entityId: id,
+      reason: voidReason,
+      before: batchSnapshot(batch, items),
+      after: batchSnapshot(voided, items),
+    },
+    tx,
+  );
 
-      await tx.insert(rawMaterialMovements).values({
-        rawMaterialId: item.rawMaterialId,
-        type: "PRODUCTION_VOID",
-        location: "KITCHEN",
-        qtyDelta: item.qtyUsed,
-        balanceAfter,
-        unitCostCents: item.unitCostCents,
-        referenceType: "PRODUCTION_BATCH",
-        referenceId: id,
-        note: voidReason,
-        createdById: actorId,
-      });
-    }
-
-    const voidedAt = new Date();
-    const [voided] = await tx
-      .update(productionBatches)
-      .set({
-        status: "VOID",
-        qtyRemaining: 0,
-        voidedAt,
-        voidedById: actorId,
-        voidReason,
-        updatedAt: voidedAt,
-      })
-      .where(eq(productionBatches.id, id))
-      .returning();
-
-    await recordAudit(
-      {
-        actorId,
-        action: AUDIT_ACTIONS.PRODUCTION_BATCH_VOID,
-        entityType: AUDIT_ENTITY_TYPES.PRODUCTION_BATCH,
-        entityId: id,
-        reason: voidReason,
-        before: batchSnapshot(batch, items),
-        after: batchSnapshot(voided, items),
-      },
-      tx,
-    );
-
-    return voided;
-  });
+  return voided;
 }

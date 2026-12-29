@@ -68,7 +68,7 @@ function entityHref(entityType: string, entityId: string) {
   if (entityType === "RAW_MATERIAL_PURCHASE") {
     return "/admin/produksi/pembelian";
   }
-  if (entityType === "PRODUCT_RECIPE") return "/admin/produksi/resep";
+  if (entityType === "DOUGH") return "/admin/produksi/adonan";
   if (entityType === "PRODUCTION_BATCH") return "/produksi";
   return null;
 }

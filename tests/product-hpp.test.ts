@@ -57,7 +57,8 @@ test("productUpdateSchema validation rejects invalid HPP", () => {
 
   const omitted = productUpdateSchema.safeParse(update);
   assert.equal(omitted.success, true);
-  if (omitted.success) assert.equal(omitted.data.hpp, 0);
+  // Tidak dikirim berarti HPP lama dipertahankan, bukan menjadi nol.
+  if (omitted.success) assert.equal(omitted.data.hpp, undefined);
 
   assert.equal(
     productUpdateSchema.safeParse({ ...update, hpp: -100 }).success,

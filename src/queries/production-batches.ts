@@ -7,6 +7,7 @@ import {
   inArray,
   isNull,
   lte,
+  ne,
   or,
   sql,
   type SQL,
@@ -15,8 +16,8 @@ import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/db";
 import {
   businessUnits,
-  productRecipeItems,
-  productRecipes,
+  doughBatches,
+  doughs,
   productionBatchMaterials,
   productionBatches,
   products,
@@ -82,6 +83,11 @@ export type ProductionBatchRow = {
   voidedAt: string | null;
   voidReason: string | null;
   createdAt: string;
+  /** Terisi bila batch ini hasil pembagian adonan. */
+  doughBatchId: string | null;
+  doughName: string | null;
+  /** Total porsi semua menu dari adonan yang sama. */
+  doughPortions: number | null;
   items: ProductionBatchMaterialRow[];
 };
 
@@ -188,16 +194,29 @@ export async function listProductionBatches(
         createdByName: createdBy.name,
         voidedByName: voidedBy.name,
         createdAt: productionBatches.createdAt,
+        doughBatchId: productionBatches.doughBatchId,
+        doughName: doughs.name,
+        doughPortions: sql<number | null>`(
+          select sum(sibling.qty_produced)::int
+          from production_batches sibling
+          where sibling.dough_batch_id = ${doughBatches.id}
+        )`,
       })
       .from(productionBatches)
       .innerJoin(products, eq(products.id, productionBatches.productId))
       .leftJoin(businessUnits, eq(businessUnits.id, products.businessUnitId))
+      .leftJoin(
+        doughBatches,
+        eq(doughBatches.id, productionBatches.doughBatchId),
+      )
+      .leftJoin(doughs, eq(doughs.id, doughBatches.doughId))
       .leftJoin(createdBy, eq(createdBy.id, productionBatches.createdById))
       .leftJoin(voidedBy, eq(voidedBy.id, productionBatches.voidedById))
       .where(where)
       .orderBy(
         desc(productionBatches.productionDate),
         desc(productionBatches.createdAt),
+        asc(productionBatches.id),
       )
       .limit(pageSize)
       .offset(offset),
@@ -404,22 +423,11 @@ export async function getKitchenStockSummary(filters: {
   );
 }
 
-export type ProductionFormRecipeItem = {
-  rawMaterialId: string;
-  rawMaterialName: string;
-  usageUnit: string;
-  qtyRequired: number;
-};
-
 export type ProductionFormProduct = {
   id: string;
   name: string;
   businessUnitId: string | null;
   businessUnitName: string | null;
-  recipe: {
-    batchYield: number;
-    items: ProductionFormRecipeItem[];
-  } | null;
 };
 
 export type ProductionFormMaterial = {
@@ -430,13 +438,15 @@ export type ProductionFormMaterial = {
   conversionFactor: number;
   /** Stok yang sudah ada di dapur, bukan stok gudang. */
   stockQty: number;
+  /** `null` bila user tidak boleh melihat biaya. */
+  avgUnitCostCents: number | null;
 };
 
 /**
- * Opsi form produksi tanpa nominal biaya/HPP: produk aktif + resep (yield &
- * kebutuhan bahan) dan stok bahan terkini. Aman dipakai `STAFF_PRODUKSI`.
+ * Opsi form produksi; biaya hanya diisi bila `includeCosts`: produk aktif dan
+ * stok bahan terkini. Aman dipakai `STAFF_PRODUKSI`.
  */
-export async function getProductionFormOptions() {
+export async function getProductionFormOptions({ includeCosts = false } = {}) {
   const [productRows, materialRows] = await Promise.all([
     db
       .select({
@@ -444,12 +454,9 @@ export async function getProductionFormOptions() {
         name: products.name,
         businessUnitId: products.businessUnitId,
         businessUnitName: businessUnits.name,
-        recipeId: productRecipes.id,
-        batchYield: productRecipes.batchYield,
       })
       .from(products)
       .leftJoin(businessUnits, eq(businessUnits.id, products.businessUnitId))
-      .leftJoin(productRecipes, eq(productRecipes.productId, products.id))
       .where(eq(products.isActive, true))
       .orderBy(asc(products.name)),
     db
@@ -460,63 +467,27 @@ export async function getProductionFormOptions() {
         purchaseUnit: rawMaterials.purchaseUnit,
         conversionFactor: rawMaterials.conversionFactor,
         stockQty: rawMaterials.kitchenStockQty,
+        avgUnitCostCents: rawMaterials.avgUnitCostCents,
       })
       .from(rawMaterials)
       .where(
-        and(eq(rawMaterials.isActive, true), eq(rawMaterials.isComplete, true)),
+        and(
+          eq(rawMaterials.isActive, true),
+          eq(rawMaterials.isComplete, true),
+          // Barang khusus gerobak tidak pernah masuk stok dapur.
+          ne(rawMaterials.usedIn, "OUTLET"),
+        ),
       )
       .orderBy(asc(rawMaterials.name)),
   ]);
 
-  const recipeIds = productRows
-    .map((row) => row.recipeId)
-    .filter((id): id is string => Boolean(id));
-
-  const itemsByRecipe = new Map<string, ProductionFormRecipeItem[]>();
-  if (recipeIds.length > 0) {
-    const itemRows = await db
-      .select({
-        recipeId: productRecipeItems.recipeId,
-        rawMaterialId: productRecipeItems.rawMaterialId,
-        rawMaterialName: rawMaterials.name,
-        usageUnit: rawMaterials.usageUnit,
-        qtyRequired: productRecipeItems.qtyRequired,
-      })
-      .from(productRecipeItems)
-      .innerJoin(
-        rawMaterials,
-        eq(rawMaterials.id, productRecipeItems.rawMaterialId),
-      )
-      .where(inArray(productRecipeItems.recipeId, recipeIds))
-      .orderBy(asc(rawMaterials.name));
-
-    for (const item of itemRows) {
-      const list = itemsByRecipe.get(item.recipeId) ?? [];
-      list.push({
-        rawMaterialId: item.rawMaterialId,
-        rawMaterialName: item.rawMaterialName,
-        usageUnit: item.usageUnit,
-        qtyRequired: item.qtyRequired,
-      });
-      itemsByRecipe.set(item.recipeId, list);
-    }
-  }
-
   return {
-    products: productRows.map(
-      (row): ProductionFormProduct => ({
-        id: row.id,
-        name: row.name,
-        businessUnitId: row.businessUnitId,
-        businessUnitName: row.businessUnitName,
-        recipe: row.recipeId
-          ? {
-              batchYield: row.batchYield ?? 1,
-              items: itemsByRecipe.get(row.recipeId) ?? [],
-            }
-          : null,
+    products: productRows as ProductionFormProduct[],
+    materials: materialRows.map(
+      (row): ProductionFormMaterial => ({
+        ...row,
+        avgUnitCostCents: includeCosts ? row.avgUnitCostCents : null,
       }),
     ),
-    materials: materialRows as ProductionFormMaterial[],
   };
 }

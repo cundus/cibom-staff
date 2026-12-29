@@ -3,6 +3,7 @@ import { requirePermission } from "@/lib/auth";
 import { jakartaDateKey } from "@/lib/format";
 import { hasPermission } from "@/lib/permissions";
 import { addDays } from "@/lib/report-filters";
+import { listDoughs } from "@/queries/doughs";
 import { getProductionOverview } from "@/queries/production";
 import { getCachedBusinessUnits } from "@/queries/master-cache";
 import {
@@ -39,6 +40,7 @@ export default async function ProductionPage() {
     initialKitchenStock,
     initialTodaySummary,
     formOptions,
+    doughs,
     businessUnits,
   ] = await Promise.all([
     getProductionOverview(),
@@ -52,7 +54,8 @@ export default async function ProductionPage() {
     }),
     getKitchenStockSummary(),
     getProductionDailySummary(today),
-    getProductionFormOptions(),
+    getProductionFormOptions({ includeCosts: canViewCosts }),
+    listDoughs({ onlyActive: true }),
     getCachedBusinessUnits(),
   ]);
 
@@ -63,6 +66,7 @@ export default async function ProductionPage() {
       initialKitchenStock={initialKitchenStock}
       initialTodaySummary={initialTodaySummary}
       formOptions={formOptions}
+      doughs={doughs.filter((dough) => dough.products.length > 0)}
       businessUnits={businessUnits}
       canOperate={canOperate}
       canViewCosts={canViewCosts}

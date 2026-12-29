@@ -12,7 +12,6 @@ import {
   listKitchenRequestHistory,
   listPendingKitchenRequests,
 } from "@/queries/kitchen-requests";
-import { getProductionFormOptions } from "@/queries/production-batches";
 
 export const metadata: Metadata = {
   title: "Minta barang",
@@ -34,13 +33,12 @@ export default async function KitchenRequestPage({
     "production:operate",
     user.permissions,
   );
-  const [pendingRequests, history, materials, options] = await Promise.all([
+  const [pendingRequests, history, materials] = await Promise.all([
     listPendingKitchenRequests(),
     listKitchenRequestHistory(tableState, {
       status: activeHistoryFilter.value ?? undefined,
     }),
     listKitchenMaterials(),
-    getProductionFormOptions(),
   ]);
 
   const historyContent = (
@@ -64,7 +62,6 @@ export default async function KitchenRequestPage({
       activeTab={activeTab}
       tabHrefs={tabHrefs}
       materials={materials}
-      products={options.products}
       canOperate={canOperate}
     />
   );
