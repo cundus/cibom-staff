@@ -42,8 +42,7 @@ import {
 import { MaterialQtyEditor } from "@/components/material-qty-editor";
 import { PaymentMethodChangeBadge } from "@/components/payment-method-change-badge";
 import { ProofUploadInput } from "@/components/proof-upload-input";
-import { countedExpenseTotal, ShiftExpenses } from "@/components/shift-expenses";
-import { calculateExpectedCash } from "@/lib/shift-cash";
+import { ShiftExpenses } from "@/components/shift-expenses";
 import {
   calculatePaymentFee,
   cashPartOf,
@@ -73,7 +72,7 @@ import { apiRequest } from "@/lib/client-api";
 import type {
   ActivePaymentMethodOption,
   ExpenseCategoryOption,
-  OpenShiftData,
+  CashierShift,
   PendingRestock,
 } from "@/queries";
 import {
@@ -86,8 +85,8 @@ import { formatOutletQty, outletUnit } from "@/lib/inventory";
 import type { OutletMaterial } from "@/queries/outlet-requests";
 import { LeaveShiftButton } from "./leave-shift-button";
 
-type StockItem = OpenShiftData["stock"][number];
-type ShiftTransaction = OpenShiftData["recentTransactions"][number];
+type StockItem = CashierShift["stock"][number];
+type ShiftTransaction = CashierShift["recentTransactions"][number];
 
 type RestockProduct = {
   id: string;
@@ -172,7 +171,7 @@ export function PosScreen({
   products: restockProducts,
   materials: restockMaterials,
 }: {
-  initialShift: OpenShiftData;
+  initialShift: CashierShift;
   /** Penanda isi shift saat halaman dimuat (`getActiveShiftVersion`). */
   version: string | null;
   staffId: string;
@@ -391,8 +390,6 @@ export function PosScreen({
     (sum, item) => sum + item.quantity * item.unitPrice,
     0,
   );
-  const totalExpenses = countedExpenseTotal(expenses);
-  const expectedCash = calculateExpectedCash(initialShift.openingCash, totals.totalCashSales, totalExpenses);
 
   function addToCart(item: StockItem) {
     if (item.remaining <= 0) {
@@ -717,11 +714,6 @@ export function PosScreen({
 
     setTotals((previous) => ({
       ...previous,
-      totalSales: previous.totalSales + sale.transaction.total,
-      totalCashSales:
-        previous.totalCashSales + cashPartOf(sale.transaction),
-      totalQrisSales:
-        previous.totalQrisSales + nonCashPartOf(sale.transaction),
       totalTransactions: previous.totalTransactions + 1,
       totalItemsSold:
         previous.totalItemsSold +
@@ -757,7 +749,6 @@ export function PosScreen({
           : transaction,
       ),
     );
-    setTotals((previous) => ({ ...previous, ...result.totals }));
   }
 
   function receiveKey(allocationId: string, productId: string) {
@@ -996,14 +987,6 @@ export function PosScreen({
               <div className="mr-2 hidden items-center gap-5 border-r border-line pr-5 xl:flex">
                 <div>
                   <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-                    Omzet shift
-                  </p>
-                  <p className="mt-0.5 text-[15px] font-bold text-ink">
-                    {formatRupiah(totals.totalSales)}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
                     Transaksi
                   </p>
                   <p className="mt-0.5 text-[15px] font-bold text-ink">
@@ -1064,9 +1047,8 @@ export function PosScreen({
           </div>
 
           <div className="no-scrollbar -mx-3 flex items-center gap-4 overflow-x-auto border-t border-line/60 px-3 py-2 sm:-mx-6 sm:px-6 lg:hidden">
-            <MobileStat label="Omzet" value={formatRupiah(totals.totalSales)} />
             <MobileStat label="Transaksi" value={`${totals.totalTransactions}×`} />
-            <MobileStat label="Kas seharusnya" value={formatRupiah(expectedCash)} />
+            <MobileStat label="Item terjual" value={`${totals.totalItemsSold}`} />
             <MobileStat label="Dibuka" value={formatTime(initialShift.openedAt)} />
           </div>
         </div>
@@ -2055,7 +2037,7 @@ export function PosScreen({
         open={historyOpen}
         onClose={() => setHistoryOpen(false)}
         title="Transaksi shift ini"
-        description={`${totals.totalTransactions} transaksi · ${formatRupiah(totals.totalSales)}`}
+        description={`${totals.totalTransactions} transaksi`}
         size="md"
       >
         {recentTransactions.length > 0 ? (
@@ -2627,12 +2609,11 @@ export function PosScreen({
           </span>
           <div>
             <p className="text-sm font-bold text-ink">
-              Ringkasan akan otomatis dihitung
+              Hitung uang tunai apa adanya
             </p>
             <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-              Sistem akan menghitung omzet, jumlah transaksi, dan kas
-              seharusnya. Kamu tinggal memasukkan uang fisik yang ada di
-              gerobak.
+              Tulis jumlah uang fisik yang ada di gerobak. Omzet dan hasil
+              cocok, kurang, atau lebih tampil setelah shift ditutup.
             </p>
           </div>
         </div>
@@ -2658,12 +2639,6 @@ export function PosScreen({
             dibayar. Pesanan ditunda tidak akan tercatat sebagai penjualan.
           </div>
         ) : null}
-        <div className="mt-3 flex items-center justify-between rounded-xl border border-line px-3 py-2.5 text-sm">
-          <span className="text-muted-foreground">Omzet sementara</span>
-          <span className="font-bold text-ink">
-            {formatRupiah(totals.totalSales)}
-          </span>
-        </div>
       </Modal>
     </div>
   );

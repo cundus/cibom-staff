@@ -26,16 +26,6 @@ const STATUS_BADGE = {
   CANCELLED: { label: "Dibatalkan", tone: "danger" },
 } as const;
 
-/** Total pengeluaran yang mengurangi kas di laci (tanpa yang ditolak/dibatalkan). */
-export function countedExpenseTotal(expenses: ShiftExpense[]) {
-  return expenses
-    .filter(
-      (expense) =>
-        expense.status !== "REJECTED" && expense.status !== "CANCELLED",
-    )
-    .reduce((sum, expense) => sum + expense.amount, 0);
-}
-
 export function ShiftExpenses({
   expenses,
   shiftId,

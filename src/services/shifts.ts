@@ -213,7 +213,8 @@ async function openShiftFromAllocation(
     .values({
       staffId,
       branchId,
-      openingCash: input.openingCash,
+      // Tidak ada modal kas harian (keputusan pemilik 29 Des 2026).
+      openingCash: 0,
       status: "OPEN",
       isFallbackAllocation: false,
     })
@@ -367,7 +368,8 @@ export async function openShift(staffId: string, input: OpenShiftInput) {
         .values({
           staffId,
           branchId,
-          openingCash: input.openingCash,
+          // Tidak ada modal kas harian (keputusan pemilik 29 Des 2026).
+      openingCash: 0,
           status: "OPEN",
           isFallbackAllocation: true,
         })

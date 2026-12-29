@@ -105,8 +105,7 @@ export default async function HistoryPage() {
               Shift sedang berjalan
             </p>
             <p className="mt-0.5 truncate text-sm font-bold text-ink">
-              {activeShift.branchName} ·{" "}
-              {formatRupiah(activeShift.totalSales)}
+              {activeShift.branchName}
             </p>
           </div>
           <span className="flex shrink-0 items-center gap-1 text-xs font-bold text-brand">

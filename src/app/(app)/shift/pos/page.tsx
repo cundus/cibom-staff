@@ -6,6 +6,7 @@ import {
   getActiveShiftVersion,
   getLastClosedShift,
   getPendingRestocksForShift,
+  toCashierShift,
 } from "@/queries";
 import {
   getCachedExpenseCategories,
@@ -50,7 +51,7 @@ export default async function PosPage() {
 
   return (
     <PosScreen
-      initialShift={activeShift}
+      initialShift={toCashierShift(activeShift)}
       version={version}
       staffId={user.id}
       expenseCategories={expenseCategories}

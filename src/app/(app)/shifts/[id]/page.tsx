@@ -132,6 +132,9 @@ export default async function ShiftDetailPage({
   const isClosed = shift.status === "CLOSED";
   const isCancelled = shift.status === "CANCELLED";
   const difference = shift.cashDifference ?? 0;
+  // Selama shift berjalan, staff tidak melihat angka yang bisa dipakai menebak
+  // kas seharusnya; hasilnya baru tampil setelah shift ditutup.
+  const hideMoney = shift.status === "OPEN" && !canViewAllShifts;
   const finalObligation =
     calculateExpectedCash(
       shift.openingCash,
@@ -224,6 +227,32 @@ export default async function ShiftDetailPage({
             </p>
           </div>
         </div>
+      ) : null}
+
+      {justClosed && isClosed ? (
+        <section
+          className={`rounded-2xl border px-4 py-4 sm:px-5 ${
+            difference === 0
+              ? "border-leaf/15 bg-leaf-soft text-leaf"
+              : difference > 0
+                ? "border-sun/30 bg-sun-soft text-[#81631b]"
+                : "border-berry/15 bg-berry-soft text-berry"
+          }`}
+        >
+          <p className="text-sm font-bold">Hasil hitungan kas</p>
+          <p className="mt-1 font-display text-2xl font-extrabold">
+            {difference === 0
+              ? "Uang cocok"
+              : difference > 0
+                ? `Uang lebih ${formatRupiah(difference)}`
+                : `Uang kurang ${formatRupiah(-difference)}`}
+          </p>
+          <p className="mt-1.5 text-sm leading-relaxed">
+            Kamu menulis {formatRupiah(shift.closingCash ?? 0)}, seharusnya{" "}
+            {formatRupiah(shift.expectedCash ?? 0)}. Jumlah ini sudah terkunci.
+            {difference === 0 ? "" : " Bila ada yang keliru, hubungi admin."}
+          </p>
+        </section>
       ) : null}
 
       {shift.forceClosedAt ? (
@@ -413,9 +442,15 @@ export default async function ShiftDetailPage({
                   {shift.closedAt ? formatTime(shift.closedAt) : "sekarang"}
                 </span>
               </div>
-              <p className="mt-2 font-display text-[clamp(2.4rem,6vw,3.4rem)] leading-none font-extrabold tracking-[-0.035em]">
-                {formatRupiah(shift.totals.totalSales)}
-              </p>
+              {hideMoney ? (
+                <p className="mt-2 text-sm leading-relaxed text-white/70">
+                  Omzet dan hitungan kas tampil setelah shift ditutup.
+                </p>
+              ) : (
+                <p className="mt-2 font-display text-[clamp(2.4rem,6vw,3.4rem)] leading-none font-extrabold tracking-[-0.035em]">
+                  {formatRupiah(shift.totals.totalSales)}
+                </p>
+              )}
               <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
                 <div className="rounded-xl border border-white/10 bg-white/[0.06] px-3 py-2.5">
                   <p className="text-xs text-white/40">Transaksi</p>
@@ -432,13 +467,13 @@ export default async function ShiftDetailPage({
                 <div className="rounded-xl border border-white/10 bg-white/[0.06] px-3 py-2.5">
                   <p className="text-xs text-white/40">Tunai</p>
                   <p className="mt-0.5 truncate text-sm font-bold">
-                    {formatRupiah(shift.totals.totalCashSales)}
+                    {hideMoney ? "—" : formatRupiah(shift.totals.totalCashSales)}
                   </p>
                 </div>
                 <div className="rounded-xl border border-white/10 bg-white/[0.06] px-3 py-2.5">
                   <p className="text-xs text-white/40">QRIS</p>
                   <p className="mt-0.5 truncate text-sm font-bold">
-                    {formatRupiah(shift.totals.totalQrisSales)}
+                    {hideMoney ? "—" : formatRupiah(shift.totals.totalQrisSales)}
                   </p>
                 </div>
               </div>
@@ -458,7 +493,7 @@ export default async function ShiftDetailPage({
           <section className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-3">
             <MiniStat
               label="Omzet"
-              value={formatRupiah(shift.totals.totalSales)}
+              value={hideMoney ? "—" : formatRupiah(shift.totals.totalSales)}
               icon={<ReceiptText className="size-3.5" />}
             />
             <MiniStat
@@ -515,17 +550,19 @@ export default async function ShiftDetailPage({
                         </p>
                       </div>
                     </div>
-                    <div className="shrink-0 text-right">
-                      <p className="text-sm font-bold text-ink">
-                        {formatRupiah(member.totalSales)}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        Tunai {formatRupiah(member.totalCashSales)}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        QRIS {formatRupiah(member.totalQrisSales)}
-                      </p>
-                    </div>
+                    {hideMoney ? null : (
+                      <div className="shrink-0 text-right">
+                        <p className="text-sm font-bold text-ink">
+                          {formatRupiah(member.totalSales)}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          Tunai {formatRupiah(member.totalCashSales)}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          QRIS {formatRupiah(member.totalQrisSales)}
+                        </p>
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
@@ -728,30 +765,36 @@ export default async function ShiftDetailPage({
               Rekonsiliasi kas
             </h2>
             <div className="mt-3.5 space-y-3">
-              <Row
-                label="Modal awal"
-                value={formatRupiah(shift.openingCash)}
-                icon={<Wallet className="size-3.5" />}
-              />
-              <Row
-                label="Penjualan tunai"
-                value={`+ ${formatRupiah(shift.totals.totalCashSales)}`}
-                icon={<Banknote className="size-3.5" />}
-              />
+              {shift.openingCash > 0 ? (
+                <Row
+                  label="Modal awal"
+                  value={formatRupiah(shift.openingCash)}
+                  icon={<Wallet className="size-3.5" />}
+                />
+              ) : null}
+              {hideMoney ? null : (
+                <Row
+                  label="Penjualan tunai"
+                  value={`+ ${formatRupiah(shift.totals.totalCashSales)}`}
+                  icon={<Banknote className="size-3.5" />}
+                />
+              )}
               <Row label="Pengeluaran tunai" value={`− ${formatRupiah(shift.totals.totalExpenses)}`} icon={<Wallet className="size-3.5" />} />
               {shift.totals.pendingExpenses > 0 ? (
                 <p className="rounded-xl bg-sun-soft px-3 py-2 text-sm text-[#8a6107]">
                   {formatRupiah(shift.totals.pendingExpenses)} pengeluaran menunggu persetujuan.
                 </p>
               ) : null}
-              <div className="flex items-center justify-between border-t border-dashed border-line pt-3">
-                <span className="text-sm font-semibold text-ink">
-                  Kas seharusnya
-                </span>
-                <span className="font-display text-base font-bold text-ink">
-                  {formatRupiah(shift.expectedCash ?? 0)}
-                </span>
-              </div>
+              {hideMoney ? null : (
+                <div className="flex items-center justify-between border-t border-dashed border-line pt-3">
+                  <span className="text-sm font-semibold text-ink">
+                    Kas seharusnya
+                  </span>
+                  <span className="font-display text-base font-bold text-ink">
+                    {formatRupiah(shift.expectedCash ?? 0)}
+                  </span>
+                </div>
+              )}
               {isClosed ? (
                 <>
                   <Row
@@ -942,12 +985,14 @@ export default async function ShiftDetailPage({
                   Uang fisik belum dihitung. Lakukan saat menutup shift.
                 </div>
               )}
-              <Row
-                label="Penjualan QRIS"
-                value={formatRupiah(shift.totals.totalQrisSales)}
-                icon={<QrCode className="size-3.5" />}
-                muted
-              />
+              {hideMoney ? null : (
+                <Row
+                  label="Penjualan QRIS"
+                  value={formatRupiah(shift.totals.totalQrisSales)}
+                  icon={<QrCode className="size-3.5" />}
+                  muted
+                />
+              )}
             </div>
 
             {shift.notes ? (

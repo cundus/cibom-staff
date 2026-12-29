@@ -552,8 +552,12 @@ function LiveShiftCard({
           <span suppressHydrationWarning>
             Durasi {shiftDuration(shift.openedAt)}
           </span>
-          <span className="size-1 rounded-full bg-[#cdbcaa]" />
-          <span>Modal {formatRupiah(shift.openingCash)}</span>
+          {shift.openingCash > 0 ? (
+            <>
+              <span className="size-1 rounded-full bg-[#cdbcaa]" />
+              <span>Modal {formatRupiah(shift.openingCash)}</span>
+            </>
+          ) : null}
         </div>
 
         <div className="mt-2.5 flex flex-wrap gap-1.5">

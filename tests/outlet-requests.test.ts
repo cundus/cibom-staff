@@ -190,7 +190,6 @@ test("permintaan gerobak dari tutup shift sampai barang diterima", async (t) => 
   const openManual = (branchId = branch.id) =>
     openShift(staff.id, {
       branchId,
-      openingCash: 0,
       items: [{ productId: product.id, openingStock: 10 }],
     });
   const ask = {
@@ -328,7 +327,6 @@ test("permintaan gerobak dari tutup shift sampai barang diterima", async (t) => 
     await assert.rejects(
       openShift(staff.id, {
         branchId: otherBranch.id,
-        openingCash: 0,
         items: [{ productId: product.id, openingStock: 10 }],
         deliveries: [short],
       }),
@@ -339,7 +337,6 @@ test("permintaan gerobak dari tutup shift sampai barang diterima", async (t) => 
     )!;
     const secondShift = await openShift(staff.id, {
       allocationId: pendingAllocation.id,
-      openingCash: 0,
       deliveries: [short],
     });
     const [shiftStock] = await db
@@ -398,7 +395,6 @@ test("permintaan gerobak dari tutup shift sampai barang diterima", async (t) => 
       allocationId: (await allocations()).find(
         (row) => row.status === "PENDING",
       )!.id,
-      openingCash: 0,
     });
     assert.equal((await latest()).status, "RECEIVED");
 

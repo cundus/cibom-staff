@@ -383,6 +383,33 @@ export type OpenShiftData = {
   expenses: ShiftExpense[];
 };
 
+/**
+ * Data shift untuk layar kasir, tanpa angka uang yang bisa dipakai menebak kas
+ * seharusnya: staff menulis uang tunai di akhir shift tanpa contekan.
+ */
+export type CashierShift = Omit<
+  OpenShiftData,
+  "openingCash" | "expectedCash" | "activityKey" | "totals"
+> & { totals: Pick<ShiftTotals, "totalTransactions" | "totalItemsSold"> };
+
+export function toCashierShift(shift: OpenShiftData): CashierShift {
+  return {
+    id: shift.id,
+    status: shift.status,
+    openedAt: shift.openedAt,
+    branch: shift.branch,
+    staff: shift.staff,
+    members: shift.members,
+    totals: {
+      totalTransactions: shift.totals.totalTransactions,
+      totalItemsSold: shift.totals.totalItemsSold,
+    },
+    stock: shift.stock,
+    recentTransactions: shift.recentTransactions,
+    expenses: shift.expenses,
+  };
+}
+
 /** Shift OPEN yang sedang dijaga staff ini; cukup untuk redirect. */
 export async function getActiveShiftId(
   staffId: string,
@@ -395,15 +422,11 @@ export async function getActiveShiftId(
   return row?.id ?? null;
 }
 
-/** Nama cabang dan omzet shift yang sedang dijaga, untuk halaman riwayat. */
+/** Nama cabang shift yang sedang dijaga, untuk halaman riwayat. */
 export async function getActiveShiftSummary(staffId: string) {
   const [row] = await db
     .select({
       branchName: branches.name,
-      totalSales:
-        sql<number>`(select coalesce(sum(${transactions.total}), 0) from ${transactions} where ${transactions.shiftId} = ${shifts.id} and ${countedTransaction})`.mapWith(
-          Number,
-        ),
     })
     .from(shifts)
     .innerJoin(branches, eq(branches.id, shifts.branchId))

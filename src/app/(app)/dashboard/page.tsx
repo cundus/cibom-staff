@@ -14,7 +14,6 @@ import {
   Sparkles,
   Store,
   TrendingUp,
-  Wallet,
 } from "lucide-react";
 import { IncomingDeliveryCard } from "@/components/outlet-delivery-check";
 import { paymentLabel } from "@/components/payment-kind-badge";
@@ -125,15 +124,6 @@ export default async function DashboardPage() {
                 </div>
               </div>
 
-              <div className="mt-6">
-                <p className="text-xs font-medium tracking-[0.06em] text-white/60 uppercase">
-                  Omzet shift ini
-                </p>
-                <p className="mt-1 font-display text-[clamp(2.3rem,6vw,3.4rem)] leading-none font-extrabold tracking-[-0.035em] text-white">
-                  {formatRupiah(activeShift.totals.totalSales)}
-                </p>
-              </div>
-
               <div className="mt-6 flex flex-col gap-2.5 sm:flex-row">
                 <Link
                   href="/shift/pos"
@@ -161,7 +151,7 @@ export default async function DashboardPage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-2 sm:gap-3 lg:grid-cols-1">
+            <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-1">
               {[
                 {
                   icon: ReceiptText,
@@ -174,12 +164,6 @@ export default async function DashboardPage() {
                   label: "Produk terjual",
                   value: `${activeShift.totals.totalItemsSold}`,
                   sub: "item keluar",
-                },
-                {
-                  icon: Wallet,
-                  label: "Kas seharusnya",
-                  value: formatRupiah(activeShift.expectedCash),
-                  sub: "modal + tunai",
                 },
               ].map((item) => (
                 <div
@@ -219,7 +203,7 @@ export default async function DashboardPage() {
                 <br className="hidden sm:block" /> Buka shift dulu, yuk.
               </h2>
               <p className="mt-2.5 max-w-md text-sm leading-relaxed text-[#7e6756]">
-                Isi cabang, modal kas, dan stok hari ini. Setelah itu kamu
+                Isi cabang dan stok hari ini. Setelah itu kamu
                 langsung bisa mencatat transaksi dari HP.
               </p>
               <div className="mt-5 flex flex-col gap-2.5 sm:flex-row sm:items-center">
@@ -248,7 +232,7 @@ export default async function DashboardPage() {
                       <p className="text-xs font-bold text-ink">
                         Buka shift
                       </p>
-                      <p className="text-xs text-muted-foreground">3 langkah singkat</p>
+                      <p className="text-xs text-muted-foreground">2 langkah singkat</p>
                     </div>
                   </div>
                   <Sparkles className="size-4 text-brand" />
@@ -256,7 +240,6 @@ export default async function DashboardPage() {
                 <div className="mt-3 space-y-2">
                   {[
                     { label: "Pilih cabang", done: true },
-                    { label: "Isi modal kas", done: true },
                     { label: "Atur stok hari ini", done: false },
                   ].map((step, index) => (
                     <div
@@ -316,14 +299,18 @@ export default async function DashboardPage() {
       <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
         <StatCard
           label="Omzet hari ini"
-          value={formatRupiah(data.today.totalSales)}
+          value={activeShift ? "—" : formatRupiah(data.today.totalSales)}
           icon={<Coins className="size-4" />}
           accent="brand"
           hint={
-            <span className="flex items-center gap-1">
-              <TrendingUp className="size-3 text-leaf" />
-              {data.today.totalTransactions} transaksi
-            </span>
+            activeShift ? (
+              "Tampil setelah shift ditutup"
+            ) : (
+              <span className="flex items-center gap-1">
+                <TrendingUp className="size-3 text-leaf" />
+                {data.today.totalTransactions} transaksi
+              </span>
+            )
           }
         />
         <StatCard
@@ -335,7 +322,7 @@ export default async function DashboardPage() {
         />
         <StatCard
           label="Omzet 7 hari"
-          value={formatRupiah(data.week.totalSales)}
+          value={activeShift ? "—" : formatRupiah(data.week.totalSales)}
           icon={<Banknote className="size-4" />}
           accent="leaf"
           hint={`${data.week.totalTransactions} transaksi`}
@@ -517,11 +504,10 @@ export default async function DashboardPage() {
                 Persiapan hari ini
               </h2>
               <p className="mt-1 text-sm text-muted-foreground">
-                Tiga hal kecil sebelum mulai jualan.
+                Dua hal kecil sebelum mulai jualan.
               </p>
               <div className="mt-3.5 space-y-2.5">
                 {[
-                  "Siapkan uang kembalian di gerobak",
                   "Hitung stok produk yang dibawa",
                   "Pastikan HP cukup daya untuk kasir",
                 ].map((tip) => (

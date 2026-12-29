@@ -3,21 +3,16 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import {
   ArrowLeft,
-  Banknote,
   CalendarDays,
   Clock3,
   Cookie,
-  QrCode,
-  ReceiptText,
   Store,
-  Wallet,
 } from "lucide-react";
 import { ShiftExpenses } from "@/components/shift-expenses";
 import { Logo } from "@/components/logo";
 import { Badge } from "@/components/ui/badge";
 import { requirePermission } from "@/lib/auth";
 import {
-  formatRupiah,
   formatTime,
   shiftDuration,
 } from "@/lib/format";
@@ -75,8 +70,8 @@ export default async function CloseShiftPage() {
             Tutup shift & cek uang
           </h1>
           <p className="mt-1.5 max-w-lg text-sm leading-relaxed text-muted-foreground">
-            Cocokkan uang fisik di gerobak dengan hitungan sistem. Setelah
-            ditutup, ringkasan shift langsung tersimpan.
+            Hitung uang tunai di gerobak dan tulis apa adanya. Hasil cocok,
+            kurang, atau lebih tampil setelah shift ditutup.
           </p>
         </div>
 
@@ -104,14 +99,7 @@ export default async function CloseShiftPage() {
                   </p>
                 </div>
 
-                <p className="mt-5 text-xs font-semibold tracking-[0.08em] text-white/60 uppercase">
-                  Total omzet shift
-                </p>
-                <p className="mt-1 font-display text-[clamp(2.2rem,6vw,3.2rem)] leading-none font-extrabold tracking-[-0.035em]">
-                  {formatRupiah(shift.totals.totalSales)}
-                </p>
-
-                <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                <div className="mt-5 grid grid-cols-2 gap-2">
                   <div className="rounded-xl border border-white/10 bg-white/[0.06] px-2.5 py-2.5">
                     <p className="text-xs text-white/55">Transaksi</p>
                     <p className="mt-0.5 text-sm font-bold">
@@ -124,66 +112,6 @@ export default async function CloseShiftPage() {
                       {shift.totals.totalItemsSold}
                     </p>
                   </div>
-                  <div className="col-span-2 rounded-xl border border-white/10 bg-white/[0.06] px-2.5 py-2.5 sm:col-span-1">
-                    <p className="text-xs text-white/55">Kas seharusnya</p>
-                    <p className="mt-0.5 text-sm font-bold">
-                      {formatRupiah(shift.expectedCash)}
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </section>
-
-            <section className="card p-4 sm:p-5">
-              <h2 className="font-display text-base font-bold text-ink">
-                Rincian perhitungan kas
-              </h2>
-              <div className="mt-3 space-y-3">
-                <div className="flex items-center justify-between gap-3 text-sm">
-                  <span className="flex items-center gap-2 text-muted-foreground">
-                    <Wallet className="size-4 text-[#9a836f]" />
-                    Modal kas awal
-                  </span>
-                  <span className="shrink-0 font-semibold text-ink">
-                    {formatRupiah(shift.openingCash)}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between gap-3 text-sm">
-                  <span className="flex items-center gap-2 text-muted-foreground">
-                    <Banknote className="size-4 text-leaf" />
-                    Penjualan tunai
-                  </span>
-                  <span className="shrink-0 font-semibold text-ink">
-                    + {formatRupiah(shift.totals.totalCashSales)}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between gap-3 text-sm">
-                  <span className="text-muted-foreground">Pengeluaran tunai</span>
-                  <span className="shrink-0 font-semibold text-berry">- {formatRupiah(shift.totals.totalExpenses)}</span>
-                </div>
-                {shift.totals.pendingExpenses > 0 ? (
-                  <p className="rounded-xl bg-sun-soft px-3 py-2 text-xs leading-relaxed text-[#8a6107]">
-                    {formatRupiah(shift.totals.pendingExpenses)} pengeluaran masih menunggu
-                    persetujuan admin. Kalau nanti ditolak, nominalnya tetap harus disetor.
-                  </p>
-                ) : null}
-                <div className="flex items-center justify-between gap-3 border-t border-dashed border-line pt-3 text-sm">
-                  <span className="flex items-center gap-2 font-semibold text-ink">
-                    <ReceiptText className="size-4 text-brand" />
-                    Kas seharusnya
-                  </span>
-                  <span className="shrink-0 font-display text-base font-bold text-ink">
-                    {formatRupiah(shift.expectedCash)}
-                  </span>
-                </div>
-                <div className="flex flex-col gap-1 rounded-xl bg-[#f8f1e8] px-3 py-2.5 text-sm sm:flex-row sm:items-center sm:justify-between">
-                  <span className="flex items-center gap-1.5 text-muted-foreground">
-                    <QrCode className="size-4" />
-                    Penjualan QRIS (tidak masuk kas)
-                  </span>
-                  <span className="font-semibold text-ink">
-                    {formatRupiah(shift.totals.totalQrisSales)}
-                  </span>
                 </div>
               </div>
             </section>
@@ -258,7 +186,6 @@ export default async function CloseShiftPage() {
                         ),
                       }
                 }
-                expectedCash={shift.expectedCash}
                 activityKey={shift.activityKey}
                 stock={shift.stock.map((item) => ({
                   id: item.id,

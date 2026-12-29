@@ -28,7 +28,7 @@ export function CancelShiftActions({
       warning="Hanya bisa jika belum ada transaksi atau pengeluaran. Stok awal diabaikan dan staff bisa langsung membuka shift baru."
       warningTone="danger"
       reasonLabel="Alasan pembatalan"
-      reasonPlaceholder="mis. Salah pilih cabang / modal awal"
+      reasonPlaceholder="mis. Salah pilih cabang"
       confirmLabel="Batalkan shift"
       actionTone="danger"
       endpoint={`/api/admin/shifts/${shiftId}/cancel`}

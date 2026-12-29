@@ -19,7 +19,6 @@ import {
   Sparkles,
   Store,
   TriangleAlert,
-  Wallet,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -31,7 +30,6 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
-import { MoneyInput } from "@/components/ui/money-input";
 import { filterProductsForBusinessUnit } from "@/lib/business-units";
 import { apiRequest } from "@/lib/client-api";
 import {
@@ -125,83 +123,6 @@ function QtyStepper({
   );
 }
 
-function OpeningCashSection({
-  value,
-  onChange,
-  open,
-  onToggle,
-}: {
-  value: number;
-  onChange: (value: number) => void;
-  open: boolean;
-  onToggle: () => void;
-}) {
-  return (
-    <section className="card p-3.5 sm:p-4">
-      <button
-        type="button"
-        onClick={onToggle}
-        aria-expanded={open}
-        className="flex min-h-11 w-full items-center justify-between gap-3 text-left"
-      >
-        <span className="flex min-w-0 items-center gap-2.5">
-          <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-sun-soft text-[#a77505]">
-            <Wallet className="size-4" />
-          </span>
-          <span className="min-w-0">
-            <span className="block text-sm font-bold text-ink">
-              Modal kas awal: {formatRupiah(value)}
-            </span>
-            <span className="block text-xs text-muted-foreground">
-              Default Rp 0 — ubah jika ada uang kembalian
-            </span>
-          </span>
-        </span>
-        <ChevronDown
-          className={cn(
-            "size-4 shrink-0 text-muted-foreground transition",
-            open && "rotate-180",
-          )}
-        />
-      </button>
-
-      {open ? (
-        <div className="mt-3 border-t border-dashed border-line pt-3">
-          <Field
-            label="Uang cash di awal shift"
-            htmlFor="opening-cash"
-            hint="Uang ini dipakai untuk kembalian dan tidak dihitung sebagai omzet."
-          >
-            <MoneyInput
-              id="opening-cash"
-              value={value}
-              onValueChange={onChange}
-              placeholder="0"
-            />
-          </Field>
-          <div className="mt-2.5 flex flex-wrap gap-2">
-            {[0, 50_000, 100_000, 150_000, 200_000].map((amount) => (
-              <button
-                key={amount}
-                type="button"
-                onClick={() => onChange(amount)}
-                className={cn(
-                  "min-h-11 rounded-lg border px-3 text-sm font-semibold transition sm:min-h-9",
-                  value === amount
-                    ? "border-brand bg-brand-soft text-brand-dark"
-                    : "border-line bg-white text-[#776454] hover:border-[#d8c5b4]",
-                )}
-              >
-                {amount === 0 ? "Rp 0" : formatRupiah(amount)}
-              </button>
-            ))}
-          </div>
-        </div>
-      ) : null}
-    </section>
-  );
-}
-
 export function OpenShiftForm({
   branches,
   products,
@@ -219,8 +140,6 @@ export function OpenShiftForm({
   const [branchId, setBranchId] = useState(
     allocations[0]?.branchId ?? (branches.length === 1 ? branches[0].id : ""),
   );
-  const [openingCash, setOpeningCash] = useState(0);
-  const [cashOpen, setCashOpen] = useState(false);
   const [physicalEnabled, setPhysicalEnabled] = useState(false);
   const [reportedQty, setReportedQty] = useState<Record<string, number>>({});
   const [discrepancyNote, setDiscrepancyNote] = useState("");
@@ -362,7 +281,6 @@ export function OpenShiftForm({
         allocationId: selected.id,
         deliveries: checkedDeliveries,
         ...(selected.branchId ? {} : { branchId }),
-        openingCash,
         discrepancies:
           discrepancyItems.length > 0
             ? discrepancyItems.map((item) => ({
@@ -412,7 +330,6 @@ export function OpenShiftForm({
       method: "POST",
       json: {
         branchId,
-        openingCash,
         items: manualItems,
         deliveries: checkedDeliveries,
       },
@@ -972,15 +889,6 @@ export function OpenShiftForm({
           </section>
         ))}
 
-        <div className="mt-4">
-          <OpeningCashSection
-            value={openingCash}
-            onChange={setOpeningCash}
-            open={cashOpen}
-            onToggle={() => setCashOpen((current) => !current)}
-          />
-        </div>
-
         {submitError ? (
           <div className="mt-4 flex items-start gap-2 rounded-xl border border-berry/15 bg-berry-soft px-3.5 py-3 text-sm leading-relaxed text-berry">
             <CircleAlert className="mt-0.5 size-4 shrink-0" />
@@ -1037,8 +945,8 @@ export function OpenShiftForm({
             </span>
             <span className="shrink-0 text-muted-foreground">
               {mode === "allocation"
-                ? `${allocationItems.length} produk · kas ${formatRupiah(openingCash)}`
-                : `${manualItems.length} produk · kas ${formatRupiah(openingCash)}`}
+                ? `${allocationItems.length} produk`
+                : `${manualItems.length} produk`}
             </span>
           </div>
           <Button

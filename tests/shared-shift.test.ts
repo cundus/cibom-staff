@@ -5,6 +5,7 @@ import test, { after, before, beforeEach } from "node:test";
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { SignJWT } from "jose";
+import { shiftActivityKey } from "../src/lib/shift-cash";
 
 const base = process.env.TEST_BASE_URL ?? "http://localhost:3000";
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
@@ -63,7 +64,6 @@ const one = async (sql: string, params: unknown[] = []) =>
 const open = (userId: string, branch = branchId, openingStock = STOCK) =>
   call(userId, "POST", "/api/shifts", {
     branchId: branch,
-    openingCash: 100_000,
     items: [{ productId, openingStock }],
   });
 const join = (userId: string, shiftId: string) =>
@@ -98,7 +98,7 @@ async function close(
     [shiftId],
   );
   return call(userId, "POST", `/api/shifts/${shiftId}/close`, {
-    closingCash: 100_000,
+    closingCash: 0,
     stockCounts: [
       { shiftStockId: await stockId(shiftId), physicalStock: remaining, wasteQty: 0 },
     ],
@@ -346,7 +346,7 @@ test("tutup shift saat teman masih jualan: tidak ada penjualan yang hilang", asy
     closed_by_id: budi,
     total_sales: saved * PRICE,
     total_transactions: saved,
-    expected_cash: 100_000 + saved * PRICE,
+    expected_cash: saved * PRICE,
   });
   const late = await sell(ani, shiftId);
   assert.equal(late.status, 409);
@@ -357,15 +357,51 @@ test("tutup shift saat teman masih jualan: tidak ada penjualan yang hilang", asy
 
 test("catatan baru menahan penutupan sekali, lalu tetap bisa ditutup", async () => {
   const shiftId = await openTogether();
-  // Urutan: transaksi, tunai, QRIS, pengeluaran, restock, terjual.
-  const before = "0-0-0-0-0-0";
+  const keyFor = (sold: number) =>
+    shiftActivityKey(
+      {
+        totalTransactions: sold,
+        totalCashSales: sold * PRICE,
+        totalQrisSales: 0,
+        totalExpenses: 0,
+      },
+      [{ restockedQty: 0, soldQty: sold }],
+    );
+  const before = keyFor(0);
   assert.equal((await sell(ani, shiftId)).status, 201);
   const held = await close(budi, shiftId, { activityKey: before });
   assert.equal(held.status, 409);
   assert.ok(held.body.fields.activityKey);
   assert.equal((await one("SELECT status FROM shifts WHERE id=$1", [shiftId])).status, "OPEN");
-  const closed = await close(budi, shiftId, { activityKey: `1-${PRICE}-0-0-0-1` });
+  const closed = await close(budi, shiftId, { activityKey: keyFor(1) });
   assert.equal(closed.status, 200, JSON.stringify(closed.body));
+});
+
+test("staf tidak melihat kas seharusnya sebelum shift ditutup", async () => {
+  const shiftId = await openTogether();
+  assert.equal((await sell(ani, shiftId, 2)).status, 201);
+  assert.equal((await sell(budi, shiftId, 3)).status, 201);
+  assert.equal((await spend(budi, shiftId, 2_000)).status, 201);
+  // Omzet 25.000, kas seharusnya 23.000.
+  const secret = /\b(25|23)\.?000\b/;
+  const paths = ["/dashboard", "/riwayat", "/shift/pos", "/shift/close", `/shifts/${shiftId}`];
+  for (const [path, view] of await Promise.all(
+    paths.map(async (path) => [path, await page(ani, path)] as const),
+  )) {
+    assert.equal(view.status, 200, path);
+    assert.doesNotMatch(view.html, secret, path);
+  }
+  assert.match((await page(admin, `/shifts/${shiftId}`)).html, /25\.000/, "admin tetap melihat");
+
+  assert.equal((await close(ani, shiftId, { closingCash: 22_000 })).status, 200);
+  const result = (await page(ani, `/shifts/${shiftId}?closed=1`)).html;
+  assert.match(result, /Uang kurang/);
+  assert.match(result, /23\.000/);
+  assert.equal((await close(ani, shiftId, { closingCash: 23_000 })).status, 409, "tidak bisa diganti");
+  assert.equal(
+    (await one("SELECT closing_cash FROM shifts WHERE id=$1", [shiftId])).closing_cash,
+    22_000,
+  );
 });
 
 test("anggota bisa keluar, pembuka tidak; catatannya tetap ada", async () => {
@@ -394,8 +430,8 @@ test("laporan: omzet per orang tidak dobel dan selisih kas bersama", async () =>
   assert.equal((await sell(ani, shiftId, 2)).status, 201);
   assert.equal((await sell(budi, shiftId, 3)).status, 201);
   assert.equal((await spend(budi, shiftId, 2_000)).status, 201);
-  // Seharusnya 100.000 + 25.000 - 2.000 = 123.000; dihitung 113.000.
-  assert.equal((await close(ani, shiftId, { closingCash: 113_000 })).status, 200);
+  // Seharusnya 25.000 - 2.000 = 23.000; dihitung 13.000.
+  assert.equal((await close(ani, shiftId, { closingCash: 13_000 })).status, 200);
 
   const { getStaffReport, getBranchReport } = await import("@/services/reports");
   const { getReportShiftStats, listReportShifts, listReportExpenses } = await import("@/queries/reports");
@@ -459,7 +495,7 @@ test("cabang satu orang berjalan seperti biasa", async () => {
   assert.equal((await spend(luar, shiftId)).status, 201);
   const detail = await page(luar, `/shifts/${shiftId}`);
   assert.doesNotMatch(detail.html, /Penjualan per orang/);
-  assert.equal((await close(luar, shiftId, { closingCash: 103_000 })).status, 200);
+  assert.equal((await close(luar, shiftId, { closingCash: 3_000 })).status, 200);
   assert.deepEqual(
     await one("SELECT staff_id, closed_by_id, cash_difference FROM shifts WHERE id=$1", [shiftId]),
     { staff_id: luar, closed_by_id: luar, cash_difference: 0 },

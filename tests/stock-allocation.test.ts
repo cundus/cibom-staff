@@ -810,7 +810,7 @@ test("KEEP_ADMIN mempertahankan angka admin dan fallback manual ditandai anomali
       [fallbackShiftId],
     );
     assert.equal(fallbackShift.is_fallback_allocation, true);
-    assert.equal(fallbackShift.opening_cash, 75_000);
+    assert.equal(fallbackShift.opening_cash, 0, "modal kas dari layar lama diabaikan");
 
     const { rows: fallbackAudits } = await pool.query(
       "SELECT action FROM audit_logs WHERE entity_id = $1",

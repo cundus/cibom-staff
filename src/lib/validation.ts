@@ -414,11 +414,6 @@ export const openShiftSchema = z
      * Wajib pada mode fallback manual.
      */
     branchId: z.uuid("Pilih cabang yang valid").optional(),
-    openingCash: z
-      .number()
-      .int("Modal kas harus bilangan bulat")
-      .min(0, "Modal kas tidak boleh negatif")
-      .max(500_000_000),
     /** Wajib pada mode fallback; pada mode alokasi diambil dari angka admin. */
     items: z
       .array(

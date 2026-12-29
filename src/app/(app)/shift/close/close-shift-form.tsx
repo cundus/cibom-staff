@@ -8,7 +8,6 @@ import {
   CircleAlert,
   LockKeyhole,
   PackageOpen,
-  Scale,
   Wallet,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -21,6 +20,7 @@ import {
 import { StockExcessConfirm } from "@/components/stock-excess-confirm";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/field";
+import { Modal } from "@/components/ui/modal";
 import { MoneyInput } from "@/components/ui/money-input";
 import { apiRequest } from "@/lib/client-api";
 import { cn, formatRupiah } from "@/lib/format";
@@ -37,13 +37,11 @@ type StockCountItem = {
 
 export function CloseShiftForm({
   shiftId,
-  expectedCash,
   activityKey,
   stock,
   outletRequest,
 }: {
   shiftId: string;
-  expectedCash: number;
   /** Isi shift yang sedang tampil; server menahan bila sudah berubah. */
   activityKey: string;
   stock: StockCountItem[];
@@ -63,16 +61,9 @@ export function CloseShiftForm({
   const [notes, setNotes] = useState("");
   const [needsGoods, setNeedsGoods] = useState<boolean | null>(null);
   const [goods, setGoods] = useState(EMPTY_OUTLET_REQUEST);
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const difference = closingCash - expectedCash;
-  const differenceLabel =
-    difference === 0
-      ? "Kas sudah sesuai"
-      : difference > 0
-        ? "Kas lebih"
-        : "Kas kurang";
 
   const parsedCounts = stock.map((item) => {
     const raw = counts[item.id];
@@ -120,7 +111,18 @@ export function CloseShiftForm({
     setTimeout(() => setRevealed((prev) => ({ ...prev, [id]: true })), 200);
   }
 
-  async function handleSubmit(event: React.FormEvent) {
+  function readGoods() {
+    return outletRequest
+      ? toOutletRequestInput(
+          needsGoods ? goods : EMPTY_OUTLET_REQUEST,
+          outletRequest.products,
+          outletRequest.materials,
+        )
+      : undefined;
+  }
+
+  /** Cek isian dulu; pengiriman menunggu staff memastikan jumlah uangnya. */
+  function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     if (!cashTouched) {
       setError("Masukkan jumlah uang fisik terlebih dahulu.");
@@ -156,13 +158,7 @@ export function CloseShiftForm({
       setError("Jawab dulu apakah butuh barang untuk besok.");
       return;
     }
-    const goodsInput = outletRequest
-      ? toOutletRequestInput(
-          needsGoods ? goods : EMPTY_OUTLET_REQUEST,
-          outletRequest.products,
-          outletRequest.materials,
-        )
-      : undefined;
+    const goodsInput = readGoods();
     if (
       needsGoods &&
       goodsInput &&
@@ -172,16 +168,15 @@ export function CloseShiftForm({
       return;
     }
 
-    setSubmitting(true);
     setError(null);
+    setConfirmOpen(true);
+  }
 
-    const result = await apiRequest<{
-      shiftId: string;
-      totalSales: number;
-      expectedCash: number;
-      closingCash: number;
-      cashDifference: number;
-    }>(`/api/shifts/${shiftId}/close`, {
+  async function closeNow() {
+    if (submitting) return;
+    setSubmitting(true);
+
+    const result = await apiRequest(`/api/shifts/${shiftId}/close`, {
       method: "POST",
       json: {
         closingCash,
@@ -192,12 +187,13 @@ export function CloseShiftForm({
         })),
         stockExcessConfirmed: excessItems.length > 0 ? true : undefined,
         notes: notes.trim() || undefined,
-        outletRequest: goodsInput,
+        outletRequest: readGoods(),
         activityKey,
       },
     });
 
     if (!result.ok) {
+      setConfirmOpen(false);
       setError(result.error);
       toast.error(result.error);
       setSubmitting(false);
@@ -208,7 +204,7 @@ export function CloseShiftForm({
       return;
     }
 
-    toast.success("Shift berhasil ditutup dan menunggu verifikasi setoran.");
+    toast.success("Shift berhasil ditutup. Lihat hasil hitungan kas.");
     router.replace(`/shifts/${shiftId}?closed=1`);
     router.refresh();
   }
@@ -247,81 +243,9 @@ export function CloseShiftForm({
             size="lg"
           />
           <p className="mt-1.5 text-xs text-muted-foreground">
-            Hitung lembar uang fisik di gerobak. Setoran akhir akan diverifikasi admin.
+            Hitung semua uang tunai di gerobak, lalu tulis jumlahnya. Hasil
+            cocok, kurang, atau lebih tampil setelah shift ditutup.
           </p>
-        </div>
-
-        <div
-          className={cn(
-            "rounded-2xl border px-3.5 py-3.5",
-            !cashTouched
-              ? "border-line bg-[#fffaf3]"
-              : difference === 0
-                ? "border-leaf/15 bg-leaf-soft"
-                : difference > 0
-                  ? "border-sun/30 bg-sun-soft"
-                  : "border-berry/15 bg-berry-soft",
-          )}
-        >
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <Scale
-                className={cn(
-                  "size-4",
-                  !cashTouched
-                    ? "text-muted-foreground"
-                    : difference === 0
-                      ? "text-leaf"
-                      : difference > 0
-                        ? "text-[#a77505]"
-                        : "text-berry",
-                )}
-              />
-              <div>
-                <p
-                  className={cn(
-                    "text-sm font-bold",
-                    !cashTouched
-                      ? "text-muted-foreground"
-                      : difference === 0
-                        ? "text-leaf"
-                        : difference > 0
-                          ? "text-[#81631b]"
-                          : "text-berry",
-                  )}
-                >
-                  {cashTouched ? differenceLabel : "Selisih kas"}
-                </p>
-                {!cashTouched ? (
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    Akan dihitung setelah uang diisi
-                  </p>
-                ) : null}
-              </div>
-            </div>
-            <p
-              className={cn(
-                "font-display text-xl font-extrabold whitespace-nowrap",
-                !cashTouched
-                  ? "text-[#b4a493]"
-                  : difference === 0
-                    ? "text-leaf"
-                    : difference > 0
-                      ? "text-[#81631b]"
-                      : "text-berry",
-              )}
-            >
-              {cashTouched
-                ? `${difference > 0 ? "+" : ""}${formatRupiah(difference)}`
-                : "—"}
-            </p>
-          </div>
-          <div className="mt-2.5 flex items-center justify-between gap-3 border-t border-current/10 pt-2 text-xs">
-            <span className="text-muted-foreground">Kas seharusnya</span>
-            <span className="font-semibold text-ink">
-              {formatRupiah(expectedCash)}
-            </span>
-          </div>
         </div>
 
         <div className="rounded-2xl border border-line bg-[#fffaf3] p-3.5">
@@ -506,7 +430,7 @@ export function CloseShiftForm({
           label="Catatan shift"
           htmlFor="closing-notes"
           optional
-          hint="Tulis alasan jika ada selisih kas/stok atau kejadian penting."
+          hint="Tulis kejadian penting, mis. barang rusak atau salah kembalian."
         >
           <Textarea
             id="closing-notes"
@@ -541,6 +465,42 @@ export function CloseShiftForm({
           Setelah shift ditutup, serahkan kas fisik dan sisa stok ke admin untuk diverifikasi.
         </div>
       </div>
+
+      <Modal
+        open={confirmOpen}
+        onClose={() => {
+          if (!submitting) setConfirmOpen(false);
+        }}
+        title="Uang tunai sudah benar?"
+        description="Setelah shift ditutup, jumlah ini tidak bisa kamu ubah lagi."
+        size="sm"
+        footer={
+          <div className="flex gap-2">
+            <Button
+              variant="secondary"
+              className="flex-1"
+              disabled={submitting}
+              onClick={() => setConfirmOpen(false)}
+            >
+              Hitung lagi
+            </Button>
+            <Button
+              className="flex-1"
+              loading={submitting}
+              onClick={() => void closeNow()}
+            >
+              Ya, tutup shift
+            </Button>
+          </div>
+        }
+      >
+        <div className="rounded-2xl bg-[#fff8ef] p-4 text-center">
+          <p className="text-sm text-muted-foreground">Uang tunai yang ditulis</p>
+          <p className="mt-1 font-display text-3xl font-extrabold text-ink">
+            {formatRupiah(closingCash)}
+          </p>
+        </div>
+      </Modal>
     </form>
   );
 }

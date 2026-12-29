@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 export function calculateExpectedCash(
   openingCash: number,
   totalCashSales: number,
@@ -20,7 +22,7 @@ export function shiftActivityKey(
   },
   stock: { restockedQty: number; soldQty: number }[],
 ) {
-  return [
+  const content = [
     totals.totalTransactions,
     totals.totalCashSales,
     totals.totalQrisSales,
@@ -28,4 +30,6 @@ export function shiftActivityKey(
     stock.reduce((sum, item) => sum + item.restockedQty, 0),
     stock.reduce((sum, item) => sum + item.soldQty, 0),
   ].join("-");
+  // Diacak karena ikut terkirim ke HP staff: kas seharusnya tidak boleh terbaca.
+  return createHash("sha256").update(content).digest("hex");
 }
