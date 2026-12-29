@@ -126,9 +126,7 @@ export async function handoverUncheckedNotification(
     body: clip(
       handover.disputeNote
         ? `Kata dapur: ${handover.disputeNote}. Catatan ${handover.recipientName}: ${describe(handover)}`
-        : handover.allocationType === "RESTOCK"
-          ? `${handover.recipientName} menambah barang di luar paket: ${describe(handover)}`
-          : `${handover.recipientName} membuka shift membawa ${describe(handover)}`,
+        : `${handover.recipientName} membuka shift membawa ${describe(handover)}`,
     ),
     url: NAV_BADGE_HREFS.handovers,
     tag: `handover-${id}`,

@@ -312,28 +312,16 @@ async function restoreAllocationItemFifo(
 }
 
 /**
- * Buat paket alokasi stok harian (model 2 pintu) beserta snapshot item.
- * `branchId` dan/atau `staffId` wajib terisi; yang kosong dilengkapi staff
- * saat membuka shift. Audit log ditulis dalam transaksi yang sama.
- */
-export async function createStockAllocation(
-  input: CreateAllocationInput,
-  actorId: string,
-) {
-  return db.transaction((tx) => createStockAllocationTx(tx, input, actorId));
-}
-
-/**
- * {@link createStockAllocation} di dalam transaksi pemanggil. `allowDuplicate`
- * dipakai saat staff harus tetap bisa membuka shift walau paket lain untuk
- * cabang yang sama belum dibereskan. `receivedForShiftId` mencatat barang
- * tambahan yang sudah di tangan staff: langsung diterima di shift itu.
+ * Buat paket buka shift dan potong stok dapur. Hanya dipanggil serah terima
+ * (`handovers.ts`), satu-satunya cara dagangan keluar untuk membuka shift.
+ * `allowDuplicate` dipakai saat staff harus tetap bisa membuka shift walau
+ * paket lama tanpa serah terima untuk cabang yang sama belum dibereskan.
  */
 export async function createStockAllocationTx(
   tx: Transaction,
   input: CreateAllocationInput,
   actorId: string,
-  options: { allowDuplicate?: boolean; receivedForShiftId?: string } = {},
+  options: { allowDuplicate?: boolean } = {},
 ) {
   const allocationDate = input.allocationDate ?? jakartaDateKey();
   const branchId = input.branchId ?? null;
@@ -413,15 +401,8 @@ export async function createStockAllocationTx(
       staffId,
       note: input.note ?? null,
       createdById: actorId,
-      ...(options.receivedForShiftId
-        ? {
-            type: "RESTOCK" as const,
-            status: "RECEIVED" as const,
-            shiftId: options.receivedForShiftId,
-            receivedById: actorId,
-            receivedAt: new Date(),
-          }
-        : { type: "INITIAL" as const, status: "PENDING" as const }),
+      type: "INITIAL",
+      status: "PENDING",
     })
     .returning({
       id: stockAllocations.id,
@@ -471,7 +452,7 @@ export async function createStockAllocationTx(
 }
 
 /**
- * Override alokasi selama masih PENDING (H03). Staff/cabang boleh dikosongkan
+ * Ubah kiriman restock selama masih PENDING (H03). Staff/cabang boleh dikosongkan
  * kembali, dan daftar item (bila dikirim) menggantikan seluruh item lama.
  * Nilai sebelum/sesudah dicatat lengkap di audit log.
  */
@@ -494,6 +475,12 @@ export async function overrideStockAllocation(
     if (current.status !== "PENDING") {
       throw new ServiceError(
         "Hanya alokasi yang masih menunggu (PENDING) yang bisa diubah.",
+        409,
+      );
+    }
+    if (current.type !== "RESTOCK") {
+      throw new ServiceError(
+        "Barang untuk buka shift hanya bisa diubah lewat Serah terima. Batalkan paket ini, lalu catat ulang di sana.",
         409,
       );
     }

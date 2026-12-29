@@ -10,16 +10,29 @@ import {
   users,
 } from "@/db/schema";
 import { jakartaDateKey } from "@/lib/format";
+import { addDays } from "@/lib/report-filters";
+
+/** Barang sering disiapkan malam sebelumnya, jadi catatan kemarin berlaku. */
+const oldestWaitingDate = () => addDays(jakartaDateKey(), -1);
+
+/** Belum dipakai buka shift: menunggu persetujuan, atau sudah terkunci. */
+export function activeHandover(): SQL {
+  return sql`((${stockHandovers.status} = 'PENDING' and ${stockHandovers.allocationId} is null and ${stockHandovers.handoverDate} >= ${oldestWaitingDate()})
+    or (${stockHandovers.status} = 'CONFIRMED' and exists (
+      select 1 from stock_allocations ready_package
+      where ready_package.id = ${stockHandovers.allocationId} and ready_package.status = 'PENDING'
+    )))`;
+}
 
 /**
  * Serah terima yang menunggu dapur: ditulis staff dan belum disetujui, untuk
- * hari ini atau yang shift-nya masih berjalan. Setelah shift ditutup catatannya
+ * sejak kemarin atau yang shift-nya masih berjalan. Setelah shift ditutup catatannya
  * lepas dari antrean agar tidak menumpuk (tandanya tetap ada di laporan shift),
  * kecuali dapur melaporkan jumlah beda yang masih bisa dikoreksi admin.
  */
 export function handoverNeedsKitchen(): SQL<boolean> {
   return sql<boolean>`(${stockHandovers.status} = 'PENDING' and ${stockHandovers.writtenByRecipient} and case
-    when ${stockHandovers.allocationId} is null then ${stockHandovers.handoverDate} = ${jakartaDateKey()}
+    when ${stockHandovers.allocationId} is null then ${stockHandovers.handoverDate} >= ${oldestWaitingDate()}
     else exists (
       select 1 from stock_allocations used_package
       join shifts used_shift on used_shift.id = used_package.shift_id
@@ -53,8 +66,6 @@ async function listHandovers(where: SQL | undefined) {
       disputeNote: stockHandovers.disputeNote,
       allocationId: stockHandovers.allocationId,
       allocationStatus: stockAllocations.status,
-      /** `RESTOCK` = barang tambahan di luar paket saat buka shift. */
-      allocationType: stockAllocations.type,
       needsKitchen: handoverNeedsKitchen().mapWith(Boolean),
       shiftId: stockAllocations.shiftId,
       shiftStatus: shifts.status,
@@ -106,32 +117,52 @@ async function listHandovers(where: SQL | undefined) {
 
 export type HandoverRow = Awaited<ReturnType<typeof listHandovers>>[number];
 
-/** Halaman dapur: semua hari ini, ditambah yang lama tetapi belum beres. */
+/** Halaman dapur: semua hari ini, ditambah yang lama tetapi belum dipakai. */
 export function listHandoversForKitchen() {
   return listHandovers(
     or(
       eq(stockHandovers.handoverDate, jakartaDateKey()),
       handoverNeedsKitchen(),
-      and(
-        eq(stockHandovers.status, "CONFIRMED"),
-        eq(stockAllocations.status, "PENDING"),
-      ),
+      activeHandover(),
     ),
   );
 }
 
-/** Catatan hari ini milik staff yang belum disetujui dan belum dipakai. */
+/** Catatan milik staff yang belum disetujui dan belum dipakai. */
 export async function getWaitingHandover(staffId: string) {
   const [handover] = await listHandovers(
     and(
       eq(stockHandovers.recipientId, staffId),
-      eq(stockHandovers.handoverDate, jakartaDateKey()),
+      activeHandover(),
       eq(stockHandovers.status, "PENDING"),
       isNull(stockHandovers.allocationId),
     ),
   );
   return handover ?? null;
 }
+
+/**
+ * Catatan yang belum dipakai milik siapa pun, agar staff tahu barang cabangnya
+ * sudah dicatat orang lain dan bisa memilih menggantinya.
+ */
+export function listActiveHandovers() {
+  return db
+    .select({
+      id: stockHandovers.id,
+      branchId: stockHandovers.branchId,
+      branchName: branches.name,
+      recipientId: stockHandovers.recipientId,
+      recipientName: users.name,
+    })
+    .from(stockHandovers)
+    .innerJoin(branches, eq(branches.id, stockHandovers.branchId))
+    .innerJoin(users, eq(users.id, stockHandovers.recipientId))
+    .where(activeHandover());
+}
+
+export type ActiveHandover = Awaited<
+  ReturnType<typeof listActiveHandovers>
+>[number];
 
 export async function getHandover(id: string) {
   const [handover] = await listHandovers(eq(stockHandovers.id, id));

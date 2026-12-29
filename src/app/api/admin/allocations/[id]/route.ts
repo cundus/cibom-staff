@@ -27,7 +27,7 @@ export const GET = withRouteErrors(async function GET(
   return NextResponse.json({ allocation });
 });
 
-/** Override cabang/staff/daftar item selama alokasi masih PENDING. */
+/** Ubah kiriman restock selama masih PENDING. */
 export const PATCH = withRouteErrors(async function PATCH(
   request: Request,
   context: { params: Promise<{ id: string }> },

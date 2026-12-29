@@ -4,9 +4,8 @@ import {
   desc,
   eq,
   inArray,
+  isNotNull,
   isNull,
-  lt,
-  ne,
   or,
   sql,
   type SQL,
@@ -23,6 +22,7 @@ import {
   shifts,
   stockAllocationItems,
   stockAllocations,
+  stockHandovers,
   users,
 } from "@/db/schema";
 
@@ -169,12 +169,22 @@ export async function getAvailableAllocationsForStaff(
       staffId: stockAllocations.staffId,
       note: stockAllocations.note,
       createdAt: stockAllocations.createdAt,
+      handoverId: stockHandovers.id,
     })
     .from(stockAllocations)
     .leftJoin(branches, eq(branches.id, stockAllocations.branchId))
+    .leftJoin(
+      stockHandovers,
+      eq(stockHandovers.allocationId, stockAllocations.id),
+    )
     .where(
       and(
-        eq(stockAllocations.allocationDate, date),
+        // Serah terima yang disetujui berlaku sampai dipakai atau dibatalkan,
+        // mis. barang yang disiapkan malam sebelumnya.
+        or(
+          eq(stockAllocations.allocationDate, date),
+          isNotNull(stockHandovers.id),
+        ),
         eq(stockAllocations.status, "PENDING"),
         eq(stockAllocations.type, "INITIAL"),
         or(
@@ -224,6 +234,8 @@ export async function getAvailableAllocationsForStaff(
     staffId: row.staffId,
     note: row.note,
     createdAt: row.createdAt.toISOString(),
+    /** `null` hanya untuk paket lama yang dibuat tanpa serah terima. */
+    handoverId: row.handoverId,
     items: (itemsByAllocation.get(row.id) ?? []).map((item) => ({
       productId: item.productId,
       productName: item.productName,
@@ -359,63 +371,4 @@ export async function getAllocationDetail(id: string) {
 
 export type AllocationDetail = NonNullable<
   Awaited<ReturnType<typeof getAllocationDetail>>
->;
-
-/**
- * Alokasi terakhir sebelum tanggal tertentu untuk tombol "Salin dari kemarin".
- * Bila cabang/staff dipilih, hanya alokasi dengan tujuan yang sama yang dipakai
- * agar qty yang disalin relevan. Alokasi CANCELLED tidak ikut dipertimbangkan.
- */
-export async function getPreviousAllocationForCopy(
-  date: string,
-  filters: { branchId?: string; staffId?: string } = {},
-) {
-  const clauses: SQL[] = [
-    lt(stockAllocations.allocationDate, date),
-    ne(stockAllocations.status, "CANCELLED"),
-  ];
-  if (filters.branchId) {
-    clauses.push(eq(stockAllocations.branchId, filters.branchId));
-  }
-  if (filters.staffId) {
-    clauses.push(eq(stockAllocations.staffId, filters.staffId));
-  }
-
-  const [allocation] = await db
-    .select({
-      id: stockAllocations.id,
-      allocationDate: stockAllocations.allocationDate,
-      status: stockAllocations.status,
-      branchId: stockAllocations.branchId,
-      branchName: branches.name,
-      staffId: stockAllocations.staffId,
-      staffName: users.name,
-    })
-    .from(stockAllocations)
-    .leftJoin(branches, eq(branches.id, stockAllocations.branchId))
-    .leftJoin(users, eq(users.id, stockAllocations.staffId))
-    .where(and(...clauses))
-    .orderBy(
-      desc(stockAllocations.allocationDate),
-      desc(stockAllocations.createdAt),
-    )
-    .limit(1);
-
-  if (!allocation) return null;
-
-  const items = await db
-    .select({
-      productId: stockAllocationItems.productId,
-      productName: stockAllocationItems.productName,
-      allocatedQty: stockAllocationItems.allocatedQty,
-    })
-    .from(stockAllocationItems)
-    .where(eq(stockAllocationItems.allocationId, allocation.id))
-    .orderBy(asc(stockAllocationItems.productName));
-
-  return { ...allocation, items };
-}
-
-export type PreviousAllocation = NonNullable<
-  Awaited<ReturnType<typeof getPreviousAllocationForCopy>>
 >;

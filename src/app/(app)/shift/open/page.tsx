@@ -7,6 +7,7 @@ import {
   getActiveShiftId,
   getAvailableAllocationsForStaff,
   getWaitingHandover,
+  listActiveHandovers,
   listRunningShiftsForStaff,
 } from "@/queries";
 import {
@@ -32,6 +33,7 @@ export default async function OpenShiftPage() {
     products,
     allocations,
     handover,
+    activeHandovers,
     businessUnits,
     deliveries,
     runningShifts,
@@ -40,6 +42,7 @@ export default async function OpenShiftPage() {
     getCachedProductOptions(),
     getAvailableAllocationsForStaff(user.id, today),
     getWaitingHandover(user.id),
+    listActiveHandovers(),
     getCachedBusinessUnits(),
     listIncomingOutletDeliveries(),
     listRunningShiftsForStaff(user.id),
@@ -51,6 +54,8 @@ export default async function OpenShiftPage() {
       products={products}
       allocations={allocations}
       handover={handover}
+      activeHandovers={activeHandovers}
+      userId={user.id}
       businessUnits={businessUnits}
       deliveries={deliveries}
       runningShifts={runningShifts}

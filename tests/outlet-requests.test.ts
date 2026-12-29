@@ -86,7 +86,11 @@ test("permintaan gerobak dari tutup shift sampai barang diterima", async (t) => 
   const { getConsumablesReport } = await import(
     "../src/queries/inventory-reports"
   );
-  const { hasSentOutletRequest, listIncomingOutletDeliveries } = await import(
+  const {
+    hasSentOutletRequest,
+    listIncomingOutletDeliveries,
+    listRequestedProducts,
+  } = await import(
     "../src/queries/outlet-requests"
   );
 
@@ -174,7 +178,7 @@ test("permintaan gerobak dari tutup shift sampai barang diterima", async (t) => 
       request.id,
       {
         allocationDate: today,
-        items: request.items.map((item) => ({
+        items: request.items.filter((item) => item.rawMaterialId).map((item) => ({
           itemId: item.id,
           sentQty: qty[(item.rawMaterialId ?? item.productId)!] ?? 0,
         })),
@@ -188,11 +192,11 @@ test("permintaan gerobak dari tutup shift sampai barang diterima", async (t) => 
       receivedQty,
     })),
   });
-  const writeHandover = (branchId: string) =>
+  const writeHandover = (branchId: string, qty = 10) =>
     seedHandover(pool, {
       staffId: staff.id,
       branchId,
-      items: [{ productId: product.id, qty: 10 }],
+      items: [{ productId: product.id, qty }],
     });
   const openManual = async (branchId = branch.id) =>
     openShift(staff.id, { handoverId: await writeHandover(branchId) });
@@ -271,7 +275,6 @@ test("permintaan gerobak dari tutup shift sampai barang diterima", async (t) => 
 
     // Dua admin mengirim bersamaan: hanya satu yang berhasil.
     const quantities = {
-      [product.id]: 18,
       [balado.id]: 300,
       [kresek.id]: 448,
     };
@@ -282,9 +285,7 @@ test("permintaan gerobak dari tutup shift sampai barang diterima", async (t) => 
     assert.equal(results.filter((row) => row.status === "fulfilled").length, 1);
     assert.deepEqual(await stock(), [700, 448]);
     assert.equal(await hasSentOutletRequest(firstShift), true);
-    const [allocation] = await allocations();
-    assert.equal(allocation.status, "PENDING");
-    assert.equal(allocation.allocationDate, today);
+    assert.equal((await allocations()).length, 0, "dagangan tidak ikut dikirim");
 
     // Biaya masuk ke cabang penerima: 300 × Rp50 + 448 × Rp100.
     assert.equal(await supplies(branch.id), 59_800);
@@ -301,7 +302,6 @@ test("permintaan gerobak dari tutup shift sampai barang diterima", async (t) => 
     await service.voidOutletRequest(request.id, "Salah jumlah kirim", admin.id);
     assert.deepEqual(await stock(), [1000, 896]);
     assert.equal(await supplies(), 0);
-    assert.equal((await allocations())[0].status, "CANCELLED");
 
     // Stok tercatat kurang tidak menghalangi kiriman; saldonya menjadi minus.
     await service.createOutletRequest(
@@ -330,7 +330,7 @@ test("permintaan gerobak dari tutup shift sampai barang diterima", async (t) => 
     await send(second, quantities);
     const [incoming] = await listIncomingOutletDeliveries(branch.id);
     assert.equal(incoming.id, second.id);
-    assert.equal(incoming.items.length, 2, "dagangan dicek lewat alokasi");
+    assert.equal(incoming.items.length, 2, "dagangan dicek lewat serah terima");
 
     // Kiriman cabang ini tidak bisa diterima dari cabang lain.
     const short = received(second, { [balado.id]: 200, [kresek.id]: 448 });
@@ -341,18 +341,15 @@ test("permintaan gerobak dari tutup shift sampai barang diterima", async (t) => 
       }),
       /cabang lain/,
     );
-    const pendingAllocation = (await allocations()).find(
-      (row) => row.status === "PENDING",
-    )!;
     const secondShift = await openShift(staff.id, {
-      allocationId: pendingAllocation.id,
+      handoverId: await writeHandover(branch.id),
       deliveries: [short],
     });
     const [shiftStock] = await db
       .select()
       .from(s.shiftStock)
       .where(eq(s.shiftStock.shiftId, secondShift));
-    assert.equal(shiftStock.openingStock, 18);
+    assert.equal(shiftStock.openingStock, 10);
     assert.equal((await latest()).status, "DISCREPANCY");
     assert.deepEqual(await stock(), [700, 448], "selisih menunggu keputusan");
     await assert.rejects(
@@ -393,18 +390,24 @@ test("permintaan gerobak dari tutup shift sampai barang diterima", async (t) => 
     assert.deepEqual(await stock(), [700, 448]);
     assert.equal(await supplies(branch.id), 59_800);
 
-    // Kiriman khusus dagangan selesai begitu paketnya dipakai buka shift.
+    // Permintaan khusus dagangan disiapkan dapur, selesai saat cabang buka shift.
     await closeShift(secondShift, staff.id, {
       closingCash: 0,
       outletRequest: { products: ask.products, materials: [] },
     });
     const fourth = await latest();
-    await send(fourth, { [product.id]: 5 });
-    const lastShift = await openShift(staff.id, {
-      allocationId: (await allocations()).find(
-        (row) => row.status === "PENDING",
-      )!.id,
-    });
+    await assert.rejects(send(fourth, {}), /hanya berisi dagangan/);
+    const wanted = async () =>
+      (await listRequestedProducts()).filter((row) => row.id === fourth.id);
+    assert.equal((await wanted())[0].items[0].qty, 20);
+    const lastHandover = await writeHandover(branch.id, 5);
+    assert.equal((await wanted()).length, 0, "hilang setelah dicatat dapur");
+    // Permintaan dari tutup shift berlaku untuk hari jualan berikutnya.
+    await db
+      .update(s.outletRequests)
+      .set({ neededDate: today })
+      .where(eq(s.outletRequests.id, fourth.id));
+    const lastShift = await openShift(staff.id, { handoverId: lastHandover });
     assert.equal((await latest()).status, "RECEIVED");
 
     // Barang fisik memang lebih: perlu konfirmasi dan alasan, lalu bisa tutup.

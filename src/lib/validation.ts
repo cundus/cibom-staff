@@ -465,8 +465,6 @@ export const openShiftSchema = z
     allocationId: z.uuid("Paket alokasi tidak valid").optional(),
     /** Catatan serah terima staff yang belum sempat disetujui dapur. */
     handoverId: z.uuid("Serah terima tidak valid").optional(),
-    /** Barang yang dibawa tetapi tidak ada di paket `allocationId`. */
-    extraItems: handoverItems.optional(),
     /** Laporan fisik yang diterima staff bila berbeda dari angka admin. */
     discrepancies: z
       .array(
@@ -492,11 +490,7 @@ export const openShiftSchema = z
         "Catat dulu barang yang dibawa dari dapur. Muat ulang halaman bila tampilannya masih lama.",
       path: ["allocationId"],
     },
-  )
-  .refine((value) => !value.extraItems || Boolean(value.allocationId), {
-    message: "Tambahkan barangnya langsung di catatan serah terima.",
-    path: ["extraItems"],
-  });
+  );
 
 const handoverNote = z
   .string()
@@ -514,6 +508,8 @@ export const handoverCreateSchema = z.object({
   recipientId: z.uuid("Pilih penerima yang valid").optional(),
   items: handoverItems,
   note: handoverNote,
+  /** Catatan lama yang diganti; tanpa ini catatan aktif lain ditolak. */
+  replaceIds: z.array(z.uuid("Serah terima tidak valid")).max(10).optional(),
 });
 
 /** Perbaiki jumlah sebelum disetujui; pihak lain harus menyetujui ulang. */

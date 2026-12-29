@@ -23,7 +23,6 @@ import {
   listOpenOutletRequests,
   listOutletMaterials,
   listOutletRequestHistory,
-  listPendingBranchAllocations,
   OUTLET_REQUEST_HISTORY_SORT_KEYS,
   type OutletRequestHistoryStatus,
   type OutletRequestRow,
@@ -32,7 +31,6 @@ import {
   getCachedBranchOptions,
   getCachedProductOptions,
 } from "@/queries/master-cache";
-import { getKitchenStockSummary } from "@/queries/production-batches";
 import { OutletRequestBoard, type BoardTab } from "./outlet-request-board";
 
 export const metadata: Metadata = {
@@ -248,8 +246,6 @@ export default async function OutletRequestPage({
     branches,
     products,
     materials,
-    productStock,
-    allocations,
   ] = await Promise.all([
     listOpenOutletRequests(),
     listOutletRequestHistory(tableState, {
@@ -258,8 +254,6 @@ export default async function OutletRequestPage({
     getCachedBranchOptions(),
     getCachedProductOptions(),
     listOutletMaterials(),
-    getKitchenStockSummary(),
-    listPendingBranchAllocations(today),
   ]);
 
   const rawTab = firstValue(params.tab);
@@ -348,10 +342,6 @@ export default async function OutletRequestPage({
       branches={branches}
       products={products}
       materials={materials}
-      productStock={Object.fromEntries(
-        productStock.map((row) => [row.productId, row.totalQty]),
-      )}
-      pendingAllocations={allocations}
       today={today}
       canSend={hasPermission(user.role, "approvals:manage", user.permissions)}
     />

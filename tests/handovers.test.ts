@@ -158,16 +158,13 @@ test("admin menyetujui dari jauh dan staff menyetujui tulisan dapur", async () =
 });
 
 test("dapur tidak menjawab: shift tetap bisa dibuka dan ditandai", async () => {
-  // Paket milik staff lain di cabang yang sama tidak boleh menghalangi.
-  const unused = await created(dapur, 5, budi);
-  assert.equal((await act(budi, unused, "confirm", { version: 1 })).status, 200);
   const id = await created(ani, 40);
   assert.equal((await post(budi, "/api/shifts", { handoverId: id })).status, 403);
 
   // Buka shift dan persetujuan berebut: stok tetap terpotong sekali.
   const opened = await post(ani, "/api/shifts", { handoverId: id });
   assert.equal(opened.status, 201, JSON.stringify(opened.body));
-  assert.equal(await kitchen(), 55);
+  assert.equal(await kitchen(), 60);
   assert.equal((await row(id)).status, "PENDING");
   const path = `/shifts/${opened.body.shiftId}`;
   assert.match((await page(admin, path)).html, /Belum dicek dapur/);
@@ -176,7 +173,7 @@ test("dapur tidak menjawab: shift tetap bisa dibuka dan ditandai", async () => {
   assert.equal((await act(dapur, id, "dispute", { note: "Cuma 38 pcs" })).status, 200);
   assert.match((await page(admin, "/produksi/serah-terima")).html, /Cuma 38 pcs/);
   assert.equal((await act(admin, id, "confirm", { version: 1 })).status, 200);
-  assert.equal(await kitchen(), 55, "persetujuan susulan tidak memotong lagi");
+  assert.equal(await kitchen(), 60, "persetujuan susulan tidak memotong lagi");
   assert.doesNotMatch((await page(admin, path)).html, /Belum dicek dapur/);
 });
 
@@ -227,39 +224,105 @@ test("setelah shift ditutup, catatan lepas dari antrean tetapi tanda laporan tet
   assert.doesNotMatch(await card(), waiting);
 });
 
-test("barang di luar paket: langsung bisa dijual, stok dapur terpotong, ada tanda", async () => {
-  const id = await created(ani, 20);
+const replace = (userId: string, qty: number, replaceIds?: string[], recipientId?: string) =>
+  post(userId, "/api/handovers", { branchId: branch, items: items(qty), replaceIds, recipientId });
+
+test("dua orang di cabang yang sama tidak bisa mencatat barang yang sama", async () => {
+  // Bersamaan pun hanya satu yang lolos.
+  const both = await Promise.all([write(ani, 40), write(budi, 40)]);
+  assert.deepEqual(both.map((r) => r.status).sort(), [201, 409]);
+  await clear();
+
+  const id = await created(ani, 40);
+  assert.match((await write(budi, 40)).body.error, /sudah dicatat untuk ZZ Ani/);
   assert.equal((await act(dapur, id, "confirm", { version: 1 })).status, 200);
-  const { allocation_id: allocationId } = await row(id);
-  const extra = (productId: string, qty: number) =>
-    post(ani, "/api/shifts", { allocationId, extraItems: [{ productId, qty }] });
+  assert.equal((await write(budi, 40)).status, 409);
+  assert.equal((await write(dapur, 40, budi)).status, 409, "dapur juga ditolak");
+  assert.equal(await kitchen(), 60);
+  assert.match((await page(budi, "/shift/open")).html, /ZZ Ani/);
+});
 
-  assert.equal((await extra(product, 5)).status, 409, "sudah ada di paket");
-  assert.equal(await kitchen(), 80, "gagal berarti tidak ada yang berubah");
-  assert.equal((await extra(product2, 0)).status, 400);
-  const opened = await extra(product2, 7);
+test("menggantikan teman: catatan lama batal, stok kembali, jualan tetap jalan", async () => {
+  const old = await created(ani, 40);
+  assert.equal((await act(dapur, old, "confirm", { version: 1 })).status, 200);
+  const { allocation_id: oldPackage } = await row(old);
+
+  // Berebut dengan Ani yang membuka shift: hanya salah satu yang berlaku.
+  const taken = await replace(budi, 35, [old]);
+  assert.equal(taken.status, 201, JSON.stringify(taken.body));
+  assert.equal((await row(old)).status, "CANCELLED");
+  assert.equal(await kitchen(), 100, "stok catatan lama kembali");
+  assert.equal((await post(ani, "/api/shifts", { allocationId: oldPackage })).status, 409);
+
+  const opened = await post(budi, "/api/shifts", { handoverId: taken.body.handoverId });
   assert.equal(opened.status, 201, JSON.stringify(opened.body));
-  const { shiftId } = opened.body;
+  assert.equal(await kitchen(), 65, "hanya terpotong sekali");
+  assert.equal((await replace(ani, 5, [taken.body.handoverId])).status, 201, "sudah dipakai, tidak ikut batal");
+  assert.equal(await kitchen(), 65);
+});
 
-  const stock = await one("SELECT * FROM shift_stock WHERE shift_id=$1 AND product_id=$2", [shiftId, product2]);
-  assert.equal(stock.opening_stock + stock.restocked_qty, 7);
-  assert.equal(stock.unit_price, 6000);
-  assert.equal((await one("SELECT qty_remaining FROM production_batches WHERE id=$1", [batch2])).qty_remaining, 93);
-  assert.equal(await kitchen(), 80);
+test("mengganti catatan bersamaan dengan buka shift tidak memotong dua kali", async () => {
+  const old = await created(ani, 40);
+  assert.equal((await act(dapur, old, "confirm", { version: 1 })).status, 200);
+  const { allocation_id: allocationId } = await row(old);
+  const [opened, taken] = await Promise.all([
+    post(ani, "/api/shifts", { allocationId }),
+    replace(budi, 40, [old]),
+  ]);
+  assert.ok([opened.status, taken.status].every((status) => status < 500));
+  const cut = await one(
+    "SELECT coalesce(sum(i.allocated_qty),0)::int n FROM stock_allocation_items i JOIN stock_allocations a ON a.id=i.allocation_id WHERE a.branch_id=$1 AND a.status<>'CANCELLED'",
+    [branch],
+  );
+  assert.equal(await kitchen(), 100 - cut.n);
+  assert.equal(cut.n, opened.status === 201 ? 40 : 0);
+});
 
-  assert.match((await page(admin, `/shifts/${shiftId}`)).html, /Belum dicek dapur/);
-  assert.match((await page(dapur, "/produksi/serah-terima")).html, /Barang tambahan di luar paket/);
-  const added = await one("SELECT h.id, h.allocation_id FROM stock_handovers h JOIN stock_allocations a ON a.id=h.allocation_id WHERE a.shift_id=$1 AND h.status='PENDING'", [shiftId]);
+test("barang tertinggal: staff mengganti catatannya sendiri lalu disetujui ulang", async () => {
+  const old = await created(ani, 20);
+  assert.equal((await act(dapur, old, "confirm", { version: 1 })).status, 200);
+  assert.equal((await write(ani, 25)).status, 409, "harus memilih mengganti");
+  const next = await replace(ani, 25, [old]);
+  assert.equal(next.status, 201);
+  assert.equal(await kitchen(), 100);
+  assert.equal((await act(ani, next.body.handoverId, "confirm", { version: 1 })).status, 403);
+  assert.equal((await act(dapur, next.body.handoverId, "confirm", { version: 1 })).status, 200);
+  assert.equal(await kitchen(), 75);
+});
 
-  // Admin mengoreksi jumlahnya, lalu dapur menyetujui.
-  const corrected = await post(admin, `/api/admin/allocations/${added.allocation_id}/correct`, {
-    items: [{ productId: product2, qty: 5 }],
-    reason: "Dihitung ulang cuma 5",
-  });
-  assert.equal(corrected.status, 200, JSON.stringify(corrected.body));
-  assert.equal((await one("SELECT qty_remaining FROM production_batches WHERE id=$1", [batch2])).qty_remaining, 95);
-  assert.equal((await act(dapur, added.id, "confirm", { version: 1 })).status, 200);
-  assert.doesNotMatch((await page(admin, `/shifts/${shiftId}`)).html, /Belum dicek dapur/);
+test("disiapkan malam sebelumnya: tetap satu catatan sampai dipakai", async () => {
+  const yesterday = (id: string) =>
+    pool.query(
+      "UPDATE stock_handovers SET handover_date=to_char((now() at time zone 'Asia/Jakarta') - interval '1 day','YYYY-MM-DD') WHERE id=$1",
+      [id],
+    );
+  // Belum disetujui kemarin: masih bisa disetujui pagi ini.
+  const waiting = await created(dapur, 10, ani);
+  await yesterday(waiting);
+  assert.match((await page(ani, "/shift/open")).html, /Hitung barangmu/);
+  assert.equal((await write(ani, 10)).status, 409);
+  assert.equal((await act(ani, waiting, "confirm", { version: 1 })).status, 200);
+
+  // Sudah disetujui kemarin: paketnya masih muncul, tidak dicatat ulang.
+  await pool.query("UPDATE stock_allocations SET allocation_date='2020-01-01' WHERE id=$1", [(await row(waiting)).allocation_id]);
+  assert.match((await page(ani, "/shift/open")).html, /Terima &amp; Buka Shift/);
+  assert.match((await page(dapur, "/produksi/serah-terima")).html, /Belum dipakai buka shift/);
+  assert.equal(await kitchen(), 90);
+  const opened = await post(ani, "/api/shifts", { allocationId: (await row(waiting)).allocation_id });
+  assert.equal(opened.status, 201, JSON.stringify(opened.body));
+  assert.equal(await kitchen(), 90);
+});
+
+test("jumlah melebihi stok dapur diperingatkan, barang di luar catatan ditolak", async () => {
+  const id = await created(ani, 400);
+  assert.match((await page(dapur, "/produksi/serah-terima")).html, /Lebih banyak dari stok dapur/);
+  assert.equal((await act(ani, id, "revise", { version: 1, branchId: branch, items: items(40) })).status, 200);
+  assert.equal((await act(dapur, id, "confirm", { version: 2 })).status, 200);
+  const { allocation_id: allocationId } = await row(id);
+  // Layar lama yang masih mengirim barang tambahan: tidak ikut masuk kasir.
+  const opened = await post(ani, "/api/shifts", { allocationId, extraItems: [{ productId: product2, qty: 7 }] });
+  assert.equal(opened.status, 201);
+  assert.equal((await one("SELECT count(*)::int n FROM shift_stock WHERE shift_id=$1", [opened.body.shiftId])).n, 1);
 });
 
 test("halaman: dapur tanpa akses setoran, HPP tidak bocor, tombol manual hilang", async () => {

@@ -2,10 +2,12 @@ import {
   and,
   asc,
   eq,
+  exists,
   gt,
   inArray,
   isNotNull,
-  notExists,
+  lte,
+  not,
   or,
 } from "drizzle-orm";
 import type { z } from "zod";
@@ -31,7 +33,7 @@ import type {
   outletRequestSendSchema,
 } from "@/lib/validation";
 import { shiftHasActiveMember } from "@/queries/shared";
-import { cancelStockAllocationTx, createStockAllocationTx } from "./allocations";
+import { cancelStockAllocationTx } from "./allocations";
 import {
   AUDIT_ACTIONS,
   AUDIT_ENTITY_TYPES,
@@ -434,8 +436,15 @@ export async function sendOutletRequest(
     throw new ServiceError("Tanggal kirim tidak boleh sudah lewat.", 400);
   }
   return db.transaction(async (tx) => {
-    const request = await lockRequest(tx, id, "PENDING");
-    const items = await listItems(tx, id);
+    await lockRequest(tx, id, "PENDING");
+    // Dagangan disiapkan dapur lewat Serah terima; di sini hanya barang gudang.
+    const items = (await listItems(tx, id)).filter((item) => item.rawMaterialId);
+    if (items.length === 0) {
+      throw new ServiceError(
+        "Permintaan ini hanya berisi dagangan. Dapur menyiapkannya lewat Serah terima.",
+        409,
+      );
+    }
     const sentById = new Map(
       input.items.map((item) => [item.itemId, item.sentQty]),
     );
@@ -455,46 +464,6 @@ export async function sendOutletRequest(
       );
     }
 
-    const productItems = items.flatMap((item) => {
-      const allocatedQty = sentById.get(item.id)!;
-      return item.productId && allocatedQty > 0
-        ? [{ productId: item.productId, allocatedQty }]
-        : [];
-    });
-    if (productItems.length > 0) {
-      const [existingPackage] = await tx
-        .select({ id: stockAllocations.id })
-        .from(stockAllocations)
-        .where(
-          and(
-            eq(stockAllocations.branchId, request.branchId),
-            eq(stockAllocations.allocationDate, input.allocationDate),
-            eq(stockAllocations.type, "INITIAL"),
-            eq(stockAllocations.status, "PENDING"),
-          ),
-        )
-        .limit(1);
-      if (existingPackage) {
-        throw new ServiceError(
-          "Cabang ini sudah punya paket dagangan untuk tanggal tersebut. Batalkan paket lama atau isi 0 pada dagangan.",
-          409,
-        );
-      }
-    }
-    const allocation =
-      productItems.length > 0
-        ? await createStockAllocationTx(
-            tx,
-            {
-              allocationDate: input.allocationDate,
-              branchId: request.branchId,
-              note: input.note,
-              items: productItems,
-            },
-            actorId,
-          )
-        : null;
-
     const materials = await lockMaterials(
       tx,
       items.flatMap((item) => item.rawMaterialId ?? []),
@@ -502,26 +471,22 @@ export async function sendOutletRequest(
     const sentItems: Record<string, unknown>[] = [];
     for (const item of items) {
       const sentQty = sentById.get(item.id)!;
-      const material = item.rawMaterialId
-        ? materials.get(item.rawMaterialId)!
-        : null;
-      const unitCostCents = material?.avgUnitCostCents ?? 0;
+      const material = materials.get(item.rawMaterialId!)!;
+      const unitCostCents = material.avgUnitCostCents;
       await tx
         .update(outletRequestItems)
         .set({ sentQty, unitCostCents })
         .where(eq(outletRequestItems.id, item.id));
-      if (material) {
-        await moveWarehouseStock(tx, {
-          material,
-          qtyDelta: -sentQty,
-          unitCostCents,
-          requestId: id,
-          note: "Kirim ke gerobak",
-          actorId,
-        });
-      }
+      await moveWarehouseStock(tx, {
+        material,
+        qtyDelta: -sentQty,
+        unitCostCents,
+        requestId: id,
+        note: "Kirim ke gerobak",
+        actorId,
+      });
       sentItems.push({
-        name: material?.name ?? item.productName,
+        name: material.name,
         requestedQty: item.requestedQty,
         sentQty,
       });
@@ -532,7 +497,6 @@ export async function sendOutletRequest(
       .set({
         status: "SENT",
         neededDate: input.allocationDate,
-        allocationId: allocation?.id ?? null,
         handledById: actorId,
         handledAt: new Date(),
         handleNote: input.note ?? null,
@@ -747,32 +711,43 @@ export async function receiveOutletDelivery(
 }
 
 /**
- * Kiriman yang hanya berisi dagangan selesai begitu paketnya dipakai buka
- * shift, karena tidak ada barang pendukung yang perlu dicek.
+ * Permintaan yang hanya berisi dagangan selesai begitu cabangnya buka shift,
+ * karena tidak ada barang pendukung yang perlu dikirim atau dicek. Kiriman cara
+ * lama dikenali dari paketnya (`allocationId`).
  */
 export async function completeProductOnlyDelivery(
   tx: Transaction,
-  allocationId: string,
+  target: { allocationId: string; branchId: string },
   staffId: string,
 ) {
+  const hasMaterial = (onlySent: boolean) =>
+    exists(
+      tx
+        .select({ id: outletRequestItems.id })
+        .from(outletRequestItems)
+        .where(
+          and(
+            eq(outletRequestItems.requestId, outletRequests.id),
+            isNotNull(outletRequestItems.rawMaterialId),
+            onlySent ? gt(outletRequestItems.sentQty, 0) : undefined,
+          ),
+        ),
+    );
   const completed = await tx
-    .select({ id: outletRequests.id })
+    .select({ id: outletRequests.id, status: outletRequests.status })
     .from(outletRequests)
     .where(
-      and(
-        eq(outletRequests.allocationId, allocationId),
-        eq(outletRequests.status, "SENT"),
-        notExists(
-          tx
-            .select({ id: outletRequestItems.id })
-            .from(outletRequestItems)
-            .where(
-              and(
-                eq(outletRequestItems.requestId, outletRequests.id),
-                isNotNull(outletRequestItems.rawMaterialId),
-                gt(outletRequestItems.sentQty, 0),
-              ),
-            ),
+      or(
+        and(
+          eq(outletRequests.allocationId, target.allocationId),
+          eq(outletRequests.status, "SENT"),
+          not(hasMaterial(true)),
+        ),
+        and(
+          eq(outletRequests.branchId, target.branchId),
+          eq(outletRequests.status, "PENDING"),
+          lte(outletRequests.neededDate, jakartaDateKey()),
+          not(hasMaterial(false)),
         ),
       ),
     )
@@ -794,8 +769,8 @@ export async function completeProductOnlyDelivery(
       actorId: staffId,
       action: AUDIT_ACTIONS.OUTLET_REQUEST_RECEIVE,
       requestId: request.id,
-      reason: "Kiriman dagangan selesai saat paket dipakai buka shift",
-      before: { status: "SENT" },
+      reason: "Permintaan dagangan selesai saat cabang buka shift",
+      before: { status: request.status },
       after: { status: "RECEIVED" },
     });
   }

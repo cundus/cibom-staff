@@ -93,7 +93,6 @@ type ProductOption = {
   name: string;
   businessUnitId: string | null;
 };
-type PendingAllocation = { branchId: string | null; date: string };
 
 function dateLabel(dateKey: string) {
   return formatDate(`${dateKey}T12:00:00+07:00`);
@@ -191,7 +190,7 @@ function CreateModal({
       setError(result.error);
       return;
     }
-    toast.success("Permintaan dibuat. Lanjutkan dengan Kirim barang.");
+    toast.success("Permintaan dibuat.");
     onSaved();
   }
 
@@ -241,35 +240,25 @@ function CreateModal({
   );
 }
 
-/** Stok yang tersedia untuk satu baris; dagangan memakai stok barang jadi. */
-function availableQty(item: RequestItem, productStock: Record<string, number>) {
-  return item.productId
-    ? (productStock[item.productId] ?? 0)
-    : (item.warehouseQty ?? 0);
-}
-
-/** Admin menyesuaikan jumlah lalu mengirim. */
+/** Admin menyesuaikan jumlah barang gudang lalu mengirim. */
 function SendModal({
   request,
-  productStock,
-  pendingAllocations,
   today,
   onClose,
   onSaved,
 }: {
   request: OutletRequestRow;
-  productStock: Record<string, number>;
-  pendingAllocations: PendingAllocation[];
   today: string;
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const materials = request.items.filter((item) => !item.productId);
   const [date, setDate] = useState(
     request.neededDate < today ? today : request.neededDate,
   );
   const [texts, setTexts] = useState<Record<string, string>>(() =>
     Object.fromEntries(
-      request.items.map((item) => [
+      materials.map((item) => [
         item.id,
         outletQtyText(item.requestedQty, outletUnit(item).factor),
       ]),
@@ -281,18 +270,11 @@ function SendModal({
 
   const qtyOf = (item: RequestItem) =>
     parseOutletQty(texts[item.id], outletUnit(item).factor);
-  const sendsProducts = request.items.some(
-    (item) => item.productId && (qtyOf(item) ?? 0) > 0,
-  );
-  const hasPackage = pendingAllocations.some(
-    (row) => row.branchId === request.branchId && row.date === date,
-  );
-
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (saving) return;
     const items: { itemId: string; sentQty: number }[] = [];
-    for (const item of request.items) {
+    for (const item of materials) {
       const sentQty = qtyOf(item);
       if (sentQty === null) {
         setError(`Jumlah ${item.name} belum benar. Isi 0 bila tidak dikirim.`);
@@ -327,7 +309,7 @@ function SendModal({
         if (!saving) onClose();
       }}
       title={`Kirim ke ${request.branchName}`}
-      description="Isi sesuai barang yang benar-benar dikirim. Isi 0 bila tidak dikirim."
+      description="Hanya barang gudang. Dagangan dicatat dapur di Serah terima."
       footer={
         <ModalActions
           form="outlet-send-form"
@@ -341,7 +323,7 @@ function SendModal({
         <Field
           label="Untuk jualan tanggal"
           htmlFor="outlet-date"
-          hint="Dagangan muncul saat staff buka shift di tanggal ini."
+          hint="Staff mengecek barang ini saat buka shift."
         >
           <Input
             id="outlet-date"
@@ -352,14 +334,8 @@ function SendModal({
             required
           />
         </Field>
-        {sendsProducts && hasPackage ? (
-          <Warning>
-            Cabang ini sudah punya paket dagangan di tanggal tersebut. Isi 0
-            pada dagangan bila tidak ingin mengirim dua kali.
-          </Warning>
-        ) : null}
-        {request.items.map((item) => {
-          const available = availableQty(item, productStock);
+        {materials.map((item) => {
+          const available = item.warehouseQty ?? 0;
           const qty = qtyOf(item);
           return (
             <div
@@ -396,13 +372,7 @@ function SendModal({
                   </span>
                 </label>
               </div>
-              {item.productId && (qty ?? 0) > available ? (
-                <Warning>
-                  Melebihi stok dagangan yang tercatat. Tetap bisa dikirim bila
-                  barangnya memang ada.
-                </Warning>
-              ) : null}
-              {!item.productId && (qty ?? 0) > available ? (
+              {(qty ?? 0) > available ? (
                 <Warning>
                   Melebihi stok gudang yang tercatat. Tetap bisa dikirim bila
                   barangnya ada; stok menjadi{" "}
@@ -590,7 +560,7 @@ const REASON_COPY = {
   void: {
     title: "Batalkan kiriman",
     warning:
-      "Stok gudang dikembalikan dan paket dagangannya dibatalkan. Hanya bisa selama staff belum memakainya.",
+      "Stok gudang dikembalikan. Hanya bisa selama staff belum mengecek barangnya.",
     placeholder: "mis. Salah mengisi jumlah kiriman",
     success: "Kiriman dibatalkan dan stok kembali ke gudang.",
   },
@@ -638,8 +608,6 @@ export function OutletRequestBoard({
   branches,
   products,
   materials,
-  productStock,
-  pendingAllocations,
   today,
   canSend,
 }: {
@@ -651,10 +619,8 @@ export function OutletRequestBoard({
   branches: BranchOption[];
   products: ProductOption[];
   materials: OutletMaterial[];
-  productStock: Record<string, number>;
-  pendingAllocations: PendingAllocation[];
   today: string;
-  /** Kirim membuat alokasi dagangan, jadi butuh izin persetujuan. */
+  /** Kirim menjadi biaya cabang, jadi butuh izin persetujuan. */
   canSend: boolean;
 }) {
   const router = useRouter();
@@ -695,7 +661,7 @@ export function OutletRequestBoard({
           >
             Tolak
           </Button>
-          {canSend ? (
+          {canSend && request.items.some((item) => !item.productId) ? (
             <Button
               className="flex-1"
               onClick={() => setDialog({ kind: "send", request })}
@@ -791,6 +757,13 @@ export function OutletRequestBoard({
             <p>Keputusan selisih: {request.resolveNote}</p>
           ) : null}
         </div>
+        {request.status === "PENDING" &&
+        request.items.some((item) => item.productId) ? (
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            Dagangannya disiapkan dapur di menu Serah terima, tidak dikirim dari
+            sini.
+          </p>
+        ) : null}
         {actions(request)}
       </article>
     );
@@ -801,7 +774,7 @@ export function OutletRequestBoard({
       <PageHeader
         eyebrow="Gudang"
         title="Permintaan gerobak"
-        description="Barang untuk jualan besok yang diminta staff saat tutup shift. Barang pendukung menjadi biaya cabang begitu dikirim."
+        description="Barang untuk jualan besok yang diminta staff saat tutup shift. Dari sini hanya barang gudang yang dikirim, dan langsung menjadi biaya cabang."
       />
       <Button
         variant="secondary"
@@ -878,8 +851,6 @@ export function OutletRequestBoard({
       {dialog?.kind === "send" ? (
         <SendModal
           request={dialog.request}
-          productStock={productStock}
-          pendingAllocations={pendingAllocations}
           today={today}
           onClose={close}
           onSaved={saved}

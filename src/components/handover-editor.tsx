@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { CircleAlert } from "lucide-react";
 import {
   ProductQtyEditor,
@@ -11,7 +12,7 @@ import { Field, Select, Textarea } from "@/components/ui/field";
 import { filterProductsForBusinessUnit } from "@/lib/business-units";
 import { apiRequest } from "@/lib/client-api";
 import { formatNumber } from "@/lib/format";
-import type { HandoverRow } from "@/queries/handovers";
+import type { ActiveHandover, HandoverRow } from "@/queries/handovers";
 
 export type HandoverBranchOption = {
   id: string;
@@ -35,6 +36,15 @@ type Props = {
   >;
   /** Catatan yang jumlahnya sedang diperbaiki. */
   handover?: HandoverRow;
+  /** Isian awal catatan baru, mis. dari permintaan gerobak. */
+  initial?: {
+    branchId: string;
+    items: { productId: string; qty: number }[];
+    note?: string | null;
+  };
+  /** Catatan lain yang belum dipakai; diisi di layar staff. */
+  activeHandovers?: ActiveHandover[];
+  userId?: string;
   submitLabel: string;
   onSaved: () => void;
   onCancel?: () => void;
@@ -48,21 +58,26 @@ export function HandoverEditor({
   recipients,
   kitchenStock,
   handover,
+  initial,
+  activeHandovers,
+  userId,
   submitLabel,
   onSaved,
   onCancel,
   onBranchChange,
 }: Props) {
+  const router = useRouter();
   const [branchId, setBranchId] = useState(
-    handover?.branchId ?? (branches.length === 1 ? branches[0].id : ""),
+    handover?.branchId ?? initial?.branchId ?? (branches.length === 1 ? branches[0].id : ""),
   );
   const [recipientId, setRecipientId] = useState("");
   const [qty, setQty] = useState<Record<string, number>>(() =>
     Object.fromEntries(
-      (handover?.items ?? []).map((item) => [item.productId, item.qty]),
+      (handover?.items ?? initial?.items ?? []).map((item) => [item.productId, item.qty]),
     ),
   );
-  const [note, setNote] = useState(handover?.note ?? "");
+  const [note, setNote] = useState(handover?.note ?? initial?.note ?? "");
+  const [agreedId, setAgreedId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -76,6 +91,13 @@ export function HandoverEditor({
     .map((product) => ({ productId: product.id, qty: qty[product.id] }));
   const total = items.reduce((sum, item) => sum + item.qty, 0);
   const askRecipient = Boolean(recipients) && !handover;
+  // Barang yang sama tidak boleh tercatat dua kali: catatan lama diganti.
+  const replaced = handover
+    ? []
+    : (activeHandovers ?? []).filter(
+        (row) => row.branchId === branchId || row.recipientId === userId,
+      );
+  const others = replaced.find((row) => row.recipientId !== userId);
 
   async function save() {
     if (saving) return;
@@ -84,6 +106,11 @@ export function HandoverEditor({
       return setError("Pilih staff yang membawa barang.");
     }
     if (items.length === 0) return setError("Isi jumlah minimal satu barang.");
+    if (others && agreedId !== others.id) {
+      return setError(
+        `Centang dulu bila kamu menggantikan ${others.recipientName}.`,
+      );
+    }
     setSaving(true);
     setError(null);
     const result = await apiRequest(
@@ -96,11 +123,18 @@ export function HandoverEditor({
           note: note.trim() || undefined,
           ...(handover ? { version: handover.version } : {}),
           ...(askRecipient ? { recipientId } : {}),
+          ...(replaced.length > 0
+            ? { replaceIds: replaced.map((row) => row.id) }
+            : {}),
         },
       },
     );
     setSaving(false);
-    if (!result.ok) return setError(result.error);
+    if (!result.ok) {
+      // Mis. orang lain baru saja mencatat barang cabang ini.
+      if (result.status === 409) router.refresh();
+      return setError(result.error);
+    }
     onSaved();
   }
 
@@ -166,6 +200,29 @@ export function HandoverEditor({
           maxLength={300}
         />
       </Field>
+      {others ? (
+        <label className="flex items-start gap-3 rounded-xl border border-sun/40 bg-sun-soft px-3.5 py-3 text-sm leading-relaxed text-ink">
+          <input
+            type="checkbox"
+            checked={agreedId === others.id}
+            onChange={(event) =>
+              setAgreedId(event.target.checked ? others.id : null)
+            }
+            className="mt-0.5 size-5 shrink-0 accent-brand"
+          />
+          <span>
+            Barang {others.branchName} sudah dicatat untuk{" "}
+            <b>{others.recipientName}</b>. Kalau kalian berangkat bersama, cukup{" "}
+            {others.recipientName} yang membuka shift. Centang hanya bila kamu
+            menggantikan {others.recipientName}; catatan lamanya dibatalkan.
+          </span>
+        </label>
+      ) : replaced.length > 0 ? (
+        <p className="rounded-xl border border-sun/40 bg-sun-soft px-3.5 py-3 text-sm leading-relaxed text-ink">
+          Catatan ini menggantikan catatanmu yang lama. Stok yang sudah terpotong
+          dikembalikan, lalu dapur mengecek jumlah yang baru.
+        </p>
+      ) : null}
       {error ? (
         <p
           role="alert"

@@ -16,6 +16,7 @@ import {
 import { hasPermission, type Permission, type Role } from "@/lib/permissions";
 import { INCOMPLETE_SHIFTS_HREF, NAV_BADGE_HREFS } from "@/lib/nav-badges";
 import { handoverNeedsKitchen } from "./handovers";
+import { outletRequestHasMaterial } from "./outlet-requests";
 import { shiftIncomplete } from "./shared";
 
 /**
@@ -88,7 +89,7 @@ export const getPendingNavBadges = cache(async (
   if (canManageInventory) {
     selects.push(
       sql`(SELECT count(*)::int FROM ${kitchenRequests} WHERE ${kitchenRequests.status} = 'PENDING') AS pending_kitchen_requests`,
-      sql`(SELECT count(*)::int FROM ${outletRequests} WHERE ${outletRequests.status} IN ('PENDING', 'DISCREPANCY')) AS open_outlet_requests`,
+      sql`(SELECT count(*)::int FROM ${outletRequests} WHERE ${outletRequests.status} = 'DISCREPANCY' OR (${outletRequests.status} = 'PENDING' AND ${outletRequestHasMaterial})) AS open_outlet_requests`,
     );
   }
 

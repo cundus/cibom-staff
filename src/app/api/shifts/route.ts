@@ -19,14 +19,14 @@ export const POST = withRouteErrors(async function POST(request: Request) {
 
   try {
     const shiftId = await openShift(user.id, parsed.data);
-    const { allocationId, handoverId, extraItems, deliveries = [] } = parsed.data;
+    const { allocationId, handoverId, deliveries = [] } = parsed.data;
     notifyAdmins(user, () =>
       openShiftDiscrepancyNotifications(
         allocationId,
         deliveries.map((delivery) => delivery.requestId),
       ),
     );
-    if (handoverId || extraItems) {
+    if (handoverId) {
       notifyAdmins(user, () => shiftUncheckedNotification(shiftId));
     }
     return NextResponse.json({ shiftId }, { status: 201 });

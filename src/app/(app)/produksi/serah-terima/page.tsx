@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import { requirePermission } from "@/lib/auth";
+import { jakartaDateKey } from "@/lib/format";
 import { hasPermission } from "@/lib/permissions";
 import { listHandoversForKitchen } from "@/queries/handovers";
 import {
   getCachedBranchOptions,
   getCachedProductOptions,
 } from "@/queries/master-cache";
+import { listRequestedProducts } from "@/queries/outlet-requests";
 import { getKitchenStockSummary } from "@/queries/production-batches";
 import { getJoinableStaffOptions } from "@/queries/users";
 import { HandoverBoard } from "./handover-board";
@@ -16,9 +18,10 @@ export const metadata: Metadata = {
 
 export default async function HandoverPage() {
   const user = await requirePermission("handover:manage");
-  const [handovers, branches, products, recipients, kitchenStock] =
+  const [handovers, requests, branches, products, recipients, kitchenStock] =
     await Promise.all([
       listHandoversForKitchen(),
+      listRequestedProducts(),
       getCachedBranchOptions(),
       getCachedProductOptions(),
       getJoinableStaffOptions(),
@@ -28,6 +31,8 @@ export default async function HandoverPage() {
   return (
     <HandoverBoard
       handovers={handovers}
+      requests={requests}
+      today={jakartaDateKey()}
       branches={branches}
       products={products}
       recipients={recipients}

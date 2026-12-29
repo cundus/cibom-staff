@@ -1,9 +1,8 @@
-import { and, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, asc, eq, isNull, notExists, or } from "drizzle-orm";
 import type { z } from "zod";
 import { db } from "@/db";
 import {
-  products,
-  shiftStock,
+  branches,
   stockAllocations,
   stockHandovers,
   users,
@@ -11,6 +10,7 @@ import {
   type StockHandoverItem,
 } from "@/db/schema";
 import { jakartaDateKey } from "@/lib/format";
+import { activeHandover } from "@/queries/handovers";
 import { hasPermission, type Permission, type Role } from "@/lib/permissions";
 import type {
   handoverCreateSchema,
@@ -42,6 +42,8 @@ export type HandoverActor = {
 
 const CHANGED = "Jumlahnya baru saja diubah. Periksa lagi angka terbarunya.";
 const PROCESSED = "Serah terima ini sudah diproses. Muat ulang halaman.";
+
+const CANCEL_REASON = "Serah terima dagangan dibatalkan";
 
 const can = (actor: HandoverActor, permission: Permission) =>
   hasPermission(actor.role, permission, actor.permissions);
@@ -86,6 +88,99 @@ function audit(
   );
 }
 
+/** Antrekan pencatatan satu cabang agar dua orang tidak lolos bersamaan. */
+async function lockBranch(tx: Transaction, branchId: string) {
+  await tx
+    .select({ id: branches.id })
+    .from(branches)
+    .where(eq(branches.id, branchId))
+    .for("no key update");
+}
+
+/** Paket hari ini dari cara lama (tanpa serah terima) tetap harus dipakai. */
+async function assertNoLegacyPackage(
+  tx: Transaction,
+  branchId: string,
+  recipientId: string,
+) {
+  const [ready] = await tx
+    .select({ id: stockAllocations.id })
+    .from(stockAllocations)
+    .where(
+      and(
+        eq(stockAllocations.branchId, branchId),
+        eq(stockAllocations.allocationDate, jakartaDateKey()),
+        eq(stockAllocations.type, "INITIAL"),
+        eq(stockAllocations.status, "PENDING"),
+        or(
+          isNull(stockAllocations.staffId),
+          eq(stockAllocations.staffId, recipientId),
+        ),
+        notExists(
+          tx
+            .select({ id: stockHandovers.id })
+            .from(stockHandovers)
+            .where(eq(stockHandovers.allocationId, stockAllocations.id)),
+        ),
+      ),
+    )
+    .limit(1);
+  if (ready) {
+    throw new ServiceError(
+      "Cabang ini sudah punya paket dagangan yang siap dipakai hari ini. Pakai paket itu untuk membuka shift.",
+      409,
+    );
+  }
+}
+
+/**
+ * Satu cabang dan satu penerima hanya boleh punya satu catatan yang belum
+ * dipakai, supaya barang yang sama tidak memotong stok dua kali. Catatan lama
+ * hanya diganti bila penulisnya memang memilih menggantinya (`replaceIds`):
+ * catatan itu dibatalkan dan stoknya kembali sebelum yang baru ditulis.
+ */
+async function settleActiveHandovers(
+  tx: Transaction,
+  target: { branchId: string; recipientId?: string; exceptId?: string },
+  replaceIds: readonly string[],
+  actorId: string,
+) {
+  const rows = await tx
+    .select({
+      id: stockHandovers.id,
+      recipientId: stockHandovers.recipientId,
+      recipientName: users.name,
+      branchName: branches.name,
+    })
+    .from(stockHandovers)
+    .innerJoin(users, eq(users.id, stockHandovers.recipientId))
+    .innerJoin(branches, eq(branches.id, stockHandovers.branchId))
+    .where(
+      and(
+        activeHandover(),
+        or(
+          eq(stockHandovers.branchId, target.branchId),
+          target.recipientId
+            ? eq(stockHandovers.recipientId, target.recipientId)
+            : undefined,
+        ),
+      ),
+    )
+    .orderBy(asc(stockHandovers.id));
+  const active = rows.filter((row) => row.id !== target.exceptId);
+  const kept = active.find((row) => !replaceIds.includes(row.id));
+  if (kept) {
+    throw new ServiceError(
+      `Barang ${kept.branchName} sudah dicatat untuk ${kept.recipientName} dan belum dipakai. Pakai, ubah, atau batalkan catatan itu dulu.`,
+      409,
+    );
+  }
+  for (const row of active) {
+    const current = await lockHandover(tx, row.id);
+    await cancelTx(tx, current, actorId, "Diganti catatan serah terima baru");
+  }
+}
+
 /** Validasi cabang dan produk, lalu simpan nama produknya. */
 async function readItems(
   tx: Transaction,
@@ -123,6 +218,7 @@ export async function createHandover(input: CreateInput, actor: HandoverActor) {
 
   try {
     return await db.transaction(async (tx) => {
+      await lockBranch(tx, input.branchId);
       if (!byRecipient) {
         const [recipient] = await tx
           .select({ role: users.role, isActive: users.isActive })
@@ -138,29 +234,13 @@ export async function createHandover(input: CreateInput, actor: HandoverActor) {
       const items = await readItems(tx, input.branchId, input.items);
       const handoverDate = jakartaDateKey();
 
-      // Paket yang masih bisa dipakai staff ini tidak boleh dicatat dua kali.
-      const [ready] = await tx
-        .select({ id: stockAllocations.id })
-        .from(stockAllocations)
-        .where(
-          and(
-            eq(stockAllocations.branchId, input.branchId),
-            eq(stockAllocations.allocationDate, handoverDate),
-            eq(stockAllocations.type, "INITIAL"),
-            eq(stockAllocations.status, "PENDING"),
-            or(
-              isNull(stockAllocations.staffId),
-              eq(stockAllocations.staffId, recipientId),
-            ),
-          ),
-        )
-        .limit(1);
-      if (ready) {
-        throw new ServiceError(
-          "Cabang ini sudah punya paket dagangan yang siap dipakai hari ini. Pakai paket itu untuk membuka shift.",
-          409,
-        );
-      }
+      await assertNoLegacyPackage(tx, input.branchId, recipientId);
+      await settleActiveHandovers(
+        tx,
+        { branchId: input.branchId, recipientId },
+        input.replaceIds ?? [],
+        actor.id,
+      );
 
       const [handover] = await tx
         .insert(stockHandovers)
@@ -205,12 +285,21 @@ export async function reviseHandover(
   actor: HandoverActor,
 ) {
   return db.transaction(async (tx) => {
+    await lockBranch(tx, input.branchId);
     const current = await lockHandover(tx, id);
     assertInvolved(current, actor);
     if (current.status !== "PENDING" || current.allocationId) {
       throw new ServiceError(PROCESSED, 409);
     }
     if (current.version !== input.version) throw new ServiceError(CHANGED, 409);
+    if (current.branchId !== input.branchId) {
+      await settleActiveHandovers(
+        tx,
+        { branchId: input.branchId, exceptId: id },
+        [],
+        actor.id,
+      );
+    }
 
     const items = await readItems(tx, input.branchId, input.items);
     const [handover] = await tx
@@ -354,6 +443,44 @@ export async function disputeHandover(
   });
 }
 
+/** Batalkan catatan terkunci yang belum dipakai; stok yang terpotong kembali. */
+async function cancelTx(
+  tx: Transaction,
+  current: StockHandover,
+  actorId: string,
+  reason: string,
+) {
+  const packaged = current.status === "CONFIRMED";
+  if (
+    current.status === "CANCELLED" ||
+    packaged !== (current.allocationId !== null)
+  ) {
+    throw new ServiceError(PROCESSED, 409);
+  }
+  if (current.allocationId) {
+    await cancelStockAllocationTx(tx, current.allocationId, actorId, { reason });
+  }
+  const cancelledAt = new Date();
+  await tx
+    .update(stockHandovers)
+    .set({
+      status: "CANCELLED",
+      cancelledById: actorId,
+      cancelledAt,
+      updatedAt: cancelledAt,
+    })
+    .where(eq(stockHandovers.id, current.id));
+  await audit(
+    tx,
+    actorId,
+    AUDIT_ACTIONS.HANDOVER_CANCEL,
+    current.id,
+    reason,
+    { status: current.status, items: current.items },
+    { status: "CANCELLED" },
+  );
+}
+
 /**
  * Batalkan serah terima yang belum dipakai buka shift. Yang sudah disetujui
  * hanya bisa dibatalkan dapur/admin, dan stoknya kembali ke dapur.
@@ -375,30 +502,8 @@ export async function cancelHandover(id: string, actor: HandoverActor) {
           403,
         );
       }
-      if (!current.allocationId) throw new ServiceError(PROCESSED, 409);
-      await cancelStockAllocationTx(tx, current.allocationId, actor.id, {
-        reason: "Serah terima dagangan dibatalkan",
-      });
     }
-    const cancelledAt = new Date();
-    await tx
-      .update(stockHandovers)
-      .set({
-        status: "CANCELLED",
-        cancelledById: actor.id,
-        cancelledAt,
-        updatedAt: cancelledAt,
-      })
-      .where(eq(stockHandovers.id, id));
-    await audit(
-      tx,
-      actor.id,
-      AUDIT_ACTIONS.HANDOVER_CANCEL,
-      id,
-      "Serah terima dagangan dibatalkan",
-      { status: current.status, items: current.items },
-      { status: "CANCELLED" },
-    );
+    await cancelTx(tx, current, actor.id, CANCEL_REASON);
   });
 }
 
@@ -441,100 +546,4 @@ export async function releaseUnconfirmedHandoverTx(
     { status: current.status, allocationId, items: current.items },
   );
   return allocationId;
-}
-
-/**
- * Barang yang dibawa staff tetapi tidak ada di paketnya. Langsung masuk stok
- * kasir dan memotong stok dapur; tercatat sebagai serah terima yang belum
- * dicek supaya dapur dan admin melihat tandanya.
- */
-export async function addExtraItemsTx(
-  tx: Transaction,
-  shift: { id: string; branchId: string },
-  staffId: string,
-  items: { productId: string; qty: number }[],
-) {
-  const stock = await tx
-    .select({
-      productId: shiftStock.productId,
-      productName: shiftStock.productName,
-    })
-    .from(shiftStock)
-    .where(eq(shiftStock.shiftId, shift.id));
-  const packaged = stock.find((row) =>
-    items.some((item) => item.productId === row.productId),
-  );
-  if (packaged) {
-    throw new ServiceError(
-      `${packaged.productName} sudah ada di paket. Laporkan lewat selisih jumlah bila angkanya beda.`,
-      409,
-    );
-  }
-
-  const allocation = await createStockAllocationTx(
-    tx,
-    {
-      allocationDate: jakartaDateKey(),
-      branchId: shift.branchId,
-      staffId,
-      note: "Barang tambahan di luar paket, dicatat staff saat buka shift",
-      items: items.map((item) => ({
-        productId: item.productId,
-        allocatedQty: item.qty,
-      })),
-    },
-    staffId,
-    { allowDuplicate: true, receivedForShiftId: shift.id },
-  );
-  const categories = await tx
-    .select({ id: products.id, category: products.category })
-    .from(products)
-    .where(
-      inArray(
-        products.id,
-        items.map((item) => item.productId),
-      ),
-    );
-  await tx.insert(shiftStock).values(
-    allocation.items.map((item, index) => ({
-      shiftId: shift.id,
-      productId: item.productId,
-      productName: item.productName,
-      category:
-        categories.find((row) => row.id === item.productId)?.category ??
-        "Lainnya",
-      unitPrice: item.unitPrice,
-      unitHpp: item.unitHpp,
-      openingStock: 0,
-      restockedQty: item.allocatedQty,
-      sortOrder: stock.length + index,
-    })),
-  );
-
-  const recorded = allocation.items.map((item) => ({
-    productId: item.productId,
-    productName: item.productName,
-    qty: item.allocatedQty,
-  }));
-  const [handover] = await tx
-    .insert(stockHandovers)
-    .values({
-      handoverDate: allocation.allocationDate,
-      branchId: shift.branchId,
-      recipientId: staffId,
-      items: recorded,
-      writtenById: staffId,
-      writtenByRecipient: true,
-      allocationId: allocation.id,
-    })
-    .returning({ id: stockHandovers.id });
-  await audit(
-    tx,
-    staffId,
-    AUDIT_ACTIONS.HANDOVER_OPEN_UNCONFIRMED,
-    handover.id,
-    "Staff menambah barang di luar paket saat buka shift",
-    {},
-    { status: "PENDING", allocationId: allocation.id, items: recorded },
-  );
 }

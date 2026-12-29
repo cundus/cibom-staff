@@ -6,6 +6,7 @@ import {
   gte,
   ilike,
   inArray,
+  isNull,
   ne,
   not,
   or,
@@ -20,10 +21,10 @@ import {
   outletRequests,
   products,
   rawMaterials,
-  stockAllocations,
   users,
 } from "@/db/schema";
 import type { TableState } from "@/lib/data-table";
+import { jakartaDateKey } from "@/lib/format";
 import { likePattern } from "./shared";
 
 /** Jumlah riwayat yang sudah selesai di halaman permintaan. */
@@ -373,19 +374,61 @@ export async function hasSentOutletRequest(shiftId: string) {
   return Boolean(row);
 }
 
-/** Paket dagangan yang belum dipakai, untuk mengingatkan kiriman ganda. */
-export async function listPendingBranchAllocations(fromDate: string) {
-  return db
+/** Ada barang gudang di permintaan ini; dagangan disiapkan dapur. */
+export const outletRequestHasMaterial = sql<boolean>`exists (
+  select 1 from outlet_request_items wanted
+  where wanted.request_id = ${outletRequests.id} and wanted.raw_material_id is not null
+)`;
+
+/**
+ * Dagangan yang diminta gerobak dan belum dicatat dapur di Serah terima. Hanya
+ * bahan isian: stok dapur baru berkurang lewat serah terimanya.
+ */
+export async function listRequestedProducts() {
+  const today = jakartaDateKey();
+  const rows = await db
     .select({
-      branchId: stockAllocations.branchId,
-      date: stockAllocations.allocationDate,
+      id: outletRequests.id,
+      branchId: outletRequests.branchId,
+      branchName: branches.name,
+      neededDate: outletRequests.neededDate,
+      note: outletRequests.note,
     })
-    .from(stockAllocations)
+    .from(outletRequests)
+    .innerJoin(branches, eq(branches.id, outletRequests.branchId))
     .where(
       and(
-        eq(stockAllocations.type, "INITIAL"),
-        eq(stockAllocations.status, "PENDING"),
-        gte(stockAllocations.allocationDate, fromDate),
+        inArray(outletRequests.status, ["PENDING", "SENT"]),
+        isNull(outletRequests.allocationId),
+        gte(outletRequests.neededDate, today),
+        sql`not exists (
+          select 1 from stock_handovers written
+          where written.branch_id = ${outletRequests.branchId}
+            and written.status <> 'CANCELLED'
+            and written.created_at > ${outletRequests.createdAt}
+        )`,
       ),
-    );
+    )
+    .orderBy(asc(outletRequests.neededDate), asc(branches.name));
+  const items = await listItems(rows.map((row) => row.id));
+  return rows
+    .map((row) => ({
+      ...row,
+      items: items.flatMap((item) =>
+        item.requestId === row.id && item.productId
+          ? [
+              {
+                productId: item.productId,
+                productName: item.name,
+                qty: item.requestedQty,
+              },
+            ]
+          : [],
+      ),
+    }))
+    .filter((row) => row.items.length > 0);
 }
+
+export type RequestedProducts = Awaited<
+  ReturnType<typeof listRequestedProducts>
+>[number];

@@ -25,11 +25,15 @@ import { Modal } from "@/components/ui/modal";
 import { PageHeader, SectionHeader } from "@/components/ui/page-header";
 import { useLiveRefresh } from "@/components/use-live-refresh";
 import { apiRequest } from "@/lib/client-api";
-import { formatDate, formatTime } from "@/lib/format";
+import { formatDate, formatNumber, formatTime } from "@/lib/format";
 import type { HandoverRow } from "@/queries/handovers";
+import type { RequestedProducts } from "@/queries/outlet-requests";
 
 type Props = {
   handovers: HandoverRow[];
+  /** Dagangan yang diminta gerobak dan belum dicatat. */
+  requests: RequestedProducts[];
+  today: string;
   branches: HandoverBranchOption[];
   products: HandoverProductOption[];
   recipients: { id: string; name: string }[];
@@ -43,7 +47,7 @@ type Props = {
 };
 
 type Dialog =
-  | { kind: "create" }
+  | { kind: "create"; request?: RequestedProducts }
   | { kind: "revise" | "dispute" | "cancel"; handover: HandoverRow };
 
 function statusBadge(handover: HandoverRow) {
@@ -76,6 +80,8 @@ function statusBadge(handover: HandoverRow) {
 
 export function HandoverBoard({
   handovers,
+  requests,
+  today,
   branches,
   products,
   recipients,
@@ -93,8 +99,17 @@ export function HandoverBoard({
   const waitingStaff = handovers.filter(
     (row) => row.status === "PENDING" && !row.writtenByRecipient,
   );
+  const leftover = handovers.filter(
+    (row) =>
+      row.status === "CONFIRMED" &&
+      row.allocationStatus === "PENDING" &&
+      row.handoverDate < today,
+  );
   const done = handovers.filter(
-    (row) => !waitingKitchen.includes(row) && !waitingStaff.includes(row),
+    (row) =>
+      !waitingKitchen.includes(row) &&
+      !waitingStaff.includes(row) &&
+      !leftover.includes(row),
   );
 
   async function run(
@@ -141,6 +156,9 @@ export function HandoverBoard({
       : handover.status === "CONFIRMED" &&
         handover.allocationStatus === "PENDING";
     const busy = busyId === handover.id;
+    const overStock = handover.items.filter(
+      (item) => item.qty > (kitchenStock[item.productId]?.qtyRemaining ?? 0),
+    );
     return (
       <article key={handover.id} className="card min-w-0 p-4 sm:p-5">
         <div className="flex items-start justify-between gap-3">
@@ -175,9 +193,16 @@ export function HandoverBoard({
             Kata dapur: {handover.disputeNote}
           </p>
         ) : null}
-        {handover.allocationType === "RESTOCK" ? (
-          <p className="mt-1 text-xs text-muted-foreground">
-            Barang tambahan di luar paket.
+        {pending && !inUse && overStock.length > 0 ? (
+          <p className="mt-2 rounded-xl border border-sun/40 bg-sun-soft px-3 py-2.5 text-sm leading-relaxed text-ink">
+            Lebih banyak dari stok dapur:{" "}
+            {overStock
+              .map(
+                (item) =>
+                  `${item.productName} (stok ${formatNumber(kitchenStock[item.productId]?.qtyRemaining ?? 0)})`,
+              )
+              .join(", ")}
+            . Hitung ulang sebelum menyetujui.
           </p>
         ) : null}
         {handover.needsKitchen && inUse && canApproveForStaff ? (
@@ -254,6 +279,12 @@ export function HandoverBoard({
       description: "Staff menekan Jumlah sesuai di HP-nya.",
       rows: waitingStaff,
     },
+    {
+      title: "Belum dipakai buka shift",
+      description:
+        "Disetujui sebelum hari ini. Kalau barangnya tidak jadi dibawa, tekan Batalkan supaya stok dapur kembali.",
+      rows: leftover,
+    },
     { title: "Selesai", description: undefined, rows: done },
   ].filter((section) => section.rows.length > 0);
 
@@ -275,7 +306,43 @@ export function HandoverBoard({
         }
       />
 
-      {sections.length === 0 ? (
+      {requests.length > 0 ? (
+        <section className="space-y-3">
+          <SectionHeader
+            title="Diminta gerobak"
+            description="Siapkan barangnya. Stok dapur baru berkurang setelah serah terimanya disetujui."
+          />
+          <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-2">
+            {requests.map((request) => (
+              <article key={request.id} className="card min-w-0 p-4 sm:p-5">
+                <h3 className="truncate font-display text-base font-bold text-ink">
+                  {request.branchName}
+                </h3>
+                <p className="mt-0.5 text-sm text-muted-foreground">
+                  Untuk {formatDate(`${request.neededDate}T12:00:00+07:00`)}
+                </p>
+                <div className="mt-2">
+                  <HandoverItems items={request.items} />
+                </div>
+                {request.note ? (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Catatan staff: {request.note}
+                  </p>
+                ) : null}
+                <Button
+                  variant="secondary"
+                  className="mt-3 w-full"
+                  onClick={() => openDialog({ kind: "create", request })}
+                >
+                  <Plus className="size-4" />
+                  Catat dari permintaan ini
+                </Button>
+              </article>
+            ))}
+          </div>
+        </section>
+      ) : null}
+      {sections.length === 0 && requests.length === 0 ? (
         <EmptyState
           icon={<Handshake className="size-5" />}
           title="Belum ada serah terima hari ini"
@@ -310,6 +377,7 @@ export function HandoverBoard({
             recipients={recipients}
             kitchenStock={kitchenStock}
             handover={dialog.kind === "revise" ? dialog.handover : undefined}
+            initial={dialog.kind === "create" ? dialog.request : undefined}
             submitLabel="Simpan"
             onSaved={() => saved("Tersimpan. Menunggu staff menyetujui.")}
           />

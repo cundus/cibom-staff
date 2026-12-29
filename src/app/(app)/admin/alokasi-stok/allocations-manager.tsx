@@ -4,14 +4,11 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  CalendarDays,
   Check,
   CircleAlert,
   ClipboardCheck,
-  Copy,
   Inbox,
   PackageCheck,
-  Plus,
   Send,
   Store,
   Truck,
@@ -40,7 +37,6 @@ import type {
   AllocationAdminRow,
   AllocationDetail,
   AllocationStatus,
-  PreviousAllocation,
 } from "@/queries/allocations";
 import type { OutletMaterial } from "@/queries/outlet-requests";
 import type {
@@ -259,150 +255,6 @@ export function AllocationsManager({
     }),
     [allocations, restockRequests],
   );
-
-  // ── Buat alokasi ────────────────────────────────────────────────────────
-  const [createOpen, setCreateOpen] = useState(false);
-  const [createBranchId, setCreateBranchId] = useState("");
-  const [createStaffId, setCreateStaffId] = useState("");
-  const [createDate, setCreateDate] = useState(today);
-  const [createNote, setCreateNote] = useState("");
-  const [createQty, setCreateQty] = useState<Record<string, number>>({});
-  const [createError, setCreateError] = useState<string | null>(null);
-  const [createFields, setCreateFields] = useState<Record<string, string>>({});
-  const [createSaving, setCreateSaving] = useState(false);
-  const [copying, setCopying] = useState(false);
-
-  function openCreate() {
-    setCreateBranchId("");
-    setCreateStaffId("");
-    setCreateDate(today);
-    setCreateNote("");
-    setCreateQty({});
-    setCreateError(null);
-    setCreateFields({});
-    setCreateOpen(true);
-  }
-
-  const createItems = useMemo(
-    () =>
-      Object.entries(createQty)
-        .filter(([, qty]) => qty > 0)
-        .map(([productId, allocatedQty]) => ({ productId, allocatedQty })),
-    [createQty],
-  );
-
-  const createTotalPcs = createItems.reduce(
-    (sum, item) => sum + item.allocatedQty,
-    0,
-  );
-
-  const createBranch =
-    branches.find((branch) => branch.id === createBranchId) ?? null;
-  const createProducts = useMemo(
-    () =>
-      filterProductsForBusinessUnit(
-        products,
-        createBranch?.businessUnitId ?? null,
-      ),
-    [products, createBranch?.businessUnitId],
-  );
-
-  /** Ganti cabang & bersihkan produk yang tidak cocok dengan unit usaha baru. */
-  function changeCreateBranch(nextBranchId: string) {
-    setCreateBranchId(nextBranchId);
-    const nextBranch = branches.find((branch) => branch.id === nextBranchId);
-    if (!nextBranch) return;
-
-    const allowedIds = new Set(
-      filterProductsForBusinessUnit(products, nextBranch.businessUnitId).map(
-        (product) => product.id,
-      ),
-    );
-    setCreateQty((current) =>
-      Object.fromEntries(
-        Object.entries(current).filter(([productId]) =>
-          allowedIds.has(productId),
-        ),
-      ),
-    );
-  }
-
-  async function copyYesterday() {
-    if (!createBranchId && !createStaffId) {
-      toast.error("Pilih cabang atau staff dulu agar qty yang disalin relevan.");
-      return;
-    }
-    setCopying(true);
-    const params = new URLSearchParams({ date: createDate });
-    if (createBranchId) params.set("branchId", createBranchId);
-    if (createStaffId) params.set("staffId", createStaffId);
-
-    const result = await apiRequest<{ allocation: PreviousAllocation | null }>(
-      `/api/admin/allocations/previous?${params.toString()}`,
-    );
-    setCopying(false);
-    if (!result.ok) {
-      toast.error(result.error);
-      return;
-    }
-    if (!result.data.allocation) {
-      toast.info("Belum ada alokasi sebelumnya untuk tujuan ini.");
-      return;
-    }
-
-    const activeIds = new Set(createProducts.map((product) => product.id));
-    const nextQty: Record<string, number> = {};
-    for (const item of result.data.allocation.items) {
-      if (activeIds.has(item.productId)) {
-        nextQty[item.productId] = item.allocatedQty;
-      }
-    }
-    setCreateQty(nextQty);
-    toast.success(
-      `Qty disalin dari alokasi ${allocationDateLabel(result.data.allocation.allocationDate)}.`,
-    );
-  }
-
-  async function submitCreate(event: React.FormEvent) {
-    event.preventDefault();
-    setCreateError(null);
-    setCreateFields({});
-
-    if (!createBranchId && !createStaffId) {
-      setCreateError("Isi minimal cabang atau staff untuk alokasi ini.");
-      return;
-    }
-    if (createItems.length === 0) {
-      setCreateError("Tambahkan minimal satu produk dengan jumlah di atas 0.");
-      return;
-    }
-
-    setCreateSaving(true);
-    const result = await apiRequest<{ allocation: { id: string } }>(
-      "/api/admin/allocations",
-      {
-        method: "POST",
-        json: {
-          allocationDate: createDate,
-          branchId: createBranchId || null,
-          staffId: createStaffId || null,
-          note: createNote.trim() || null,
-          items: createItems,
-        },
-      },
-    );
-    setCreateSaving(false);
-
-    if (!result.ok) {
-      setCreateError(result.error);
-      setCreateFields(result.fields ?? {});
-      return;
-    }
-
-    toast.success("Paket alokasi stok dibuat.");
-    setCreateOpen(false);
-    refresh();
-  }
 
   // ── Override alokasi PENDING ────────────────────────────────────────────
   const [overrideId, setOverrideId] = useState<string | null>(null);
@@ -1045,8 +897,8 @@ export function AllocationsManager({
     <div className="space-y-5 animate-fade-up sm:space-y-6">
       <PageHeader
         eyebrow="Gudang"
-        title="Alokasi stok harian"
-        description="Siapkan paket stok untuk staff sebelum shift dibuka. Isi cabang dan/atau staff, lalu bagikan qty produk untuk hari ini."
+        title="Alokasi stok"
+        description="Kirim restock untuk shift yang sedang berjalan, dan periksa selisih. Barang untuk buka shift dicatat di menu Serah terima."
         actions={
           <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
             <Button
@@ -1056,13 +908,6 @@ export function AllocationsManager({
             >
               <Truck className="size-4" />
               Kirim restock
-            </Button>
-            <Button
-              onClick={openCreate}
-              className="min-h-11 w-full text-sm sm:min-h-9 sm:w-auto"
-            >
-              <Plus className="size-4" />
-              Buat alokasi
             </Button>
           </div>
         }
@@ -1436,187 +1281,10 @@ export function AllocationsManager({
           <EmptyState
             icon={<PackageCheck className="size-5" />}
             title={loading ? "Memuat alokasi…" : "Belum ada alokasi stok"}
-            description="Buat paket alokasi agar staff bisa menerima stok dari admin saat membuka shift."
-            action={
-              <Button
-                onClick={openCreate}
-                className="min-h-11 text-sm sm:min-h-9"
-              >
-                <Plus className="size-3.5" />
-                Buat alokasi pertama
-              </Button>
-            }
+            description="Barang dari Serah terima dan kiriman restock tampil di sini."
           />
         </section>
       )}
-
-      {/* Modal buat alokasi */}
-      <Modal
-        open={createOpen}
-        onClose={() => {
-          if (!createSaving) setCreateOpen(false);
-        }}
-        title="Buat alokasi stok"
-        description="Pintu 1: isi cabang + staff. Pintu 2: cukup salah satu, sisanya dilengkapi staff saat buka shift."
-        size="lg"
-        footer={
-          <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
-            <Button
-              variant="secondary"
-              className="min-h-11 sm:min-h-10"
-              onClick={() => setCreateOpen(false)}
-              disabled={createSaving}
-            >
-              Batal
-            </Button>
-            <Button
-              type="submit"
-              form="create-allocation-form"
-              className="min-h-11 sm:min-h-10"
-              loading={createSaving}
-            >
-              Simpan alokasi ({createItems.length} produk ·{" "}
-              {formatNumber(createTotalPcs)} pcs)
-            </Button>
-          </div>
-        }
-      >
-        <form
-          id="create-allocation-form"
-          onSubmit={submitCreate}
-          className="space-y-4"
-        >
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field
-              label="Cabang"
-              htmlFor="create-branch"
-              optional
-              error={createFields.branchId}
-            >
-              <Select
-                id="create-branch"
-                value={createBranchId}
-                onChange={(event) => changeCreateBranch(event.target.value)}
-              >
-                <option value="">Belum ditentukan (Pintu 2)</option>
-                {branches.map((branch) => (
-                  <option key={branch.id} value={branch.id}>
-                    {branch.name} — {branch.businessUnitName}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            <Field
-              label="Staff"
-              htmlFor="create-staff"
-              optional
-              error={createFields.staffId}
-            >
-              <Select
-                id="create-staff"
-                value={createStaffId}
-                onChange={(event) => setCreateStaffId(event.target.value)}
-              >
-                <option value="">Belum ditentukan (Pintu 2)</option>
-                {staff.map((member) => (
-                  <option key={member.id} value={member.id}>
-                    {member.name}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-          </div>
-
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field
-              label="Tanggal alokasi"
-              htmlFor="create-date"
-              required
-              error={createFields.allocationDate}
-            >
-              <Input
-                id="create-date"
-                type="date"
-                value={createDate}
-                onChange={(event) => setCreateDate(event.target.value)}
-              />
-            </Field>
-            <Field
-              label="Catatan"
-              htmlFor="create-note"
-              optional
-              error={createFields.note}
-            >
-              <Input
-                id="create-note"
-                value={createNote}
-                onChange={(event) => setCreateNote(event.target.value)}
-                placeholder="mis. Titipan untuk shift pagi"
-                maxLength={300}
-              />
-            </Field>
-          </div>
-
-          <div className="flex flex-col gap-2 rounded-xl border border-line bg-[#fffaf3] px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-start gap-2">
-              <CalendarDays className="mt-0.5 size-4 shrink-0 text-[#a98f79]" />
-              <p className="text-xs leading-relaxed text-muted-foreground">
-                Tombol salin mengambil qty dari alokasi terakhir sebelum tanggal
-                ini untuk tujuan yang sama.
-              </p>
-            </div>
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={copyYesterday}
-              loading={copying}
-              className="min-h-11 shrink-0 sm:min-h-9"
-            >
-              <Copy className="size-3.5" />
-              Salin dari kemarin
-            </Button>
-          </div>
-
-          <div>
-            <div className="mb-2 flex items-center justify-between gap-2">
-              <p className="text-sm font-bold text-ink">Qty per produk</p>
-              <p className="text-xs text-muted-foreground">
-                {formatNumber(createTotalPcs)} pcs total
-              </p>
-            </div>
-            {createBranch ? (
-              <p className="mb-2 rounded-lg bg-brand-soft/60 px-3 py-2 text-xs text-brand-dark">
-                Menampilkan produk unit usaha{" "}
-                <span className="font-semibold">
-                  {createBranch.businessUnitName}
-                </span>{" "}
-                + produk bersama.
-              </p>
-            ) : (
-              <p className="mb-2 rounded-lg bg-[#fffaf3] px-3 py-2 text-xs text-muted-foreground">
-                Cabang belum dipilih (Pintu 2). Semua produk aktif ditampilkan;
-                validasi unit usaha dilakukan saat shift dibuka.
-              </p>
-            )}
-            <ProductQtyEditor
-              products={createProducts}
-              kitchenStock={kitchenStockMap}
-              qty={createQty}
-              onQtyChange={(productId, value) =>
-                setCreateQty((current) => ({ ...current, [productId]: value }))
-              }
-            />
-          </div>
-
-          {createError ? (
-            <div className="flex items-start gap-2 rounded-xl bg-berry-soft px-3 py-2.5 text-sm leading-relaxed text-berry">
-              <CircleAlert className="mt-0.5 size-4 shrink-0" />
-              <span>{createError}</span>
-            </div>
-          ) : null}
-        </form>
-      </Modal>
 
       {/* Modal override */}
       <Modal
@@ -2529,14 +2197,16 @@ function AllocationActions({
     >
       {row.status === "PENDING" ? (
         <>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => onOverride(row)}
-            className="min-h-11 sm:min-h-8"
-          >
-            Ubah kiriman
-          </Button>
+          {row.type === "RESTOCK" ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => onOverride(row)}
+              className="min-h-11 sm:min-h-8"
+            >
+              Ubah kiriman
+            </Button>
+          ) : null}
           <Button
             variant="danger"
             size="sm"

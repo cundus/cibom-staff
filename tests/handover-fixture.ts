@@ -43,3 +43,22 @@ export async function clearHandovers(pool: Pool, branchIds: string[]) {
     [branchIds],
   );
 }
+
+/**
+ * Paket cara lama tanpa serah terima (dulu dibuat admin di Alokasi stok). Paket
+ * seperti ini masih bisa ada di database, jadi harus tetap bisa dipakai.
+ */
+export async function seedPackage(
+  actorId: string,
+  input: {
+    branchId?: string;
+    staffId?: string;
+    items: { productId: string; allocatedQty: number }[];
+  },
+) {
+  const [{ db }, { createStockAllocationTx }] = await Promise.all([
+    import("../src/db"),
+    import("../src/services/allocations"),
+  ]);
+  return db.transaction((tx) => createStockAllocationTx(tx, input, actorId));
+}

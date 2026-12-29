@@ -10,10 +10,8 @@ import {
   CircleAlert,
   Cookie,
   PackageCheck,
-  Plus,
   Store,
   TriangleAlert,
-  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -23,12 +21,11 @@ import {
   type DeliveryCheck,
 } from "@/components/outlet-delivery-check";
 import { HandoverEditor } from "@/components/handover-editor";
-import { ProductQtyEditor, QtyStepper } from "@/components/product-qty-editor";
+import { QtyStepper } from "@/components/product-qty-editor";
 import { useLiveRefresh } from "@/components/use-live-refresh";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field, Select, Textarea } from "@/components/ui/field";
-import { filterProductsForBusinessUnit } from "@/lib/business-units";
 import { apiRequest } from "@/lib/client-api";
 import {
   cn,
@@ -36,7 +33,7 @@ import {
   formatRupiah,
 } from "@/lib/format";
 import type { AvailableAllocation } from "@/queries/allocations";
-import type { HandoverRow } from "@/queries/handovers";
+import type { ActiveHandover, HandoverRow } from "@/queries/handovers";
 import type { IncomingOutletDelivery } from "@/queries/outlet-requests";
 import type { RunningShift } from "@/queries/shifts";
 import {
@@ -69,6 +66,9 @@ type OpenShiftFormProps = {
   allocations: AvailableAllocation[];
   /** Catatan serah terima hari ini yang belum disetujui kedua pihak. */
   handover: HandoverRow | null;
+  /** Semua catatan yang belum dipakai, untuk mencegah barang tercatat dobel. */
+  activeHandovers: ActiveHandover[];
+  userId: string;
   /** Unit usaha aktif untuk pilihan pada form pengajuan master. */
   businessUnits: MasterRequestBusinessUnitOption[];
   /** Barang pendukung dari gudang yang belum dicek, semua cabang. */
@@ -84,6 +84,8 @@ export function OpenShiftForm({
   products,
   allocations,
   handover,
+  activeHandovers,
+  userId,
   businessUnits,
   deliveries,
   runningShifts,
@@ -99,8 +101,6 @@ export function OpenShiftForm({
   const [physicalEnabled, setPhysicalEnabled] = useState(false);
   const [reportedQty, setReportedQty] = useState<Record<string, number>>({});
   const [discrepancyNote, setDiscrepancyNote] = useState("");
-  const [extraOpen, setExtraOpen] = useState(false);
-  const [extraQty, setExtraQty] = useState<Record<string, number>>({});
   const [deliveryChecks, setDeliveryChecks] = useState<
     Record<string, DeliveryCheck>
   >({});
@@ -117,7 +117,7 @@ export function OpenShiftForm({
           : "write";
   // Dapur bisa menulis, menyetujui, atau membatalkan dari HP-nya kapan saja.
   // Berhenti saat staff sedang mengisi angka agar paketnya tidak berganti.
-  useLiveRefresh(view !== "write" && !submitting && !physicalEnabled && !extraOpen, mode === "waiting" ? 10_000 : 20_000);
+  useLiveRefresh(view !== "write" && !submitting && !physicalEnabled, mode === "waiting" ? 10_000 : 20_000);
 
   // Paket yang sudah ditujukan ke staff ini didahulukan.
   const selected =
@@ -138,8 +138,6 @@ export function OpenShiftForm({
     setPhysicalEnabled(false);
     setReportedQty({});
     setDiscrepancyNote("");
-    setExtraOpen(false);
-    setExtraQty({});
     setSubmitError(null);
   }
 
@@ -149,6 +147,18 @@ export function OpenShiftForm({
   }
 
   const allocationItems = selected?.items ?? [];
+  /** Catatan terkunci milik staff ini, menjadi isian awal saat diganti. */
+  const lockedPackage = allocations.find((allocation) => allocation.handoverId);
+  const ownPackage = lockedPackage?.branchId
+    ? {
+        branchId: lockedPackage.branchId,
+        note: lockedPackage.note,
+        items: lockedPackage.items.map((item) => ({
+          productId: item.productId,
+          qty: item.allocatedQty,
+        })),
+      }
+    : undefined;
   const allocationTotalPcs = allocationItems.reduce(
     (sum, item) => sum + item.allocatedQty,
     0,
@@ -162,19 +172,6 @@ export function OpenShiftForm({
         (item) =>
           reportedFor(item.productId, item.allocatedQty) !== item.allocatedQty,
       )
-    : [];
-
-  const extraProducts = filterProductsForBusinessUnit(
-    products,
-    selectedBranch?.businessUnitId ?? null,
-  ).filter(
-    (product) =>
-      !allocationItems.some((item) => item.productId === product.id),
-  );
-  const extraItems = extraOpen
-    ? extraProducts
-        .filter((product) => (extraQty[product.id] ?? 0) > 0)
-        .map((product) => ({ productId: product.id, qty: extraQty[product.id] }))
     : [];
 
   const branchDeliveries = deliveries.filter(
@@ -217,7 +214,6 @@ export function OpenShiftForm({
         allocationId: selected.id,
         deliveries: checkedDeliveries,
         ...(selected.branchId ? {} : { branchId }),
-        ...(extraItems.length > 0 ? { extraItems } : {}),
         discrepancies:
           discrepancyItems.length > 0
             ? discrepancyItems.map((item) => ({
@@ -241,9 +237,7 @@ export function OpenShiftForm({
     toast.success(
       discrepancyItems.length > 0
         ? "Shift dibuka. Selisih terima dilaporkan ke admin."
-        : extraItems.length > 0
-          ? "Shift dibuka. Barang tambahan sudah masuk kasir."
-          : "Shift dibuka dari paket alokasi admin. Selamat jualan!",
+        : "Shift dibuka. Selamat jualan!",
     );
     router.replace("/shift/absen");
     router.refresh();
@@ -330,10 +324,10 @@ export function OpenShiftForm({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 text-xs font-bold tracking-[0.08em] text-white/70 uppercase">
                     <PackageCheck className="size-3.5 text-sun" />
-                    Paket dagangan
+                    Barang siap
                   </span>
                   <Badge tone="warning" className="px-2 py-0.5 text-xs">
-                    {selected.branchId ? "Pintu 1 · terkunci" : "Pintu 2 · fleksibel"}
+                    {selected.branchId ? "Sudah disetujui" : "Pilih cabang"}
                   </Badge>
                 </div>
                 <p className="mt-3 font-display text-xl leading-snug font-bold">
@@ -346,7 +340,7 @@ export function OpenShiftForm({
                 </p>
                 {selected.note ? (
                   <p className="mt-3 rounded-xl border border-white/10 bg-white/[0.06] px-3 py-2 text-xs leading-relaxed text-white/65">
-                    Catatan admin: {selected.note}
+                    Catatan: {selected.note}
                   </p>
                 ) : null}
               </div>
@@ -413,7 +407,7 @@ export function OpenShiftForm({
                   </h2>
                   <p className="mt-0.5 text-xs text-muted-foreground">
                     {selected.branchId
-                      ? "Cabang sudah dikunci admin dan tidak bisa diubah."
+                      ? "Sesuai catatan serah terima."
                       : "Admin belum menentukan cabang. Pilih cabang tempat kamu jualan."}
                   </p>
                 </div>
@@ -434,7 +428,7 @@ export function OpenShiftForm({
                       {selected.branchName}
                     </p>
                     <p className="text-xs text-[#4f7d67]">
-                      {selectedBranch?.address || "Cabang dari admin"}
+                      {selectedBranch?.address || "Sesuai catatan serah terima"}
                     </p>
                   </div>
                 </div>
@@ -520,55 +514,6 @@ export function OpenShiftForm({
                     )}
                   </div>
                 ))}
-              </div>
-
-              <div className="border-t border-line/80 p-3.5 sm:p-4">
-                <button
-                  type="button"
-                  aria-expanded={extraOpen}
-                  onClick={() => {
-                    setExtraOpen((current) => !current);
-                    setSubmitError(null);
-                  }}
-                  className="flex min-h-11 w-full items-center gap-2.5 text-left"
-                >
-                  <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-brand-soft text-brand">
-                    {extraOpen ? (
-                      <X className="size-4" />
-                    ) : (
-                      <Plus className="size-4" />
-                    )}
-                  </span>
-                  <span className="text-sm font-bold text-ink">
-                    {extraOpen
-                      ? "Tidak jadi menambah barang"
-                      : "Tambah barang yang tidak ada di daftar"}
-                  </span>
-                </button>
-                {extraOpen ? (
-                  <div className="mt-3 space-y-2">
-                    <p className="text-xs leading-relaxed text-muted-foreground">
-                      Barang ini langsung bisa dijual. Dapur dan admin melihat
-                      tanda untuk mengeceknya.
-                    </p>
-                    {branchId ? (
-                      <ProductQtyEditor
-                        products={extraProducts}
-                        qty={extraQty}
-                        onQtyChange={(productId, value) =>
-                          setExtraQty((current) => ({
-                            ...current,
-                            [productId]: value,
-                          }))
-                        }
-                      />
-                    ) : (
-                      <p className="text-sm text-muted-foreground">
-                        Pilih cabang dulu agar daftar barangnya sesuai.
-                      </p>
-                    )}
-                  </div>
-                ) : null}
               </div>
 
               <div className="border-t border-line/80 bg-[#fffaf3] p-3.5 sm:p-4">
@@ -668,6 +613,9 @@ export function OpenShiftForm({
                 branches={branches}
                 products={products}
                 handover={handover ?? undefined}
+                initial={ownPackage}
+                activeHandovers={activeHandovers}
+                userId={userId}
                 submitLabel="Kirim ke dapur"
                 onBranchChange={setChosenBranchId}
                 onSaved={() => {
@@ -739,7 +687,7 @@ export function OpenShiftForm({
           </p>
         ) : null}
 
-        {mode === "allocation" ? (
+        {mode === "allocation" && (handover || selected?.handoverId) ? (
           <button
             type="button"
             onClick={() => showView(handover ? null : "write")}
@@ -747,7 +695,7 @@ export function OpenShiftForm({
           >
             {handover
               ? "Kembali ke catatan yang menunggu dapur"
-              : "Paketmu tidak ada di sini? Catat barang yang dibawa"}
+              : "Barang yang dibawa beda? Ganti catatannya"}
           </button>
         ) : null}
 

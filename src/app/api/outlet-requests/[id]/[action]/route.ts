@@ -27,7 +27,7 @@ import {
 const ACTIONS = ["send", "reject", "void", "resolve", "receive"] as const;
 type Action = (typeof ACTIONS)[number];
 
-/** Kirim dan batal kirim ikut mengubah alokasi dagangan, jadi butuh dua izin. */
+/** Kirim dan batal kirim mengubah biaya cabang, jadi butuh dua izin. */
 function authorize(action: Action) {
   if (action === "receive") return requireApiPermission("shift:operate");
   if (action === "send" || action === "void") {

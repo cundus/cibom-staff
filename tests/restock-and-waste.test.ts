@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
-import { clearHandovers, seedHandover } from "./handover-fixture";
+import { clearHandovers, seedHandover, seedPackage } from "./handover-fixture";
 import { SignJWT } from "jose";
 import {
   closeShiftSchema,
@@ -248,22 +248,17 @@ test("restock 2 arah, oversell guard, selisih terima, dan retur/waste tutup shif
     const staffCookie = await cookie(staff.id);
 
     // Buka shift dari alokasi awal: A=10, B belum ada di stok awal.
-    const initial = await request("/api/admin/allocations", {
-      method: "POST",
-      cookie: adminCookie,
-      body: {
+    const initial = await seedPackage(admin.id, {
         branchId,
         staffId: staff.id,
         items: [{ productId: productA, allocatedQty: 10 }],
-      },
-    });
-    assert.equal(initial.status, 201, JSON.stringify(initial.body));
+      });
 
     const opened = await request("/api/shifts", {
       method: "POST",
       cookie: staffCookie,
       body: {
-        allocationId: initial.body.allocation.id,
+        allocationId: initial.id,
         branchId,
         openingCash: 0,
       },

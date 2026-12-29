@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
-import { clearHandovers, seedHandover } from "./handover-fixture";
+import { clearHandovers, seedHandover, seedPackage } from "./handover-fixture";
 import { SignJWT } from "jose";
 import {
   openShiftSchema,
@@ -342,20 +342,15 @@ test("Pintu 1: stok tetap angka admin, lapor selisih, guard soldQty, approve jad
     const adminCookie = await cookie(admin.id);
     const staffCookie = await cookie(staff.id);
 
-    const created = await request("/api/admin/allocations", {
-      method: "POST",
-      cookie: adminCookie,
-      body: {
+    const created = await seedPackage(admin.id, {
         branchId,
         staffId: staff.id,
         items: [{ productId, allocatedQty: 50 }],
-      },
-    });
-    assert.equal(created.status, 201, JSON.stringify(created.body));
-    const allocationId = created.body.allocation.id as string;
-    assert.equal(created.body.allocation.status, "PENDING");
-    assert.equal(created.body.allocation.items[0].unitPrice, 5_000);
-    assert.equal(created.body.allocation.items[0].unitHpp, 2_000);
+      });
+    const allocationId = created.id as string;
+    assert.equal(created.status, "PENDING");
+    assert.equal(created.items[0].unitPrice, 5_000);
+    assert.equal(created.items[0].unitHpp, 2_000);
 
     const available = await request("/api/allocations/available", {
       cookie: staffCookie,
@@ -538,15 +533,10 @@ test("Pintu 2: override PENDING, buka shift isi bagian kosong, cancel + audit", 
     const productB = await makeProduct(pool, fixture, "Produk P2 B");
     const adminCookie = await cookie(admin.id);
 
-    // Pintu 2: admin hanya menentukan cabang; staff dilengkapi saat override.
-    const created = await request("/api/admin/allocations", {
-      method: "POST",
-      cookie: adminCookie,
-      body: { branchId, items: [{ productId: productA, allocatedQty: 10 }] },
-    });
-    assert.equal(created.status, 201, JSON.stringify(created.body));
-    const allocationId = created.body.allocation.id as string;
-    assert.equal(created.body.allocation.staffId, null);
+    // Pintu 2: admin hanya menentukan cabang; cabang tanpa staff.
+    const created = await seedPackage(admin.id, { branchId, items: [{ productId: productA, allocatedQty: 10 }] });
+    const allocationId = created.id as string;
+    assert.equal(created.staffId, null);
 
     const list = await request("/api/admin/allocations?status=PENDING", {
       cookie: adminCookie,
@@ -581,37 +571,14 @@ test("Pintu 2: override PENDING, buka shift isi bagian kosong, cancel + audit", 
         },
       },
     );
-    assert.equal(overridden.status, 200, JSON.stringify(overridden.body));
-    assert.equal(overridden.body.allocation.staffId, staffA.id);
-    assert.equal(overridden.body.allocation.itemCount, 2);
-
-    const { rows: allocationAfterOverride } = await pool.query(
-      `SELECT staff_id, status FROM stock_allocations WHERE id = $1`,
-      [allocationId],
-    );
-    assert.equal(allocationAfterOverride[0].staff_id, staffA.id);
-    assert.equal(allocationAfterOverride[0].status, "PENDING");
-
-    const { rows: itemsAfterOverride } = await pool.query(
-      `SELECT product_id, allocated_qty FROM stock_allocation_items
-        WHERE allocation_id = $1 ORDER BY allocated_qty`,
-      [allocationId],
-    );
-    assert.deepEqual(
-      itemsAfterOverride.map((row) => row.allocated_qty),
-      [5, 12],
-    );
-
-    const { rows: overrideAudits } = await pool.query(
-      "SELECT action, before, after FROM audit_logs WHERE entity_id = $1",
-      [allocationId],
-    );
-    const overrideAudit = overrideAudits.find(
-      (row) => row.action === "ALLOCATION_OVERRIDE",
-    );
-    assert.ok(overrideAudit);
-    assert.equal(overrideAudit.before.items.length, 1);
-    assert.equal(overrideAudit.after.items.length, 2);
+    assert.equal(overridden.status, 409, "barang buka shift hanya lewat Serah terima");
+    assert.match(overridden.body.error, /Serah terima/);
+    const direct = await request("/api/admin/allocations", {
+      method: "POST",
+      cookie: adminCookie,
+      body: { branchId, items: [{ productId: productA, allocatedQty: 10 }] },
+    });
+    assert.equal(direct.status, 405, "admin tidak bisa lagi membuat paket");
 
     const opened = await request("/api/shifts", {
       method: "POST",
@@ -635,7 +602,7 @@ test("Pintu 2: override PENDING, buka shift isi bagian kosong, cancel + audit", 
     );
     assert.deepEqual(
       receivedStock.map((row) => row.opening_stock),
-      [5, 12],
+      [10],
     );
 
     const cancelAfterReceived = await request(
@@ -649,17 +616,12 @@ test("Pintu 2: override PENDING, buka shift isi bagian kosong, cancel + audit", 
     assert.equal(cancelAfterReceived.status, 409);
 
     // Pintu 2 kedua: admin hanya menentukan staff, cabang dilengkapi staff.
-    const staffOnly = await request("/api/admin/allocations", {
-      method: "POST",
-      cookie: adminCookie,
-      body: {
+    const staffOnly = await seedPackage(admin.id, {
         staffId: staffB.id,
         items: [{ productId: productA, allocatedQty: 7 }],
-      },
-    });
-    assert.equal(staffOnly.status, 201, JSON.stringify(staffOnly.body));
-    const staffOnlyId = staffOnly.body.allocation.id as string;
-    assert.equal(staffOnly.body.allocation.branchId, null);
+      });
+    const staffOnlyId = staffOnly.id as string;
+    assert.equal(staffOnly.branchId, null);
 
     const openedStaffOnly = await request("/api/shifts", {
       method: "POST",
@@ -680,13 +642,8 @@ test("Pintu 2: override PENDING, buka shift isi bagian kosong, cancel + audit", 
     assert.equal(filledBranch.status, "RECEIVED");
 
     // Cancel hanya boleh saat PENDING.
-    const cancelTarget = await request("/api/admin/allocations", {
-      method: "POST",
-      cookie: adminCookie,
-      body: { branchId, items: [{ productId: productB, allocatedQty: 3 }] },
-    });
-    assert.equal(cancelTarget.status, 201);
-    const cancelId = cancelTarget.body.allocation.id as string;
+    const cancelTarget = await seedPackage(admin.id, { branchId, items: [{ productId: productB, allocatedQty: 3 }] });
+    const cancelId = cancelTarget.id as string;
     const cancelReason = "Salah input alokasi harian";
 
     const cancelled = await request(
@@ -755,17 +712,12 @@ test("KEEP_ADMIN mempertahankan angka admin dan fallback manual ditandai anomali
     const productId = await makeProduct(pool, fixture, "Produk Keep Admin");
     const adminCookie = await cookie(admin.id);
 
-    const created = await request("/api/admin/allocations", {
-      method: "POST",
-      cookie: adminCookie,
-      body: {
+    const created = await seedPackage(admin.id, {
         branchId,
         staffId: staff.id,
         items: [{ productId, allocatedQty: 20 }],
-      },
-    });
-    assert.equal(created.status, 201, JSON.stringify(created.body));
-    const allocationId = created.body.allocation.id as string;
+      });
+    const allocationId = created.id as string;
 
     const opened = await request("/api/shifts", {
       method: "POST",
@@ -882,10 +834,7 @@ test("Koreksi alokasi: tolak PENDING, sinkron batch/shift_stock/item, guard sold
     const staffCookie = await cookie(staff.id);
 
     // 1. Alokasi PENDING tidak boleh dikoreksi (409).
-    const created = await request("/api/admin/allocations", {
-      method: "POST",
-      cookie: adminCookie,
-      body: {
+    const created = await seedPackage(admin.id, {
         branchId,
         staffId: staff.id,
         items: [
@@ -893,10 +842,8 @@ test("Koreksi alokasi: tolak PENDING, sinkron batch/shift_stock/item, guard sold
           { productId: productWithoutBatch, allocatedQty: 10 },
           { productId: productUnsold, allocatedQty: 5 },
         ],
-      },
-    });
-    assert.equal(created.status, 201, JSON.stringify(created.body));
-    const allocationId = created.body.allocation.id as string;
+      });
+    const allocationId = created.id as string;
 
     const rejectPending = await request(
       `/api/admin/allocations/${allocationId}/correct`,
