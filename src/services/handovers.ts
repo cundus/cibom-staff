@@ -443,23 +443,12 @@ export async function disputeHandover(
   });
 }
 
-/** Batalkan catatan terkunci yang belum dipakai; stok yang terpotong kembali. */
-async function cancelTx(
+async function markCancelled(
   tx: Transaction,
   current: StockHandover,
   actorId: string,
   reason: string,
 ) {
-  const packaged = current.status === "CONFIRMED";
-  if (
-    current.status === "CANCELLED" ||
-    packaged !== (current.allocationId !== null)
-  ) {
-    throw new ServiceError(PROCESSED, 409);
-  }
-  if (current.allocationId) {
-    await cancelStockAllocationTx(tx, current.allocationId, actorId, { reason });
-  }
   const cancelledAt = new Date();
   await tx
     .update(stockHandovers)
@@ -479,6 +468,26 @@ async function cancelTx(
     { status: current.status, items: current.items },
     { status: "CANCELLED" },
   );
+}
+
+/** Batalkan catatan terkunci yang belum dipakai; stok yang terpotong kembali. */
+async function cancelTx(
+  tx: Transaction,
+  current: StockHandover,
+  actorId: string,
+  reason: string,
+) {
+  const packaged = current.status === "CONFIRMED";
+  if (
+    current.status === "CANCELLED" ||
+    packaged !== (current.allocationId !== null)
+  ) {
+    throw new ServiceError(PROCESSED, 409);
+  }
+  if (current.allocationId) {
+    await cancelStockAllocationTx(tx, current.allocationId, actorId, { reason });
+  }
+  await markCancelled(tx, current, actorId, reason);
 }
 
 /**
@@ -546,4 +555,26 @@ export async function releaseUnconfirmedHandoverTx(
     { status: current.status, allocationId, items: current.items },
   );
   return allocationId;
+}
+
+/** Tutup catatan milik shift yang dibatalkan; paketnya sudah dibatalkan. */
+export async function cancelShiftHandoversTx(
+  tx: Transaction,
+  shiftId: string,
+  actorId: string,
+  reason: string,
+) {
+  const rows = await tx
+    .select({ id: stockHandovers.id })
+    .from(stockHandovers)
+    .innerJoin(
+      stockAllocations,
+      eq(stockAllocations.id, stockHandovers.allocationId),
+    )
+    .where(eq(stockAllocations.shiftId, shiftId));
+  for (const { id } of rows) {
+    const current = await lockHandover(tx, id);
+    if (current.status === "CANCELLED") continue;
+    await markCancelled(tx, current, actorId, reason);
+  }
 }

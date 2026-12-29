@@ -24,15 +24,16 @@ export function CancelShiftActions({
       impact={[
         { label: "Status shift", value: "OPEN → CANCELLED" },
         { label: "Laporan", value: "Tidak dihitung" },
+        { label: "Barang", value: "Kembali ke stok dapur" },
       ]}
-      warning="Hanya bisa jika belum ada transaksi atau pengeluaran. Stok awal diabaikan dan staff bisa langsung membuka shift baru."
+      warning="Hanya bisa jika belum ada transaksi atau pengeluaran. Barangnya kembali ke stok dapur. Kalau staff jadi jualan, barangnya dicatat ulang di Buka shift."
       warningTone="danger"
       reasonLabel="Alasan pembatalan"
       reasonPlaceholder="mis. Salah pilih cabang"
       confirmLabel="Batalkan shift"
       actionTone="danger"
       endpoint={`/api/admin/shifts/${shiftId}/cancel`}
-      successMessage="Shift dibatalkan dan tidak dihitung di laporan."
+      successMessage="Shift dibatalkan. Barangnya kembali ke stok dapur."
     />
   );
 }

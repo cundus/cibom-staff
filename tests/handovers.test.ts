@@ -313,6 +313,51 @@ test("disiapkan malam sebelumnya: tetap satu catatan sampai dipakai", async () =
   assert.equal(await kitchen(), 90);
 });
 
+test("batal shift: barang kembali ke stok dapur, sekali saja", async () => {
+  const cancelShift = async (shiftId: string) => {
+    const response = await fetch(`${base}/api/admin/shifts/${shiftId}/cancel`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Cookie: await cookie(admin) },
+      body: JSON.stringify({ reason: "Salah pilih cabang waktu buka shift" }),
+    });
+    return response.status;
+  };
+  // Sudah disetujui dapur; admin menekan batal dua kali bersamaan.
+  const id = await created(ani, 40);
+  assert.equal((await act(dapur, id, "confirm", { version: 1 })).status, 200);
+  const { allocation_id: allocationId } = await row(id);
+  const first = await post(ani, "/api/shifts", { allocationId });
+  assert.equal(first.status, 201);
+  // Admin sempat mengoreksi jumlahnya: yang kembali angka yang berlaku.
+  assert.equal((await post(admin, `/api/admin/allocations/${allocationId}/correct`, { items: [{ productId: product, qty: 35 }], reason: "Dihitung ulang cuma 35" })).status, 200);
+  assert.equal(await kitchen(), 65);
+  const both = await Promise.all([cancelShift(first.body.shiftId), cancelShift(first.body.shiftId)]);
+  assert.deepEqual(both.sort(), [200, 409]);
+  assert.equal(await kitchen(), 100);
+  assert.equal((await row(id)).status, "CANCELLED");
+  assert.equal((await post(ani, "/api/shifts", { allocationId })).status, 409, "paket lama tidak bisa dipakai lagi");
+
+  // Dicatat ulang dan dibuka tanpa menunggu dapur, lalu batal lagi.
+  const again = await created(ani, 30);
+  const second = await post(ani, "/api/shifts", { handoverId: again });
+  assert.equal(second.status, 201);
+  assert.equal(await kitchen(), 70);
+  assert.equal(await cancelShift(second.body.shiftId), 200);
+  assert.equal(await kitchen(), 100);
+  assert.equal((await act(dapur, again, "confirm", { version: 1 })).status, 409);
+
+  // Sisa shift ini sudah pernah diretur: jangan kembali dua kali.
+  const third = await post(ani, "/api/shifts", { handoverId: await created(ani, 20) });
+  const retur = randomUUID();
+  await pool.query(
+    "INSERT INTO production_batches (id, batch_code, product_id, production_date, qty_produced, qty_remaining, source_shift_id) VALUES ($1::uuid, $1::text, $2, now(), 20, 20, $3)",
+    [retur, product, third.body.shiftId],
+  );
+  assert.equal(await cancelShift(third.body.shiftId), 200);
+  assert.equal(await kitchen(), 80);
+  await pool.query("DELETE FROM production_batches WHERE id=$1", [retur]);
+});
+
 test("jumlah melebihi stok dapur diperingatkan, barang di luar catatan ditolak", async () => {
   const id = await created(ani, 400);
   assert.match((await page(dapur, "/produksi/serah-terima")).html, /Lebih banyak dari stok dapur/);

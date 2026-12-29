@@ -1,4 +1,4 @@
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, ne, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { db } from "@/db";
 import {
@@ -39,7 +39,7 @@ import { cancelStockAllocationTx } from "./allocations";
 import { AUDIT_ACTIONS, AUDIT_ENTITY_TYPES, recordAudit, requireReversalReason } from "./audit";
 import { assertProductsAllowedForBusinessUnit } from "./business-unit-products";
 import { isUniqueViolation, ServiceError } from "./errors";
-import { releaseUnconfirmedHandoverTx } from "./handovers";
+import { cancelShiftHandoversTx, releaseUnconfirmedHandoverTx } from "./handovers";
 import {
   completeProductOnlyDelivery,
   receiveOutletDeliveryTx,
@@ -367,6 +367,52 @@ export async function cancelPendingRestocksForShift(
   }
 }
 
+/**
+ * Kembalikan barang shift yang dibatalkan ke stok asalnya, supaya mencatat
+ * ulang barang yang sama tidak memotong stok dua kali. Dilewati bila sisanya
+ * sudah pernah diretur, yaitu shift lama yang dibuka kembali.
+ */
+async function returnCancelledShiftGoods(
+  tx: Transaction,
+  shiftId: string,
+  adminId: string,
+) {
+  const [returned] = await tx
+    .select({ id: productionBatches.id })
+    .from(productionBatches)
+    .where(
+      and(
+        eq(productionBatches.status, "ACTIVE"),
+        eq(productionBatches.sourceShiftId, shiftId),
+      ),
+    )
+    .limit(1);
+  if (returned) return false;
+
+  const received = await tx
+    .select({ id: stockAllocations.id })
+    .from(stockAllocations)
+    .where(
+      and(
+        eq(stockAllocations.shiftId, shiftId),
+        ne(stockAllocations.status, "CANCELLED"),
+      ),
+    )
+    .orderBy(asc(stockAllocations.id));
+  const reason = "Barang kembali karena shift dibatalkan";
+  for (const allocation of received) {
+    await cancelStockAllocationTx(
+      tx,
+      allocation.id,
+      adminId,
+      { reason },
+      { shiftCancelled: true },
+    );
+  }
+  await cancelShiftHandoversTx(tx, shiftId, adminId, reason);
+  return true;
+}
+
 function assertWasteExplained(
   input: Pick<CloseShiftInput, "stockCounts" | "notes">,
 ) {
@@ -546,7 +592,8 @@ export async function closeShift(
 
 /**
  * Batalkan shift yang salah dibuka (R08). Hanya shift OPEN yang belum punya
- * transaksi atau pengeluaran sama sekali; shift tetap tersimpan sebagai
+ * transaksi atau pengeluaran sama sekali. Barangnya kembali ke stok dapur dan
+ * dicatat ulang lewat Serah terima; shift tetap tersimpan sebagai
  * CANCELLED agar tidak dihitung di laporan tapi masih bisa ditelusuri.
  */
 export async function cancelShift(
@@ -618,6 +665,7 @@ export async function cancelShift(
       adminId,
       "Otomatis dibatalkan karena shift dibatalkan.",
     );
+    const goodsReturned = await returnCancelledShiftGoods(tx, shiftId, adminId);
 
     const stock = await tx
       .select({
@@ -649,6 +697,7 @@ export async function cancelShift(
           cancelledAt: cancelledAt.toISOString(),
           cancelledById: adminId,
           reason,
+          goodsReturned,
         },
       },
       tx,

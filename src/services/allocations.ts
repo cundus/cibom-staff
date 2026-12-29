@@ -630,12 +630,17 @@ export async function cancelStockAllocation(
   return db.transaction((tx) => cancelStockAllocationTx(tx, id, actorId, input));
 }
 
-/** {@link cancelStockAllocation} di dalam transaksi pemanggil. */
+/**
+ * {@link cancelStockAllocation} di dalam transaksi pemanggil. `shiftCancelled`
+ * mengizinkan alokasi yang sudah diterima, karena shift-nya batal sebelum ada
+ * penjualan sehingga seluruh barangnya kembali.
+ */
 export async function cancelStockAllocationTx(
   tx: Transaction,
   id: string,
   actorId: string | null,
   input: CancelAllocationInput,
+  options: { shiftCancelled?: boolean } = {},
 ) {
   const reason = requireReversalReason(input.reason);
 
@@ -649,7 +654,10 @@ export async function cancelStockAllocationTx(
   if (!allocation) {
     throw new ServiceError("Alokasi stok tidak ditemukan.", 404);
   }
-  if (allocation.status !== "PENDING") {
+  if (
+    allocation.status === "CANCELLED" ||
+    (allocation.status !== "PENDING" && !options.shiftCancelled)
+  ) {
     throw new ServiceError(
       "Hanya alokasi yang masih menunggu (PENDING) yang bisa dibatalkan.",
       409,
@@ -697,7 +705,8 @@ export async function cancelStockAllocationTx(
   for (const item of materialItems) {
     const material = lockedMaterials.get(item.rawMaterialId);
     if (!material) continue;
-    const qtyToRestore = item.sentQty - (item.finalQty ?? 0);
+    // `finalQty` terisi setelah diterima; selisihnya sudah dibereskan saat itu.
+    const qtyToRestore = item.finalQty ?? item.sentQty;
     if (qtyToRestore <= 0) continue;
     await moveWarehouseMaterial(tx, {
       material,
