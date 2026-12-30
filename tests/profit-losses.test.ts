@@ -12,10 +12,10 @@ import {
 test("uang kurang, barang rusak/hilang, dan biaya QRIS memotong laba; uang lebih tidak", async () => {
   assert.equal(new URL(process.env.DATABASE_URL!).hostname, "localhost");
   const pool = new Pool({ connectionString: process.env.DATABASE_URL });
-  const [staff, branch, other, short, over, pending, category, material] = Array.from({ length: 8 }, () => randomUUID());
+  const [staff, branch, other, short, over, pending, category, material, sold] = Array.from({ length: 9 }, () => randomUUID());
   const day = "2025-03-10";
   const at = `${day}T10:00:00+07:00`;
-  const shiftIds = [short, over, pending];
+  const shiftIds = [short, over, pending, sold];
   const shift = (id: string, status: string, actual: number | null, branchId = branch) =>
     pool.query(
       "INSERT INTO shifts (id, staff_id, branch_id, status, opening_cash, opened_at, closed_at, closing_cash, expected_cash, cash_difference, settlement_status, actual_settlement, settled_at) VALUES ($1, $2, $3, 'CLOSED', 10000, $4, $4, 0, 0, 0, $5::settlement_status, $6, case when $5::text = 'VERIFIED' then $4::timestamptz end)",
@@ -94,6 +94,29 @@ test("uang kurang, barang rusak/hilang, dan biaya QRIS memotong laba; uang lebih
     assert.deepEqual([elsewhere.netProfit, elsewhere.cashShortage, elsewhere.unverifiedShiftCount], [0, 0, 0]);
     const nextDay = await getProfitLossSummary({ ...filters, fromKey: "2025-03-11", toKey: "2025-03-11" });
     assert.equal(nextDay.totalExpenses, 0);
+
+    // Modal menu yang berubah juga dua baris, terbaru di atas.
+    await shift(sold, "PENDING", null, other);
+    const { rows: [stock] } = await pool.query(
+      "INSERT INTO shift_stock (shift_id, product_name, opening_stock, sold_qty, unit_hpp, unit_price) VALUES ($1, 'Cimol', 10, 7, 2100, 6000) RETURNING id",
+      [sold],
+    );
+    for (const [hour, qty, hpp] of [["10", 4, 2_000], ["11", 3, 2_100]] as const) {
+      const { rows: [transaction] } = await pool.query(
+        "INSERT INTO transactions (shift_id, staff_id, branch_id, invoice_number, payment_method, total, cash_received, created_at) VALUES ($1, $2, $3, $4, 'CASH', $5, $5, $6) RETURNING id",
+        [sold, staff, other, randomUUID(), qty * 6_000, `${day}T${hour}:00:00+07:00`],
+      );
+      await pool.query(
+        "INSERT INTO transaction_items (transaction_id, shift_stock_id, product_name, quantity, unit_price, unit_hpp, subtotal) VALUES ($1, $5, 'Cimol', $2, 6000, $3, $4)",
+        [transaction.id, qty, hpp, qty * 6_000, stock.id],
+      );
+    }
+    const modal = await getProfitLossSummary({ ...filters, branchId: other });
+    assert.deepEqual(
+      modal.hppItems.map((item) => [item.productName, item.qty, item.unitHpp, item.amount]),
+      [["Cimol", 3, 2_100, 6_300], ["Cimol", 4, 2_000, 8_000]],
+    );
+    assert.equal(modal.totalHpp, 14_300);
 
     // Barang yang sama dengan harga berbeda tampil dua baris, terbaru di atas.
     await pool.query(

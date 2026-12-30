@@ -458,9 +458,9 @@ async function ProfitLossDetail({
             ...report("Produk terjual", "produk"),
             ...link("master:manage", "Harga modal di Produk", "/admin/produk"),
           ]}
-          items={summary.products.map((product) => ({
-            label: `${product.productName} · ${formatNumber(product.qtySold)} terjual`,
-            amount: product.totalHpp,
+          items={summary.hppItems.map((item) => ({
+            label: `${item.productName} · ${formatNumber(item.qty)} terjual × @${formatNumber(item.unitHpp)}`,
+            amount: item.amount,
           }))}
         />
         <Line sign="=" strong label="Untung dari jualan" term="Laba kotor" amount={summary.grossProfit} />

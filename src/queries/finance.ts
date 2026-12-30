@@ -521,6 +521,7 @@ export async function getProfitLossSummary(filters: FinanceFilters) {
     productRows,
     losses,
     pendingExpenseAgg,
+    hppRows,
   ] = await Promise.all([
       db
         .select({
@@ -634,6 +635,19 @@ export async function getProfitLossSummary(filters: FinanceFilters) {
         .from(shiftExpenses)
         .innerJoin(shifts, eq(shifts.id, shiftExpenses.shiftId))
         .where(and(...shiftExpenseConditions(filters, "PENDING"))),
+      db
+        .select({
+          productKey: soldProductKey,
+          unitHpp: transactionItems.unitHpp,
+          qty: sql<number>`sum(${transactionItems.quantity})`.mapWith(Number),
+          amount: sql<number>`sum(${transactionItems.quantity} * ${transactionItems.unitHpp})`.mapWith(Number),
+        })
+        .from(transactionItems)
+        .innerJoin(transactions, eq(transactions.id, transactionItems.transactionId))
+        .leftJoin(products, eq(products.id, transactionItems.productId))
+        .where(itemWhere)
+        .groupBy(soldProductKey, transactionItems.unitHpp)
+        .orderBy(desc(sql`max(${transactions.createdAt})`)),
     ]);
 
   const omzet = salesAgg[0]?.omzet ?? 0;
@@ -736,6 +750,17 @@ export async function getProfitLossSummary(filters: FinanceFilters) {
     pendingExpenses: pendingExpenseAgg[0]?.amount ?? 0,
     ...metrics,
     products: productSummaries,
+    /** Modal per menu; satu menu bisa beberapa baris bila modalnya berubah. */
+    hppItems: productSummaries.flatMap((product) =>
+      hppRows
+        .filter((row) => row.productKey === product.productKey)
+        .map((row) => ({
+          productName: product.productName,
+          unitHpp: row.unitHpp,
+          qty: row.qty,
+          amount: row.amount,
+        })),
+    ),
     expenseCategories: expenseCategoriesList,
   };
 }
