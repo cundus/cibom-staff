@@ -5,6 +5,7 @@ import { branches, businessUnits, financeEntries } from "@/db/schema";
 import { jakartaDateKey } from "@/lib/format";
 import type { financeEntrySchema } from "@/lib/validation";
 import {
+  getProfitLossByBranch,
   getProfitLossSummary,
   listFinanceEntries,
   type FinanceFilters,
@@ -212,9 +213,12 @@ export async function buildFinanceExportCsv(
   filters: FinanceFilters,
 ) {
   if (type === "profit-loss") {
-    const summary = await getProfitLossSummary(filters);
+    const [summary, branchRows] = await Promise.all([
+      getProfitLossSummary(filters),
+      getProfitLossByBranch(filters),
+    ]);
     const lines = [
-      csvLine(["Laba rugi kasar", ""]),
+      csvLine(["Laba rugi", ""]),
       csvLine(["Dari", filters.fromKey]),
       csvLine(["Sampai", filters.toKey]),
       csvLine(["Omzet penjualan", summary.omzet]),
@@ -224,16 +228,49 @@ export async function buildFinanceExportCsv(
       csvLine(["Pengeluaran shift (disetujui)", summary.shiftExpenses]),
       csvLine(["Pengeluaran umum", summary.generalExpenses]),
       csvLine(["Barang pendukung keluar gudang", summary.supplyExpenses]),
+      csvLine(["Uang laci kurang", summary.cashShortage]),
+      csvLine(["Barang rusak (harga modal)", summary.wasteCost]),
+      csvLine(["Barang hilang (harga modal)", summary.missingStockCost]),
+      csvLine(["Biaya QRIS & aplikasi", summary.paymentFees]),
       csvLine(["Total biaya", summary.totalExpenses]),
       csvLine([
         "Belanja barang (tidak termasuk biaya, masih menjadi stok)",
         summary.stockPurchases,
       ]),
       csvLine(["Pemasukan lain", summary.otherIncome]),
-      csvLine(["Estimasi laba bersih kasar", summary.netProfit]),
+      csvLine(["Laba bersih", summary.netProfit]),
       csvLine(["Margin bersih (%)", summary.netMarginPct.toFixed(1)]),
+      csvLine(["Uang laci lebih (tidak dihitung laba)", summary.cashOverage]),
+      csvLine(["Pengeluaran menunggu persetujuan", summary.pendingExpenses]),
+      csvLine(["Shift belum diverifikasi", summary.unverifiedShiftCount]),
       csvLine(["Qty terjual tanpa HPP", summary.zeroHppQty]),
       csvLine(["Produk unik tanpa HPP", summary.zeroHppProductCount]),
+      "",
+      csvLine(["Per cabang", ""]),
+      csvLine([
+        "Cabang",
+        "Penjualan",
+        "Modal barang",
+        "Untung jualan",
+        "Pengeluaran",
+        "Hilang & rusak",
+        "Pemasukan lain",
+        "Laba bersih",
+        "Transaksi",
+      ]),
+      ...branchRows.map((row) =>
+        csvLine([
+          row.branchName,
+          row.omzet,
+          row.totalHpp,
+          row.grossProfit,
+          row.expenses,
+          row.losses,
+          row.otherIncome,
+          row.netProfit,
+          row.transactionCount,
+        ]),
+      ),
       "",
       csvLine(["Laba kotor per produk", ""]),
       csvLine([

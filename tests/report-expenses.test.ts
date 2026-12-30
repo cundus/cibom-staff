@@ -93,7 +93,7 @@ test("report and CSV include filtered expenses, negative results and overnight s
     const page = await fetch(`${base}/admin/laporan?${query}`, { headers: await auth(admin) });
     assert.equal(page.status, 200);
     const html = await page.text();
-    for (const label of ["Total pengeluaran", "Hasil setelah pengeluaran", "Rincian pengeluaran", "Rp 37.000", "Rp 53.000"]) {
+    for (const label of ["Total pengeluaran", "Omzet setelah pengeluaran", "Rincian pengeluaran", "Rp 37.000", "Rp 53.000"]) {
       assert.ok(html.includes(label), label);
     }
   } finally {

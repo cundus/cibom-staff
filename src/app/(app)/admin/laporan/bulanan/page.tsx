@@ -107,7 +107,7 @@ const columns: DataTableColumn<MonthRow>[] = [
   },
   {
     id: "netSales",
-    header: "Hasil",
+    header: "Setelah pengeluaran",
     align: "right",
     cell: (row) => <span className="font-semibold">{formatRupiah(row.netSales)}</span>,
   },
@@ -218,7 +218,7 @@ export default async function ReportMonthlyPage({
       <PageHeader
         eyebrow="Laporan penjualan"
         title="Rekap bulanan"
-        description="Omzet, pengeluaran, dan hasil per bulan dalam satu tahun, dibandingkan dengan bulan yang sama tahun lalu. Tidak dibatasi 92 hari."
+        description="Omzet dan pengeluaran shift per bulan, dibandingkan dengan bulan yang sama tahun lalu. Belum dikurangi modal barang, jadi bukan laba."
         actions={
           <Link
             href={`/api/admin/reports/export?${exportParams}`}
@@ -232,7 +232,7 @@ export default async function ReportMonthlyPage({
       />
 
       <section className="card p-4 sm:p-5">
-        <details className="group">
+        <details className="group sm:[&::details-content]:[content-visibility:visible]">
           <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-xl sm:hidden [&::-webkit-details-marker]:hidden">
             <span className="min-w-0">
               <span className="flex items-center gap-1.5 text-sm font-semibold text-ink">
@@ -332,7 +332,7 @@ export default async function ReportMonthlyPage({
           hint={best.totalSales > 0 ? `Bulan terbaik: ${best.label}` : "Belum ada penjualan"}
         />
         <StatCard
-          label="Hasil setelah pengeluaran"
+          label="Omzet setelah pengeluaran"
           value={formatRupiah(totals.netSales)}
           icon={<Wallet className="size-4" />}
           accent={totals.netSales >= 0 ? "leaf" : "sun"}
@@ -343,7 +343,7 @@ export default async function ReportMonthlyPage({
               previousRange={previousRange}
             />
           }
-          hint={`Pengeluaran ${formatRupiah(totals.totalExpenses)}`}
+          hint={`Pengeluaran ${formatRupiah(totals.totalExpenses)}. Belum dikurangi modal barang.`}
         />
         <StatCard
           label="Transaksi"

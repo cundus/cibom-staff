@@ -79,7 +79,7 @@ const columns: DataTableColumn<DayRow>[] = [
   },
   {
     id: "netSales",
-    header: "Hasil",
+    header: "Setelah pengeluaran",
     sortKey: "netSales",
     sortFirst: "desc",
     align: "right",
@@ -168,7 +168,7 @@ export default async function ReportSalesTrendPage({
           }
         />
         <StatCard
-          label="Hasil setelah pengeluaran"
+          label="Omzet setelah pengeluaran"
           value={formatRupiah(totalSales - totalExpenses)}
           icon={<Wallet className="size-4" />}
           accent={totalSales - totalExpenses >= 0 ? "leaf" : "sun"}
@@ -179,7 +179,7 @@ export default async function ReportSalesTrendPage({
               previousRange={previous.range}
             />
           }
-          hint={`Pengeluaran ${formatRupiah(totalExpenses)}`}
+          hint={`Pengeluaran ${formatRupiah(totalExpenses)}. Belum dikurangi modal barang.`}
         />
       </div>
 

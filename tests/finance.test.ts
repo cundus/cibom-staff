@@ -536,6 +536,8 @@ test("belanja bahan produksi tidak mengurangi laba dua kali", async (t) => {
     const used = await getProfitLossSummary(filters);
     assert.equal(used.supplyExpenses, 25_000);
     assert.equal(used.netProfit, -25_000);
+    assert.equal(used.kitchenSupplyItems.length, 2);
+    assert.ok(used.kitchenSupplyItems.every((item) => !item.qtyLabel.startsWith("-") && item.amount > 0));
     assert.deepEqual(used.expenseCategories, [
       { categoryName: KITCHEN_SUPPLY_LABEL, amount: 25_000, source: "GENERAL" },
     ]);

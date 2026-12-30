@@ -368,7 +368,7 @@ export const navGroups: NavGroup[] = [
         children: [
           {
             href: "/admin/keuangan",
-            label: "Laba rugi kasar",
+            label: "Laba rugi",
             icon: ChartNoAxesColumnIncreasing,
             permission: "finance:view",
             match: (p) => p === "/admin/keuangan",

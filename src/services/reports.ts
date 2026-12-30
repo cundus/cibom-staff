@@ -726,7 +726,7 @@ const CSV_HEADER = [
   "Catatan",
   "Jenis",
   "Pengeluaran",
-  "Hasil setelah pengeluaran",
+  "Omzet setelah pengeluaran",
   "Shift",
   "Bagian Tunai",
   "Bagian Non-tunai",
@@ -826,7 +826,7 @@ export async function buildReportCsv(
       const days = await getDailyReport(filters);
       if (type === "omzet") {
         return csvFile(type, filters,
-          ["Tanggal", "Transaksi", "Omzet", "Pengeluaran", "Hasil setelah pengeluaran"],
+          ["Tanggal", "Transaksi", "Omzet", "Pengeluaran", "Omzet setelah pengeluaran"],
           days.map((d) => [d.date, d.count, d.total, d.totalExpenses, d.netSales]));
       }
       return csvFile(type, filters,
@@ -865,7 +865,7 @@ export async function buildReportCsv(
     case "cabang": {
       const rows = await getBranchReport(filters);
       return csvFile(type, filters,
-        ["Cabang", "Transaksi", "Omzet", "Jumlah pengeluaran", "Pengeluaran", "Hasil setelah pengeluaran", "Jumlah shift", "Rata-rata omzet per shift", "Selisih kas"],
+        ["Cabang", "Transaksi", "Omzet", "Jumlah pengeluaran", "Pengeluaran", "Omzet setelah pengeluaran", "Jumlah shift", "Rata-rata omzet per shift", "Selisih kas"],
         rows.map((r) => [r.branchName, r.transactionCount, r.totalSales, r.expenseCount, r.totalExpenses, r.netSales, r.shiftCount, r.averagePerShift, r.cashDifference]));
     }
 
@@ -876,7 +876,7 @@ export async function buildReportCsv(
       );
       if (rows.length > MAX_EXPORT_ROWS) tooManyRows();
       return csvFile(type, filters,
-        ["Dibuka", "Ditutup", "Status", "Staff", "Cabang", "Transaksi", "Omzet", "Pengeluaran", "Hasil setelah pengeluaran", "Selisih kas", "Shift"],
+        ["Dibuka", "Ditutup", "Status", "Staff", "Cabang", "Transaksi", "Omzet", "Pengeluaran", "Omzet setelah pengeluaran", "Selisih kas", "Shift"],
         rows.map((r) => [
           formatDateTime(r.openedAt), r.closedAt ? formatDateTime(r.closedAt) : "",
           r.status === "OPEN" ? "AKTIF" : "SELESAI", r.staffName, r.branchName,
@@ -948,7 +948,7 @@ export async function buildReportCsv(
     case "staff": {
       const rows = await getStaffReport(filters);
       return csvFile(type, filters,
-        ["Staff", "Jumlah shift", "Omzet", "Rata-rata omzet per shift", "Transaksi", "Pengeluaran", "Hasil setelah pengeluaran", "Kas kurang", "Kas lebih", "Total selisih kas", "Termasuk selisih shift bersama", "Shift dengan selisih"],
+        ["Staff", "Jumlah shift", "Omzet", "Rata-rata omzet per shift", "Transaksi", "Pengeluaran", "Omzet setelah pengeluaran", "Kas kurang", "Kas lebih", "Total selisih kas", "Termasuk selisih shift bersama", "Shift dengan selisih"],
         rows.map((r) => [
           r.staffName, r.shiftCount, r.totalSales, r.averagePerShift, r.transactionCount,
           r.totalExpenses, r.netSales, r.cashShortage, r.cashOverage, r.cashDifference, r.sharedCashDifference, r.varianceShifts,
@@ -994,7 +994,7 @@ export async function buildReportCsv(
         businessUnitId: filters.businessUnitId,
       });
       const lines = [
-        csvLine(["Bulan", "Omzet", "Tunai", "QRIS", "Transaksi", "Pengeluaran", "Hasil setelah pengeluaran", "Jumlah shift", `Omzet ${year - 1}`, `Hasil ${year - 1}`]),
+        csvLine(["Bulan", "Omzet", "Tunai", "QRIS", "Transaksi", "Pengeluaran", "Omzet setelah pengeluaran", "Jumlah shift", `Omzet ${year - 1}`, `Omzet setelah pengeluaran ${year - 1}`]),
         ...rows.map((r) => csvLine([
           r.month, r.totalSales, r.cashSales, r.qrisSales, r.transactionCount,
           r.totalExpenses, r.netSales, r.shiftCount, r.previous.totalSales, r.previous.netSales,

@@ -1,23 +1,15 @@
 import type { Metadata } from "next";
+import type { ReactNode } from "react";
 import Link from "next/link";
-import {
-  CircleAlert,
-  Coins,
-  Landmark,
-  PiggyBank,
-  ReceiptText,
-  TrendingDown,
-  Wallet,
-} from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronRight, CircleAlert, Coins } from "lucide-react";
 import {
   FinanceExportLink,
   FinanceFilterBar,
   FinanceShell,
 } from "@/components/finance-page";
-import { Badge } from "@/components/ui/badge";
+import { buttonClass } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
-import { StatCard } from "@/components/ui/stat-card";
 import {
   Table,
   TableBody,
@@ -27,32 +19,469 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { requirePermission } from "@/lib/auth";
-import { formatNumber, formatRupiah } from "@/lib/format";
-import { parseReportFilters } from "@/lib/report-filters";
 import type { RawSearchParams } from "@/lib/data-table";
-import { getProfitLossSummary } from "@/queries";
+import { formatNumber, formatRupiah } from "@/lib/format";
+import { periodLabel } from "@/lib/period";
+import { parseReportFilters } from "@/lib/report-filters";
+import { cn } from "@/lib/utils";
+import {
+  getProfitLossByBranch,
+  getProfitLossNotes,
+  getProfitLossSummary,
+  KITCHEN_SUPPLY_LABEL,
+  OUTLET_SUPPLY_LABEL,
+  type FinanceFilters,
+  type ProfitLossBranch,
+  type ProfitLossSummary,
+  type ProfitLossSupply,
+} from "@/queries/finance";
 import {
   getCachedAllBranchOptions,
   getCachedBusinessUnits,
 } from "@/queries/master-cache";
-import { cn } from "@/lib/utils";
+import { getPaymentMethodBreakdown } from "@/queries/payment-methods";
 
 export const metadata: Metadata = {
-  title: "Laba rugi kasar",
+  title: "Laba rugi",
 };
 
 const PATHNAME = "/admin/keuangan";
 
-function MarginText({ value }: { value: number }) {
+const dayFormat = new Intl.DateTimeFormat("id-ID", {
+  day: "numeric",
+  month: "short",
+  timeZone: "Asia/Jakarta",
+});
+
+function money(value: number) {
+  return value < 0 ? `− ${formatRupiah(-value)}` : formatRupiah(value);
+}
+
+function profitClass(value: number) {
+  return value < 0 ? "text-berry" : "text-leaf";
+}
+
+/** Tautan ke rincian; tanpa `branchId` menuju rincian semua cabang. */
+function detailHref(filters: FinanceFilters, branchId?: string) {
+  const params = new URLSearchParams({ from: filters.fromKey, to: filters.toKey });
+  if (filters.businessUnitId) params.set("businessUnitId", filters.businessUnitId);
+  if (branchId) params.set("branchId", branchId);
+  else params.set("rincian", "semua");
+  return `${PATHNAME}?${params}`;
+}
+
+function BranchTable({
+  rows,
+  filters,
+}: {
+  rows: ProfitLossBranch[];
+  filters: FinanceFilters;
+}) {
+  const sum = (pick: (row: ProfitLossBranch) => number) =>
+    rows.reduce((total, row) => total + pick(row), 0);
+  const total: ProfitLossBranch = {
+    branchId: null,
+    branchName: "TOTAL",
+    omzet: sum((row) => row.omzet),
+    totalHpp: sum((row) => row.totalHpp),
+    grossProfit: sum((row) => row.grossProfit),
+    expenses: sum((row) => row.expenses),
+    losses: sum((row) => row.losses),
+    otherIncome: sum((row) => row.otherIncome),
+    netProfit: sum((row) => row.netProfit),
+    transactionCount: sum((row) => row.transactionCount),
+  };
+  const hasOtherIncome = rows.some((row) => row.otherIncome !== 0);
+  const lines = [...rows, total];
+  const hrefOf = (row: ProfitLossBranch) =>
+    row === total
+      ? detailHref(filters)
+      : row.branchId
+        ? detailHref(filters, row.branchId)
+        : null;
+
   return (
-    <span
-      className={cn(
-        "font-semibold",
-        value >= 0 ? "text-leaf" : "text-berry",
+    <section className="card overflow-hidden">
+      <ul className="divide-y divide-line/70 lg:hidden">
+        {lines.map((row) => {
+          const href = hrefOf(row);
+          const content = (
+            <>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-bold text-ink">
+                  {row.branchName}
+                </span>
+                <span className="block text-sm text-muted-foreground">
+                  {row.omzet > 0
+                    ? `Jual ${formatRupiah(row.omzet)}`
+                    : `Pengeluaran ${formatRupiah(row.expenses)}`}
+                </span>
+              </span>
+              <span className="shrink-0 text-right">
+                <span className="block text-xs text-muted-foreground">
+                  Laba bersih
+                </span>
+                <span
+                  className={cn("font-bold tabular-nums", profitClass(row.netProfit))}
+                >
+                  {money(row.netProfit)}
+                </span>
+              </span>
+              <ChevronRight
+                className={cn(
+                  "size-4 shrink-0 text-muted-foreground",
+                  !href && "invisible",
+                )}
+              />
+            </>
+          );
+          const className = cn(
+            "flex min-h-14 items-center gap-3 px-4 py-3",
+            row === total && "bg-canvas",
+          );
+          return (
+            <li key={row.branchId ?? row.branchName}>
+              {href ? (
+                <Link href={href} className={className}>
+                  {content}
+                </Link>
+              ) : (
+                <div className={className}>{content}</div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+
+      <div className="hidden overflow-x-auto lg:block [&_td]:py-3 [&_td:first-child]:pl-5 [&_td:last-child]:pr-5 [&_th:first-child]:pl-5 [&_th:last-child]:pr-5">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Cabang</TableHead>
+              <TableHead className="text-right">Penjualan</TableHead>
+              <TableHead className="text-right">Modal barang</TableHead>
+              <TableHead className="text-right">Untung jualan</TableHead>
+              <TableHead className="text-right">Pengeluaran</TableHead>
+              <TableHead className="text-right">Hilang & rusak</TableHead>
+              {hasOtherIncome ? (
+                <TableHead className="text-right">Pemasukan lain</TableHead>
+              ) : null}
+              <TableHead className="text-right">Laba bersih</TableHead>
+              <TableHead className="text-right">Transaksi</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {lines.map((row) => {
+              const href = hrefOf(row);
+              return (
+                <TableRow
+                  key={row.branchId ?? row.branchName}
+                  className={cn(
+                    "relative tabular-nums",
+                    row === total && "bg-canvas font-bold",
+                  )}
+                >
+                  <TableCell className="font-bold whitespace-nowrap text-ink">
+                    {href ? (
+                      <Link
+                        href={href}
+                        className="after:absolute after:inset-0 hover:underline"
+                      >
+                        {row.branchName}
+                      </Link>
+                    ) : (
+                      row.branchName
+                    )}
+                  </TableCell>
+                  <TableCell className="text-right whitespace-nowrap">{money(row.omzet)}</TableCell>
+                  <TableCell className="text-right whitespace-nowrap text-muted-foreground">{money(row.totalHpp)}</TableCell>
+                  <TableCell className="text-right whitespace-nowrap">{money(row.grossProfit)}</TableCell>
+                  <TableCell className="text-right whitespace-nowrap text-muted-foreground">{money(row.expenses)}</TableCell>
+                  <TableCell
+                    className={cn(
+                      "text-right whitespace-nowrap",
+                      row.losses > 0 ? "text-berry" : "text-muted-foreground",
+                    )}
+                  >
+                    {money(row.losses)}
+                  </TableCell>
+                  {hasOtherIncome ? (
+                    <TableCell className="text-right whitespace-nowrap">{money(row.otherIncome)}</TableCell>
+                  ) : null}
+                  <TableCell
+                    className={cn(
+                      "text-right font-bold whitespace-nowrap",
+                      profitClass(row.netProfit),
+                    )}
+                  >
+                    {money(row.netProfit)}
+                  </TableCell>
+                  <TableCell className="text-right">{formatNumber(row.transactionCount)}</TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      </div>
+    </section>
+  );
+}
+
+type DetailItem = { label: string; amount: number };
+
+/** Satu baris rincian; bila punya isi, barisnya bisa dibuka. */
+function Line({
+  sign,
+  label,
+  term,
+  amount,
+  items = [],
+  children,
+  indent = false,
+  strong = false,
+  profit = false,
+}: {
+  sign?: "−" | "+" | "=";
+  label: string;
+  /** Istilah pembukuan, ditulis kecil di samping nama. */
+  term?: string;
+  amount: number;
+  items?: DetailItem[];
+  /** Isi khusus pengganti `items`. */
+  children?: ReactNode;
+  indent?: boolean;
+  strong?: boolean;
+  profit?: boolean;
+}) {
+  const expandable = Boolean(children) || items.length > 0;
+  const row = (
+    <>
+      <span className={cn("min-w-0 flex-1 text-ink", strong && "font-bold")}>
+        {sign ? (
+          <span className="mr-1.5 inline-block w-3 text-muted-foreground">{sign}</span>
+        ) : null}
+        {label}
+        {term ? (
+          <span className="ml-1 text-sm font-normal text-muted-foreground">({term})</span>
+        ) : null}
+        {expandable ? (
+          <ChevronDown className="ml-1 inline size-4 text-muted-foreground transition group-open:rotate-180" />
+        ) : null}
+      </span>
+      <span
+        className={cn(
+          "shrink-0 tabular-nums",
+          strong ? "font-bold" : "font-medium",
+          profit ? profitClass(amount) : amount === 0 ? "text-muted-foreground" : "text-ink",
+        )}
+      >
+        {money(amount)}
+      </span>
+    </>
+  );
+  const className = cn(
+    "flex min-h-11 items-center gap-4 px-4 py-2.5 sm:px-5",
+    indent && "pl-8 sm:pl-10",
+    strong && "bg-canvas",
+  );
+  if (!expandable) return <div className={className}>{row}</div>;
+  return (
+    <details className="group">
+      <summary
+        className={cn(
+          className,
+          "cursor-pointer list-none hover:bg-canvas/60 [&::-webkit-details-marker]:hidden",
+        )}
+      >
+        {row}
+      </summary>
+      {children ?? (
+        <ul className="bg-canvas/60 py-1.5 pr-4 pl-14 text-sm sm:pr-5 sm:pl-16">
+          {items.map((item, index) => (
+            <li key={index} className="flex justify-between gap-4 py-1.5">
+              <span className="min-w-0 break-words text-muted-foreground">{item.label}</span>
+              <span className="shrink-0 text-ink tabular-nums">{money(item.amount)}</span>
+            </li>
+          ))}
+        </ul>
       )}
-    >
-      {value.toFixed(1)}%
-    </span>
+    </details>
+  );
+}
+
+/** Nama, jumlah kirim, harga satuan, dan total barang dari gudang. */
+function SupplyTable({
+  items,
+  kitchen,
+}: {
+  items: ProfitLossSupply[];
+  kitchen: boolean;
+}) {
+  const columns = "sm:grid sm:grid-cols-[minmax(0,1fr)_7rem_11rem_7rem] sm:gap-4";
+  return (
+    <div className="bg-canvas/60 py-1.5 pr-4 pl-14 text-sm sm:pr-5 sm:pl-16">
+      <div className={cn("hidden py-1.5 font-semibold text-muted-foreground", columns)}>
+        <span>Nama</span>
+        <span className="text-right">{kitchen ? "Dipakai" : "Dikirim"}</span>
+        <span className="text-right">Harga satuan</span>
+        <span className="text-right">Total</span>
+      </div>
+      <ul>
+        {items.map((item) => (
+          <li
+            key={`${item.name}|${item.unit}|${item.unitPrice}`}
+            className={cn("flex flex-wrap justify-between gap-x-4 py-1.5 tabular-nums", columns)}
+          >
+            <span className="min-w-0 break-words text-ink">{item.name}</span>
+            <span className="order-2 basis-full text-muted-foreground sm:hidden">
+              {item.qtyLabel} · {formatRupiah(item.unitPrice)} per {item.unit}
+            </span>
+            <span className="hidden text-right text-ink sm:block">{item.qtyLabel}</span>
+            <span className="hidden text-right text-muted-foreground sm:block">
+              {formatRupiah(item.unitPrice)} / {item.unit}
+            </span>
+            <span className="text-right text-ink">{money(item.amount)}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="py-1.5 text-muted-foreground">
+        Harga satuan = harga rata-rata stok gudang saat {kitchen ? "dipakai" : "dikirim"}.
+      </p>
+    </div>
+  );
+}
+
+async function ProfitLossDetail({
+  filters,
+  summary,
+  title,
+}: {
+  filters: FinanceFilters;
+  summary: ProfitLossSummary;
+  title: string;
+}) {
+  const [payments, notes] = await Promise.all([
+    getPaymentMethodBreakdown(filters),
+    filters.branchId
+      ? getProfitLossNotes({ ...filters, branchId: filters.branchId })
+      : null,
+  ]);
+  const suppliesOf = (name: string) =>
+    name === OUTLET_SUPPLY_LABEL
+      ? summary.outletSupplyItems
+      : name === KITCHEN_SUPPLY_LABEL
+        ? summary.kitchenSupplyItems
+        : [];
+  const categoryItems = (name: string): DetailItem[] => {
+    return (notes?.expenses ?? [])
+      .filter(
+        (note) => note.category.trim().toLowerCase() === name.trim().toLowerCase(),
+      )
+      .map((note) => ({
+        label: `${dayFormat.format(note.at)} · ${note.description}`,
+        amount: note.amount,
+      }));
+  };
+
+  return (
+    <>
+      <section className="card divide-y divide-line/70 overflow-hidden">
+        <h2 className="flex justify-between gap-4 px-4 py-3.5 font-display text-lg font-bold text-ink sm:px-5">
+          <span>{periodLabel(filters.fromKey, filters.toKey)}</span>
+          <span className="text-right">{title}</span>
+        </h2>
+        <Line label="Uang penjualan" term="Omzet" amount={summary.omzet} />
+        {payments
+          .filter((payment) => payment.grossAmount !== 0)
+          .map((payment) => (
+            <Line key={payment.key} indent label={payment.name} amount={payment.grossAmount} />
+          ))}
+        <Line
+          sign="−"
+          label="Modal barang yang terjual"
+          term="HPP"
+          amount={summary.totalHpp}
+          items={summary.products.map((product) => ({
+            label: `${product.productName} · ${formatNumber(product.qtySold)} terjual`,
+            amount: product.totalHpp,
+          }))}
+        />
+        <Line sign="=" strong label="Untung dari jualan" term="Laba kotor" amount={summary.grossProfit} />
+        {summary.expenseCategories.map((category) => (
+          <Line
+            key={category.categoryName}
+            sign="−"
+            indent
+            label={category.categoryName}
+            amount={category.amount}
+            items={categoryItems(category.categoryName)}
+          >
+            {suppliesOf(category.categoryName).length > 0 ? (
+              <SupplyTable
+                items={suppliesOf(category.categoryName)}
+                kitchen={category.categoryName === KITCHEN_SUPPLY_LABEL}
+              />
+            ) : null}
+          </Line>
+        ))}
+        <Line sign="−" indent label="Biaya QRIS & aplikasi" amount={summary.paymentFees} />
+        <Line
+          sign="−"
+          indent
+          label="Uang laci kurang"
+          amount={summary.cashShortage}
+          items={notes?.shortages.map((row) => ({
+            label: `${dayFormat.format(row.at)} · ${row.staffName}`,
+            amount: row.amount,
+          }))}
+        />
+        <Line
+          sign="−"
+          indent
+          label="Barang rusak"
+          amount={summary.wasteCost}
+          items={notes?.stock
+            .filter((row) => row.wasteQty !== 0)
+            .map((row) => ({
+              label: `${row.name} · ${formatNumber(row.wasteQty)} pcs`,
+              amount: row.wasteAmount,
+            }))}
+        />
+        <Line
+          sign="−"
+          indent
+          label="Barang hilang"
+          amount={summary.missingStockCost}
+          items={notes?.stock
+            .filter((row) => row.qty !== 0)
+            .map((row) => ({
+              label: `${row.name} · ${row.qty > 0 ? "kurang" : "lebih"} ${formatNumber(Math.abs(row.qty))} pcs`,
+              amount: row.amount,
+            }))}
+        />
+        {summary.otherIncome !== 0 ? (
+          <Line sign="+" indent label="Pemasukan lain" amount={summary.otherIncome} />
+        ) : null}
+        <Line sign="=" strong profit label="Laba bersih" amount={summary.netProfit} />
+      </section>
+      {summary.cashOverage > 0 ? (
+        <Notice>
+          Uang laci lebih {formatRupiah(summary.cashOverage)}, tidak dihitung laba.{" "}
+          <Link href="/admin/persetujuan/setoran" className="font-semibold underline underline-offset-2">
+            Periksa
+          </Link>
+        </Notice>
+      ) : null}
+    </>
+  );
+}
+
+function Notice({ children }: { children: ReactNode }) {
+  return (
+    <p className="flex items-start gap-2 px-1 text-sm text-[#8a6107]">
+      <CircleAlert className="mt-0.5 size-4 shrink-0" />
+      <span>{children}</span>
+    </p>
   );
 }
 
@@ -64,24 +493,27 @@ export default async function ProfitLossPage({
   await requirePermission("finance:view");
   const params = await searchParams;
   const { filters, today, rangeWarning } = parseReportFilters(params);
-  const [summary, branchOptions, businessUnitOptions] = await Promise.all([
+  const showDetail = Boolean(filters.branchId) || params.rincian === "semua";
+  const [summary, branchRows, branchOptions, businessUnitOptions] = await Promise.all([
     getProfitLossSummary(filters),
+    showDetail ? [] : getProfitLossByBranch(filters),
     getCachedAllBranchOptions(),
     getCachedBusinessUnits(),
   ]);
+  const branchName = branchOptions.find((b) => b.id === filters.branchId)?.name;
+  const overview = new URLSearchParams({ from: filters.fromKey, to: filters.toKey });
+  if (filters.businessUnitId) overview.set("businessUnitId", filters.businessUnitId);
+  const hasSalary = summary.expenseCategories.some(
+    (category) => category.categoryName === "Gaji bulanan",
+  );
 
   return (
-    <FinanceShell
-      pathname={PATHNAME}
-      filters={filters}
-    >
+    <FinanceShell pathname={PATHNAME} filters={filters}>
       <PageHeader
         eyebrow="Keuangan"
-        title="Laba rugi kasar"
-        description="Gambaran cepat omzet, HPP, biaya shift yang disetujui, dan biaya umum di luar shift. Angka bersifat kasar — bukan laporan pajak."
+        title="Laba rugi"
         actions={<FinanceExportLink type="profit-loss" filters={filters} />}
       />
-
       <FinanceFilterBar
         pathname={PATHNAME}
         filters={filters}
@@ -89,225 +521,57 @@ export default async function ProfitLossPage({
         rangeWarning={rangeWarning}
         branchOptions={branchOptions}
         businessUnitOptions={businessUnitOptions}
+        extraParams={{
+          rincian: showDetail && !filters.branchId ? "semua" : undefined,
+        }}
       />
 
-      {summary.zeroHppQty > 0 ? (
-        <section className="flex items-start gap-3 rounded-2xl border border-sun/40 bg-sun-soft px-4 py-3 text-sm leading-relaxed text-[#8a6107]">
-          <CircleAlert className="mt-0.5 size-4 shrink-0" />
-          <div>
-            <p className="font-bold">
-              {formatNumber(summary.zeroHppQty)} item dari{" "}
-              {summary.zeroHppProductCount} produk terjual tanpa HPP.
-            </p>
-            <p className="mt-0.5">
-              Laba kotor bisa terlihat lebih tinggi dari sebenarnya.{" "}
-              <Link
-                href="/admin/produk"
-                className="font-semibold underline underline-offset-2 hover:text-ink"
-              >
-                Lengkapi HPP di halaman Produk
-              </Link>
-              .
-            </p>
-          </div>
-        </section>
-      ) : null}
+      {showDetail ? (
+        <>
+          <Link
+            href={`${PATHNAME}?${overview}`}
+            className={buttonClass({ variant: "secondary", size: "sm", className: "min-h-11 text-sm" })}
+          >
+            <ArrowLeft className="size-4" />
+            Semua cabang
+          </Link>
+          <ProfitLossDetail
+            filters={filters}
+            summary={summary}
+            title={branchName ?? (filters.branchId ? "Satu cabang" : "Semua cabang")}
+          />
+        </>
+      ) : branchRows.length === 0 ? (
+        <EmptyState
+          icon={<Coins className="size-5" />}
+          title="Belum ada catatan"
+          description="Tidak ada penjualan atau pengeluaran pada periode ini."
+        />
+      ) : (
+        <BranchTable rows={branchRows} filters={filters} />
+      )}
 
-      <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        <StatCard
-          label="Omzet penjualan"
-          value={formatRupiah(summary.omzet)}
-          icon={<Coins className="size-4" />}
-          accent="brand"
-          hint="Transaksi selesai, tanpa yang sudah dibatalkan."
-        />
-        <StatCard
-          label="Total HPP"
-          value={formatRupiah(summary.totalHpp)}
-          icon={<ReceiptText className="size-4" />}
-          accent="neutral"
-          hint="Snapshot HPP saat transaksi dibuat."
-        />
-        <StatCard
-          label="Laba kotor"
-          value={formatRupiah(summary.grossProfit)}
-          icon={<TrendingDown className="size-4" />}
-          accent="leaf"
-          change={<MarginText value={summary.grossMarginPct} />}
-          hint="Omzet dikurangi total HPP."
-        />
-        <StatCard
-          label="Total biaya"
-          value={formatRupiah(summary.totalExpenses)}
-          icon={<Wallet className="size-4" />}
-          accent="sun"
-          hint={`Shift disetujui ${formatRupiah(summary.shiftExpenses)} · umum ${formatRupiah(summary.generalExpenses)} · barang pendukung ${formatRupiah(summary.supplyExpenses)}.`}
-        />
-        <StatCard
-          label="Pemasukan lain"
-          value={formatRupiah(summary.otherIncome)}
-          icon={<PiggyBank className="size-4" />}
-          accent="brand"
-          hint="Catatan pemasukan umum di buku kas."
-        />
-        <StatCard
-          label="Estimasi laba bersih kasar"
-          value={formatRupiah(summary.netProfit)}
-          icon={<Landmark className="size-4" />}
-          accent={summary.netProfit >= 0 ? "dark" : "sun"}
-          change={<MarginText value={summary.netMarginPct} />}
-          hint="Laba kotor + pemasukan lain − total biaya."
-        />
-      </section>
-
-      {summary.stockPurchases > 0 ? (
-        <section className="flex items-start gap-3 rounded-2xl border border-line bg-white px-4 py-3 text-sm leading-relaxed text-muted-foreground">
-          <ReceiptText className="mt-0.5 size-4 shrink-0" />
-          <p>
-            Belanja barang{" "}
-            <strong className="text-ink">
-              {formatRupiah(summary.stockPurchases)}
-            </strong>{" "}
-            tidak masuk total biaya karena masih menjadi stok. Bahan produksi
-            dihitung lewat HPP saat produk terjual, barang pendukung dihitung
-            saat dikirim ke gerobak atau dapur. Uang keluarnya tetap tercatat di{" "}
-            <Link
-              href="/admin/keuangan/arus-kas"
-              className="font-semibold underline underline-offset-2 hover:text-ink"
-            >
-              Arus kas
+      <div className="space-y-1.5">
+        {summary.unverifiedShiftCount > 0 ? (
+          <Notice>
+            {formatNumber(summary.unverifiedShiftCount)} setoran belum diterima, angka masih bisa berubah.
+          </Notice>
+        ) : null}
+        {summary.pendingExpenses > 0 ? (
+          <Notice>
+            Pengeluaran {formatRupiah(summary.pendingExpenses)} belum disetujui, belum dihitung.
+          </Notice>
+        ) : null}
+        {summary.zeroHppQty > 0 ? (
+          <Notice>
+            {formatNumber(summary.zeroHppQty)} barang terjual belum punya harga modal.{" "}
+            <Link href="/admin/produk" className="font-semibold underline underline-offset-2">
+              Lengkapi
             </Link>
-            .
-          </p>
-        </section>
-      ) : null}
-
-      <section className="card overflow-hidden">
-        <div className="flex items-center justify-between gap-2 border-b border-line/80 px-4 py-3.5 sm:px-5">
-          <div>
-            <h2 className="font-display text-base font-bold text-ink">
-              Laba kotor per produk
-            </h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              Urut omzet terbesar. HPP memakai snapshot saat transaksi.
-            </p>
-          </div>
-          <Badge tone="neutral" className="px-2 py-0.5 text-xs">
-            {summary.products.length} produk
-          </Badge>
-        </div>
-        {summary.products.length === 0 ? (
-          <div className="p-4 sm:p-5">
-            <EmptyState
-              icon={<Coins className="size-5" />}
-              title="Belum ada penjualan"
-              description="Tidak ada transaksi selesai pada periode dan cabang ini."
-            />
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Produk</TableHead>
-                  <TableHead className="text-right">Qty</TableHead>
-                  <TableHead className="text-right">Omzet</TableHead>
-                  <TableHead className="text-right">HPP</TableHead>
-                  <TableHead className="text-right">Laba kotor</TableHead>
-                  <TableHead className="text-right">Margin</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {summary.products.map((product) => (
-                  <TableRow key={product.productKey}>
-                    <TableCell>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-semibold text-ink">
-                          {product.productName}
-                        </span>
-                        {product.hasZeroHpp ? (
-                          <Badge tone="warning" className="px-1.5 py-0.5 text-xs">
-                            HPP 0
-                          </Badge>
-                        ) : null}
-                      </div>
-                    </TableCell>
-                    <TableCell className="text-right">{formatNumber(product.qtySold)}</TableCell>
-                    <TableCell className="text-right">{formatRupiah(product.omzet)}</TableCell>
-                    <TableCell className="text-right">{formatRupiah(product.totalHpp)}</TableCell>
-                    <TableCell className="text-right">
-                      <span
-                        className={cn(
-                          "font-bold",
-                          product.grossProfit >= 0 ? "text-ink" : "text-berry",
-                        )}
-                      >
-                        {formatRupiah(product.grossProfit)}
-                      </span>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <MarginText value={product.marginPct} />
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-        )}
-      </section>
-
-      <section className="card overflow-hidden">
-        <div className="flex items-center justify-between gap-2 border-b border-line/80 px-4 py-3.5 sm:px-5">
-          <div>
-            <h2 className="font-display text-base font-bold text-ink">
-              Ringkasan biaya per kategori
-            </h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              Gabungan pengeluaran shift (disetujui) dan pengeluaran umum aktif.
-            </p>
-          </div>
-          <Badge tone="neutral" className="px-2 py-0.5 text-xs">
-            {summary.expenseCategories.length} kategori
-          </Badge>
-        </div>
-        {summary.expenseCategories.length === 0 ? (
-          <div className="p-4 sm:p-5">
-            <EmptyState
-              icon={<Wallet className="size-5" />}
-              title="Belum ada biaya tercatat"
-              description="Pengeluaran shift yang disetujui dan transaksi umum akan muncul di sini."
-            />
-          </div>
-        ) : (
-          <ul className="divide-y divide-line/70">
-            {summary.expenseCategories.map((category) => (
-              <li
-                key={category.categoryName}
-                className="flex items-center justify-between gap-3 px-4 py-3 sm:px-5"
-              >
-                <div className="flex min-w-0 items-center gap-2">
-                  <span className="truncate text-sm font-semibold text-ink">
-                    {category.categoryName}
-                  </span>
-                  <Badge
-                    tone={category.source === "SHIFT" ? "neutral" : "brand"}
-                    className="px-1.5 py-0.5 text-xs"
-                  >
-                    {category.source === "SHIFT"
-                      ? "Shift"
-                      : category.source === "GENERAL"
-                        ? "Umum"
-                        : "Gabungan"}
-                  </Badge>
-                </div>
-                <span className="shrink-0 font-bold text-berry">
-                  {formatRupiah(category.amount)}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+          </Notice>
+        ) : null}
+        {hasSalary ? null : <Notice>Gaji bulanan belum dihitung.</Notice>}
+      </div>
     </FinanceShell>
   );
 }

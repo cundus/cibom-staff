@@ -15,6 +15,7 @@ import {
   rawMaterials,
   restockMaterialItems,
   shiftExpenses,
+  shiftStock,
   shifts,
   stockAllocations,
   transactionItems,
@@ -22,11 +23,15 @@ import {
   users,
 } from "@/db/schema";
 import { jakartaRange } from "@/lib/format";
+import { formatOutletQty, outletUnit } from "@/lib/inventory";
 import { isChargedOutletRequest, outletItemCost } from "./outlet-requests";
 import { soldProductKey, soldProductName } from "./sales";
 import {
+  approvedExpense,
   branchUnitCondition,
+  cashPortion,
   countedTransaction,
+  disputedQris,
   nonCashPortion,
 } from "./shared";
 
@@ -49,6 +54,8 @@ export type ProfitLossMetricsInput = {
   generalExpenses: number;
   /** Barang pendukung yang keluar dari gudang ke gerobak atau dapur. */
   supplyExpenses?: number;
+  /** Uang laci kurang, barang rusak, barang hilang, dan biaya QRIS. */
+  losses?: number;
   otherIncome: number;
 };
 
@@ -59,7 +66,10 @@ export type ProfitLossMetricsInput = {
 export function computeProfitLossMetrics(input: ProfitLossMetricsInput) {
   const grossProfit = input.omzet - input.totalHpp;
   const totalExpenses =
-    input.shiftExpenses + input.generalExpenses + (input.supplyExpenses ?? 0);
+    input.shiftExpenses +
+    input.generalExpenses +
+    (input.supplyExpenses ?? 0) +
+    (input.losses ?? 0);
   const netProfit = grossProfit + input.otherIncome - totalExpenses;
   const grossMarginPct = input.omzet > 0 ? (grossProfit / input.omzet) * 100 : 0;
   const netMarginPct = input.omzet > 0 ? (netProfit / input.omzet) * 100 : 0;
@@ -142,6 +152,119 @@ function shiftExpenseConditions(
   return clauses;
 }
 
+function total<T>(rows: T[], pick: (row: T) => number) {
+  return rows.reduce((sum, row) => sum + pick(row), 0);
+}
+
+/** Uang diterima dikurangi kewajiban setor satu shift; minus berarti kurang. */
+const settlementGap = sql`(${shifts.actualSettlement} - (
+  ${shifts.openingCash}
+  + (select coalesce(sum(${cashPortion}), 0) from ${transactions} where ${transactions.shiftId} = ${shifts.id} and ${countedTransaction})
+  + (select coalesce(sum(${nonCashPortion}), 0) from ${transactions} where ${transactions.shiftId} = ${shifts.id} and ${disputedQris})
+  - (select coalesce(sum(${shiftExpenses.amount}), 0) from ${shiftExpenses} where ${shiftExpenses.shiftId} = ${shifts.id} and ${approvedExpense})
+))`;
+
+/** Pcs yang kurang dari catatan saat tutup shift; minus berarti lebih. */
+const missingStock = sql`(${shiftStock.openingStock} + ${shiftStock.restockedQty} - ${shiftStock.soldQty} - ${shiftStock.physicalStock} - ${shiftStock.wasteQty})`;
+
+/**
+ * Kerugian yang tidak pernah ditulis sebagai pengeluaran, menurut tanggal buka
+ * shift. Uang laci dibandingkan dengan rumus kewajiban setor yang sama dengan
+ * verifikasi setoran, dan baru dihitung setelah diverifikasi. Uang lebih tidak
+ * dianggap laba karena biasanya salah ketik atau penjualan yang belum dicatat.
+ * Barang hilang memakai selisih bersih: lebih di satu menu menutup kurang di
+ * menu lain, karena biasanya salah pilih menu di kasir.
+ */
+async function getShiftLossesByBranch(filters: FinanceFilters) {
+  const { from, to } = jakartaRange(filters.fromKey, filters.toKey);
+  const shiftClauses: SQL[] = [
+    gte(shifts.openedAt, from),
+    lte(shifts.openedAt, to),
+    ...(filters.branchId ? [eq(shifts.branchId, filters.branchId)] : []),
+    ...(filters.businessUnitId
+      ? [branchUnitCondition(shifts.branchId, filters.businessUnitId)]
+      : []),
+  ];
+  const gap = settlementGap;
+  const missing = missingStock;
+  const verified = sql`${shifts.settlementStatus} = 'VERIFIED'`;
+
+  const [cashRows, stockRows] = await Promise.all([
+    db
+      .select({
+        branchId: shifts.branchId,
+        shortage: sql<number>`coalesce(sum(greatest(-${gap}, 0)) filter (where ${verified}), 0)`.mapWith(Number),
+        shortageCount: sql<number>`count(*) filter (where ${verified} and ${gap} < 0)`.mapWith(Number),
+        overage: sql<number>`coalesce(sum(greatest(${gap}, 0)) filter (where ${verified}), 0)`.mapWith(Number),
+        overageCount: sql<number>`count(*) filter (where ${verified} and ${gap} > 0)`.mapWith(Number),
+        unverifiedCount: sql<number>`count(*) filter (where ${shifts.status} = 'OPEN' or ${shifts.settlementStatus} = 'PENDING')`.mapWith(Number),
+      })
+      .from(shifts)
+      .where(and(...shiftClauses))
+      .groupBy(shifts.branchId),
+    db
+      .select({
+        branchId: shifts.branchId,
+        wasteCost: sql<number>`coalesce(sum(${shiftStock.wasteQty} * ${shiftStock.unitHpp}), 0)`.mapWith(Number),
+        wasteQty: sql<number>`coalesce(sum(${shiftStock.wasteQty}), 0)`.mapWith(Number),
+        missingCost: sql<number>`coalesce(sum(${missing} * ${shiftStock.unitHpp}), 0)`.mapWith(Number),
+        missingQty: sql<number>`coalesce(sum(${missing}), 0)`.mapWith(Number),
+      })
+      .from(shiftStock)
+      .innerJoin(shifts, eq(shifts.id, shiftStock.shiftId))
+      .where(
+        and(
+          eq(shifts.status, "CLOSED"),
+          sql`${shiftStock.physicalStock} is not null`,
+          ...shiftClauses,
+        ),
+      )
+      .groupBy(shifts.branchId),
+  ]);
+  return { cashRows, stockRows };
+}
+
+async function getShiftLosses(filters: FinanceFilters) {
+  const { cashRows, stockRows } = await getShiftLossesByBranch(filters);
+  return {
+    cash: {
+      shortage: total(cashRows, (row) => row.shortage),
+      shortageCount: total(cashRows, (row) => row.shortageCount),
+      overage: total(cashRows, (row) => row.overage),
+      overageCount: total(cashRows, (row) => row.overageCount),
+      unverifiedCount: total(cashRows, (row) => row.unverifiedCount),
+    },
+    stock: {
+      wasteCost: total(stockRows, (row) => row.wasteCost),
+      wasteQty: total(stockRows, (row) => row.wasteQty),
+      missingCost: total(stockRows, (row) => row.missingCost),
+      missingQty: total(stockRows, (row) => row.missingQty),
+    },
+  };
+}
+
+const supplyMaterial = {
+  name: sql<string>`coalesce(${rawMaterials.name}, 'Lainnya')`,
+  category: sql<string>`coalesce(${rawMaterials.category}::text, '')`,
+  purchaseUnit: sql<string>`coalesce(${rawMaterials.purchaseUnit}, 'pcs')`,
+  usageUnit: sql<string>`coalesce(${rawMaterials.usageUnit}, 'pcs')`,
+  conversionFactor: sql<number>`coalesce(${rawMaterials.conversionFactor}, 1)`.mapWith(Number),
+};
+
+type SupplyRow = {
+  branchId: string | null;
+  name: string;
+  category: string;
+  purchaseUnit: string;
+  usageUnit: string;
+  conversionFactor: number;
+  unitCostCents: number | null;
+  /** Jumlah dalam satuan hitung (gram, lembar, pcs). */
+  qty: number;
+  amount: number;
+  lastAt: number;
+};
+
 /** Nama baris biaya barang pendukung yang keluar dari gudang. */
 export const OUTLET_SUPPLY_LABEL = "Barang pendukung gerobak";
 export const KITCHEN_SUPPLY_LABEL = "Barang pendukung dapur";
@@ -152,9 +275,9 @@ export const KITCHEN_SUPPLY_LABEL = "Barang pendukung dapur";
  * pemakaian dapur tidak punya cabang, jadi hanya tampil di total. Bahan
  * adonan tidak ikut karena biayanya sudah lewat HPP (ditolak saat dicatat).
  */
-export async function getSupplyExpenses(
+async function getSupplyItems(
   filters: FinanceFilters,
-): Promise<{ outlet: number; kitchen: number }> {
+): Promise<SupplyRow[]> {
   const { from, to } = jakartaRange(filters.fromKey, filters.toKey);
   const outletClauses: SQL[] = [
     isChargedOutletRequest,
@@ -204,6 +327,11 @@ export async function getSupplyExpenses(
   const [outletRows, restockMaterialRows, kitchenRows] = await Promise.all([
     db
       .select({
+        branchId: outletRequests.branchId,
+        ...supplyMaterial,
+        unitCostCents: outletRequestItems.unitCostCents,
+        qty: sql<number>`coalesce(sum(coalesce(${outletRequestItems.finalQty}, ${outletRequestItems.sentQty}, 0)), 0)`.mapWith(Number),
+        lastAt: sql<number>`extract(epoch from max(${outletRequests.handledAt}))`.mapWith(Number),
         amount: sql<number>`coalesce(sum(${outletItemCost}), 0)`.mapWith(Number),
       })
       .from(outletRequestItems)
@@ -211,9 +339,23 @@ export async function getSupplyExpenses(
         outletRequests,
         eq(outletRequests.id, outletRequestItems.requestId),
       )
-      .where(and(...outletClauses)),
+      .leftJoin(
+        rawMaterials,
+        eq(rawMaterials.id, outletRequestItems.rawMaterialId),
+      )
+      .where(and(...outletClauses))
+      .groupBy(
+        outletRequests.branchId,
+        rawMaterials.id,
+        outletRequestItems.unitCostCents,
+      ),
     db
       .select({
+        branchId: stockAllocations.branchId,
+        ...supplyMaterial,
+        unitCostCents: restockMaterialItems.unitCostCents,
+        qty: sql<number>`coalesce(sum(coalesce(${restockMaterialItems.finalQty}, ${restockMaterialItems.sentQty})), 0)`.mapWith(Number),
+        lastAt: sql<number>`extract(epoch from max(${stockAllocations.createdAt}))`.mapWith(Number),
         amount:
           sql<number>`coalesce(sum(round(coalesce(${restockMaterialItems.finalQty}, ${restockMaterialItems.sentQty})::numeric * ${restockMaterialItems.unitCostCents} / 100)), 0)`.mapWith(
             Number,
@@ -224,11 +366,24 @@ export async function getSupplyExpenses(
         stockAllocations,
         eq(stockAllocations.id, restockMaterialItems.allocationId),
       )
-      .where(and(...restockMaterialClauses)),
+      .leftJoin(
+        rawMaterials,
+        eq(rawMaterials.id, restockMaterialItems.rawMaterialId),
+      )
+      .where(and(...restockMaterialClauses))
+      .groupBy(
+        stockAllocations.branchId,
+        rawMaterials.id,
+        restockMaterialItems.unitCostCents,
+      ),
     filters.branchId
       ? Promise.resolve([])
       : db
           .select({
+            ...supplyMaterial,
+            unitCostCents: rawMaterialMovements.unitCostCents,
+            qty: sql<number>`coalesce(sum(-${rawMaterialMovements.qtyDelta}), 0)`.mapWith(Number),
+            lastAt: sql<number>`extract(epoch from max(${rawMaterialMovements.createdAt}))`.mapWith(Number),
             amount:
               sql<number>`coalesce(sum(round(-${rawMaterialMovements.qtyDelta}::numeric * ${rawMaterialMovements.unitCostCents} / 100)), 0)`.mapWith(
                 Number,
@@ -239,14 +394,90 @@ export async function getSupplyExpenses(
             rawMaterials,
             eq(rawMaterials.id, rawMaterialMovements.rawMaterialId),
           )
-          .where(and(...kitchenClauses)),
+          .where(and(...kitchenClauses))
+          .groupBy(rawMaterials.id, rawMaterialMovements.unitCostCents),
   ]);
+  return [
+    ...outletRows,
+    ...restockMaterialRows,
+    ...kitchenRows.map((row) => ({ ...row, branchId: null })),
+  ];
+}
+
+/**
+ * Satu baris per barang dan harga satuan. Barang yang harganya berubah muncul
+ * berurutan, harga terbaru di atas; barang dengan total terbesar lebih dulu.
+ */
+function summarizeSupplies(rows: SupplyRow[]) {
+  const lines = new Map<
+    string,
+    {
+      name: string;
+      unit: string;
+      unitPrice: number;
+      amount: number;
+      qty: number;
+      lastAt: number;
+      material: SupplyRow;
+    }
+  >();
+  const totals = new Map<string, number>();
+  for (const row of rows) {
+    const { label, factor } = outletUnit(row);
+    const unit = label.replace("× ", "");
+    const unitPrice = Math.round(((row.unitCostCents ?? 0) * factor) / 100);
+    const key = `${row.name}|${unit}|${unitPrice}`;
+    const line = lines.get(key) ?? {
+      name: row.name,
+      unit,
+      unitPrice,
+      amount: 0,
+      qty: 0,
+      lastAt: 0,
+      material: row,
+    };
+    line.qty += row.qty;
+    line.amount += row.amount;
+    line.lastAt = Math.max(line.lastAt, row.lastAt);
+    lines.set(key, line);
+    totals.set(row.name, (totals.get(row.name) ?? 0) + row.amount);
+  }
+  return [...lines.values()]
+    .filter((line) => line.amount !== 0)
+    .sort(
+      (a, b) =>
+        (totals.get(b.name) ?? 0) - (totals.get(a.name) ?? 0) ||
+        a.name.localeCompare(b.name, "id") ||
+        b.lastAt - a.lastAt,
+    )
+    .map(({ material, qty, name, unit, unitPrice, amount }) => ({
+      name,
+      unit,
+      unitPrice,
+      amount,
+      qtyLabel: formatOutletQty(qty, material),
+    }));
+}
+
+export type ProfitLossSupply = ReturnType<typeof summarizeSupplies>[number];
+
+export async function getSupplyExpenses(filters: FinanceFilters) {
+  const items = await getSupplyItems(filters);
+  const outletItems = summarizeSupplies(items.filter((item) => item.branchId !== null));
+  const kitchenItems = summarizeSupplies(items.filter((item) => item.branchId === null));
   return {
-    outlet:
-      (outletRows[0]?.amount ?? 0) + (restockMaterialRows[0]?.amount ?? 0),
-    kitchen: kitchenRows[0]?.amount ?? 0,
+    outlet: total(outletItems, (item) => item.amount),
+    kitchen: total(kitchenItems, (item) => item.amount),
+    outletItems,
+    kitchenItems,
   };
 }
+
+/** Nota belanja menjadi stok, bukan biaya. */
+const notStockPurchase = sql`not exists (
+  select 1 from ${rawMaterialPurchases}
+  where ${rawMaterialPurchases.financeEntryId} = ${financeEntries.id}
+)`;
 
 export type ProfitLossProduct = {
   productKey: string;
@@ -288,11 +519,15 @@ export async function getProfitLossSummary(filters: FinanceFilters) {
     expenseRows,
     generalCategoryRows,
     productRows,
+    losses,
+    pendingExpenseAgg,
   ] = await Promise.all([
       db
         .select({
           omzet:
             sql<number>`coalesce(sum(${transactions.total}), 0)`.mapWith(Number),
+          paymentFees:
+            sql<number>`coalesce(sum(${transactions.paymentFeeAmount}), 0)`.mapWith(Number),
         })
         .from(transactions)
         .where(salesWhere),
@@ -362,11 +597,7 @@ export async function getProfitLossSummary(filters: FinanceFilters) {
           and(
             entryWhere,
             eq(financeEntries.type, "EXPENSE"),
-            // Nota belanja menjadi stok, bukan biaya.
-            sql`not exists (
-              select 1 from ${rawMaterialPurchases}
-              where ${rawMaterialPurchases.financeEntryId} = ${financeEntries.id}
-            )`,
+            notStockPurchase,
           ),
         )
         .groupBy(financeEntries.category),
@@ -394,6 +625,15 @@ export async function getProfitLossSummary(filters: FinanceFilters) {
         .orderBy(
           desc(sql`coalesce(sum(${transactionItems.subtotal}), 0)`),
         ),
+      getShiftLosses(filters),
+      db
+        .select({
+          amount:
+            sql<number>`coalesce(sum(${shiftExpenses.amount}), 0)`.mapWith(Number),
+        })
+        .from(shiftExpenses)
+        .innerJoin(shifts, eq(shifts.id, shiftExpenses.shiftId))
+        .where(and(...shiftExpenseConditions(filters, "PENDING"))),
     ]);
 
   const omzet = salesAgg[0]?.omzet ?? 0;
@@ -406,12 +646,19 @@ export async function getProfitLossSummary(filters: FinanceFilters) {
   const otherIncome = entryAgg[0]?.otherIncome ?? 0;
   const shiftExpenseTotal = expenseRows.reduce((sum, row) => sum + row.amount, 0);
 
+  const paymentFees = salesAgg[0]?.paymentFees ?? 0;
+
   const metrics = computeProfitLossMetrics({
     omzet,
     totalHpp,
     shiftExpenses: shiftExpenseTotal,
     generalExpenses,
     supplyExpenses,
+    losses:
+      losses.cash.shortage +
+      losses.stock.wasteCost +
+      losses.stock.missingCost +
+      paymentFees,
     otherIncome,
   });
 
@@ -468,9 +715,25 @@ export async function getProfitLossSummary(filters: FinanceFilters) {
     generalExpenses,
     /** Barang pendukung yang keluar dari gudang pada periode ini. */
     supplyExpenses,
+    outletSupplyItems: supplies.outletItems,
+    kitchenSupplyItems: supplies.kitchenItems,
     /** Belanja barang dari nota; menjadi stok, bukan biaya. */
     stockPurchases,
     otherIncome,
+    cashShortage: losses.cash.shortage,
+    cashShortageCount: losses.cash.shortageCount,
+    /** Uang lebih dari kewajiban setor; informasi saja, tidak masuk laba. */
+    cashOverage: losses.cash.overage,
+    cashOverageCount: losses.cash.overageCount,
+    wasteCost: losses.stock.wasteCost,
+    wasteQty: losses.stock.wasteQty,
+    /** Bisa minus bila barang yang lebih melebihi yang kurang. */
+    missingStockCost: losses.stock.missingCost,
+    missingStockQty: losses.stock.missingQty,
+    paymentFees,
+    /** Penyebab angka masih bisa berubah. */
+    unverifiedShiftCount: losses.cash.unverifiedCount,
+    pendingExpenses: pendingExpenseAgg[0]?.amount ?? 0,
     ...metrics,
     products: productSummaries,
     expenseCategories: expenseCategoriesList,
@@ -771,3 +1034,202 @@ export async function listFinanceEntries(filters: FinanceEntryListFilters) {
 
 export type FinanceEntryList = Awaited<ReturnType<typeof listFinanceEntries>>;
 
+/**
+ * Laba rugi tiap cabang dengan rumus yang sama seperti
+ * {@link getProfitLossSummary}. Baris `branchId` kosong adalah biaya pusat yang
+ * tidak milik cabang mana pun, supaya jumlah semua baris sama dengan total.
+ */
+export async function getProfitLossByBranch(filters: FinanceFilters) {
+  const [sales, hpp, expenses, entries, supplies, losses, names] =
+    await Promise.all([
+      db
+        .select({
+          branchId: transactions.branchId,
+          omzet: sql<number>`coalesce(sum(${transactions.total}), 0)`.mapWith(Number),
+          paymentFees: sql<number>`coalesce(sum(${transactions.paymentFeeAmount}), 0)`.mapWith(Number),
+          transactionCount: sql<number>`count(*)`.mapWith(Number),
+        })
+        .from(transactions)
+        .where(and(...salesConditions(filters)))
+        .groupBy(transactions.branchId),
+      db
+        .select({
+          branchId: transactions.branchId,
+          totalHpp: sql<number>`coalesce(sum(${transactionItems.quantity} * ${transactionItems.unitHpp}), 0)`.mapWith(Number),
+        })
+        .from(transactionItems)
+        .innerJoin(transactions, eq(transactions.id, transactionItems.transactionId))
+        .where(and(...salesConditions(filters)))
+        .groupBy(transactions.branchId),
+      db
+        .select({
+          branchId: shifts.branchId,
+          amount: sql<number>`coalesce(sum(${shiftExpenses.amount}), 0)`.mapWith(Number),
+        })
+        .from(shiftExpenses)
+        .innerJoin(shifts, eq(shifts.id, shiftExpenses.shiftId))
+        .where(and(...shiftExpenseConditions(filters, "APPROVED")))
+        .groupBy(shifts.branchId),
+      db
+        .select({
+          branchId: financeEntries.branchId,
+          expense: sql<number>`coalesce(sum(${financeEntries.amount}) filter (where ${financeEntries.type} = 'EXPENSE' and ${notStockPurchase}), 0)`.mapWith(Number),
+          income: sql<number>`coalesce(sum(${financeEntries.amount}) filter (where ${financeEntries.type} = 'INCOME'), 0)`.mapWith(Number),
+        })
+        .from(financeEntries)
+        .where(and(...entryConditions(filters)))
+        .groupBy(financeEntries.branchId),
+      getSupplyItems(filters),
+      getShiftLossesByBranch(filters),
+      db.select({ id: branches.id, name: branches.name }).from(branches),
+    ]);
+
+  const rows = new Map<
+    string | null,
+    {
+      omzet: number;
+      totalHpp: number;
+      expenses: number;
+      losses: number;
+      otherIncome: number;
+      transactionCount: number;
+    }
+  >();
+  const at = (branchId: string | null) => {
+    let row = rows.get(branchId);
+    if (!row) {
+      row = {
+        omzet: 0,
+        totalHpp: 0,
+        expenses: 0,
+        losses: 0,
+        otherIncome: 0,
+        transactionCount: 0,
+      };
+      rows.set(branchId, row);
+    }
+    return row;
+  };
+  for (const row of sales) {
+    const target = at(row.branchId);
+    target.omzet += row.omzet;
+    target.transactionCount += row.transactionCount;
+    target.expenses += row.paymentFees;
+  }
+  for (const row of hpp) at(row.branchId).totalHpp += row.totalHpp;
+  for (const row of expenses) at(row.branchId).expenses += row.amount;
+  for (const row of entries) {
+    at(row.branchId).expenses += row.expense;
+    at(row.branchId).otherIncome += row.income;
+  }
+  for (const row of supplies) at(row.branchId).expenses += row.amount;
+  for (const row of losses.cashRows) at(row.branchId).losses += row.shortage;
+  for (const row of losses.stockRows) {
+    at(row.branchId).losses += row.wasteCost + row.missingCost;
+  }
+
+  const branchNames = new Map(names.map((branch) => [branch.id, branch.name]));
+  return [...rows]
+    .filter(([, row]) => Object.values(row).some((value) => value !== 0))
+    .map(([branchId, row]) => ({
+      branchId,
+      branchName: branchId ? (branchNames.get(branchId) ?? "Cabang") : "Pusat",
+      ...row,
+      grossProfit: row.omzet - row.totalHpp,
+      netProfit:
+        row.omzet - row.totalHpp + row.otherIncome - row.expenses - row.losses,
+    }))
+    .sort(
+      (a, b) =>
+        Number(a.branchId === null) - Number(b.branchId === null) ||
+        a.branchName.localeCompare(b.branchName, "id"),
+    );
+}
+
+export type ProfitLossBranch = Awaited<
+  ReturnType<typeof getProfitLossByBranch>
+>[number];
+
+/** Isi tiap baris laba rugi satu cabang, sampai ke catatan aslinya. */
+export async function getProfitLossNotes(
+  filters: FinanceFilters & { branchId: string },
+) {
+  const { from, to } = jakartaRange(filters.fromKey, filters.toKey);
+  const shiftClauses = [
+    eq(shifts.branchId, filters.branchId),
+    gte(shifts.openedAt, from),
+    lte(shifts.openedAt, to),
+  ];
+  const [expenseRows, entryRows, shortages, missing] = await Promise.all([
+    db
+      .select({
+        category: sql<string>`coalesce(${expenseCategories.name}, 'Tanpa kategori')`,
+        description: shiftExpenses.description,
+        amount: shiftExpenses.amount,
+        at: shiftExpenses.createdAt,
+      })
+      .from(shiftExpenses)
+      .innerJoin(shifts, eq(shifts.id, shiftExpenses.shiftId))
+      .leftJoin(expenseCategories, eq(expenseCategories.id, shiftExpenses.categoryId))
+      .where(and(...shiftExpenseConditions(filters, "APPROVED"))),
+    db
+      .select({
+        category: financeEntries.category,
+        description: financeEntries.description,
+        amount: financeEntries.amount,
+        at: financeEntries.entryDate,
+      })
+      .from(financeEntries)
+      .where(
+        and(
+          ...entryConditions(filters),
+          eq(financeEntries.type, "EXPENSE"),
+          notStockPurchase,
+        ),
+      ),
+    db
+      .select({
+        staffName: users.name,
+        at: shifts.openedAt,
+        amount: sql<number>`-${settlementGap}`.mapWith(Number),
+      })
+      .from(shifts)
+      .innerJoin(users, eq(users.id, shifts.staffId))
+      .where(
+        and(
+          ...shiftClauses,
+          eq(shifts.settlementStatus, "VERIFIED"),
+          sql`${settlementGap} < 0`,
+        ),
+      )
+      .orderBy(shifts.openedAt),
+    db
+      .select({
+        name: shiftStock.productName,
+        qty: sql<number>`sum(${missingStock})`.mapWith(Number),
+        amount: sql<number>`sum(${missingStock} * ${shiftStock.unitHpp})`.mapWith(Number),
+        wasteQty: sql<number>`sum(${shiftStock.wasteQty})`.mapWith(Number),
+        wasteAmount: sql<number>`sum(${shiftStock.wasteQty} * ${shiftStock.unitHpp})`.mapWith(Number),
+      })
+      .from(shiftStock)
+      .innerJoin(shifts, eq(shifts.id, shiftStock.shiftId))
+      .where(
+        and(
+          ...shiftClauses,
+          eq(shifts.status, "CLOSED"),
+          sql`${shiftStock.physicalStock} is not null`,
+        ),
+      )
+      .groupBy(shiftStock.productName)
+      .orderBy(shiftStock.productName),
+  ]);
+  return {
+    expenses: [...expenseRows, ...entryRows].sort(
+      (a, b) => a.at.getTime() - b.at.getTime(),
+    ),
+    shortages,
+    stock: missing,
+  };
+}
+
+export type ProfitLossNotes = Awaited<ReturnType<typeof getProfitLossNotes>>;

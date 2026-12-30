@@ -10,7 +10,7 @@ import {
 
 const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;
 
-/** Ekspor CSV laba rugi kasar (`type=profit-loss`) atau buku kas (`entries`). */
+/** Ekspor CSV laba rugi (`type=profit-loss`) atau buku kas (`entries`). */
 export const GET = withRouteErrors(async function GET(request: Request) {
   const auth = await requireApiPermission("finance:view");
   if (auth.error) return auth.error;

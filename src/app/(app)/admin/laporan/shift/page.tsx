@@ -118,7 +118,7 @@ const columns: DataTableColumn<ShiftRow>[] = [
   },
   {
     id: "netSales",
-    header: "Hasil",
+    header: "Setelah pengeluaran",
     sortKey: "netSales",
     sortFirst: "desc",
     align: "right",

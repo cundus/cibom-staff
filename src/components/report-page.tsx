@@ -119,7 +119,7 @@ export function ReportFilterBar({
         </p>
       </div>
 
-      <details className="group mt-3 border-t border-line/70 pt-3">
+      <details className="group mt-3 border-t border-line/70 pt-3 sm:[&::details-content]:[content-visibility:visible]">
         <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-0.5 sm:hidden [&::-webkit-details-marker]:hidden">
           <span className="min-w-0">
             <span className="flex items-center gap-1.5 text-sm font-semibold text-ink">

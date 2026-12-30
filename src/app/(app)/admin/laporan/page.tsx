@@ -179,7 +179,7 @@ export default async function ReportsPage({
           hint={`${data.expenseCount} pengeluaran dalam periode terpilih`}
         />
         <StatCard
-          label="Hasil setelah pengeluaran"
+          label="Omzet setelah pengeluaran"
           value={formatRupiah(data.metrics.netSales)}
           icon={<Banknote className="size-4" />}
           accent={data.metrics.netSales >= 0 ? "leaf" : "sun"}
@@ -190,7 +190,7 @@ export default async function ReportsPage({
               previousRange={data.previous.range}
             />
           }
-          hint="Omzet tunai + QRIS dikurangi pengeluaran shift"
+          hint="Belum dikurangi modal barang, jadi bukan laba"
         />
         <StatCard
           label="Transaksi"
@@ -259,7 +259,7 @@ export default async function ReportsPage({
                   Performa cabang
                 </h2>
                 <p className="mt-0.5 text-xs text-muted-foreground">
-                  Omzet, pengeluaran, dan hasil per gerobak
+                  Omzet dan pengeluaran per gerobak
                 </p>
               </div>
               <DetailLink href={detail("cabang")}>Lihat semua</DetailLink>
@@ -284,7 +284,7 @@ export default async function ReportsPage({
                     </div>
                     <div className="mt-1 ml-7 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
                       <span>Pengeluaran {formatRupiah(branch.totalExpenses)}</span>
-                      <span className="font-semibold text-ink">Hasil {formatRupiah(branch.netSales)}</span>
+                      <span className="font-semibold text-ink">Setelah pengeluaran {formatRupiah(branch.netSales)}</span>
                     </div>
                     <div className="mt-1.5 ml-7 h-1.5 overflow-hidden rounded-full bg-[#f4e9dd]">
                       <div
@@ -407,7 +407,7 @@ export default async function ReportsPage({
                           Pengeluaran {formatRupiah(shift.totalExpenses)}
                         </span>
                         <span className="block text-xs font-semibold text-ink">
-                          Hasil {formatRupiah(shift.netSales)}
+                          Setelah pengeluaran {formatRupiah(shift.netSales)}
                         </span>
                       </div>
                       <div className="mt-1 flex items-center justify-between sm:mt-0 sm:block sm:text-right">

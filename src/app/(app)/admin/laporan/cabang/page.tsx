@@ -94,7 +94,7 @@ const columns: DataTableColumn<BranchRow>[] = [
   },
   {
     id: "netSales",
-    header: "Hasil",
+    header: "Setelah pengeluaran",
     sortKey: "netSales",
     sortFirst: "desc",
     align: "right",
@@ -180,7 +180,7 @@ export default async function ReportBranchesPage({
     <ReportDetailPage
       pathname={PATHNAME}
       title="Performa cabang"
-      description="Omzet, pengeluaran, dan hasil per gerobak. Jumlah shift, rata-rata per shift, dan selisih kas dihitung dari shift yang dibuka pada periode ini. Klik cabang untuk melihat shift-nya."
+      description="Omzet dan pengeluaran per gerobak. Jumlah shift, rata-rata per shift, dan selisih kas dihitung dari shift yang dibuka pada periode ini. Klik cabang untuk melihat shift-nya."
       context={context}
       exportType="cabang"
     >
