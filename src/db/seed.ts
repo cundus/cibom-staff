@@ -632,11 +632,13 @@ async function main() {
     .insert(expenseCategories)
     .values(
       [
-        ["Bahan baku", 1, 100_000],
-        ["Kemasan", 2, 50_000],
-        ["Es & air", 3, 30_000],
-        ["Transport", 4, 50_000],
-        ["Kebersihan", 5, 30_000],
+        ["Uang harian", 1, 200_000],
+        ["Bonus", 2, 50_000],
+        ["Gas", 3, 50_000],
+        ["Bensin & parkir", 4, 50_000],
+        ["Kebersihan & sampah", 5, 30_000],
+        ["Listrik, lapak & iuran", 6, 100_000],
+        ["Beli bahan mendadak", 7, 100_000],
         ["Lainnya", 99, 50_000],
       ].map(([name, sortOrder, maxAmount]) => ({
         name: name as string,
@@ -667,7 +669,7 @@ async function main() {
     {
       shiftId: activeShift.id,
       createdById: activeShift.staffId,
-      categoryId: categoryId("Es & air"),
+      categoryId: categoryId("Beli bahan mendadak"),
       description: "Beli es batu 2 bal",
       amount: 12_000,
       createdAt: new Date(Date.now() - 90 * 60 * 1000),
@@ -675,7 +677,7 @@ async function main() {
     {
       shiftId: activeShift.id,
       createdById: activeShift.staffId,
-      categoryId: categoryId("Kemasan"),
+      categoryId: categoryId("Beli bahan mendadak"),
       description: "Plastik kresek dan sedotan",
       amount: 18_500,
       createdAt: new Date(Date.now() - 45 * 60 * 1000),
@@ -683,7 +685,7 @@ async function main() {
     {
       shiftId: activeShift.id,
       createdById: activeShift.staffId,
-      categoryId: categoryId("Es & air"),
+      categoryId: categoryId("Beli bahan mendadak"),
       description: "Beli galon & es batu tambahan akhir pekan",
       amount: 45_000,
       isAboveLimit: true,

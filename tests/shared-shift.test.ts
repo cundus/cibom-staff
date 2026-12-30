@@ -402,9 +402,12 @@ test("pendapatan tampil di beranda, tidak di layar tutup shift; kas seharusnya t
   assert.match((await page(admin, `/shifts/${shiftId}`)).html, /25\.000/, "admin tetap melihat");
 
   assert.equal((await close(ani, shiftId, { closingCash: 22_000 })).status, 200);
-  const result = (await page(ani, `/shifts/${shiftId}?closed=1`)).html;
-  assert.match(result, /Uang kurang/);
-  assert.match(result, /23\.000/);
+  const report = await page(ani, `/shift/selesai/${shiftId}`);
+  assert.equal(report.status, 200);
+  assert.match(report.html, /Uang kurang/);
+  assert.match(report.html, /25\.000/, "total omzet");
+  assert.match(report.html, /23\.000/, "tunai yang harus ada");
+  assert.match(report.html, /22\.000/, "tunai yang dihitung");
   assert.equal((await close(ani, shiftId, { closingCash: 23_000 })).status, 409, "tidak bisa diganti");
   assert.equal(
     (await one("SELECT closing_cash FROM shifts WHERE id=$1", [shiftId])).closing_cash,

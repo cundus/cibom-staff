@@ -1,15 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import {
-  Banknote,
-  Boxes,
-  CircleAlert,
-  LockKeyhole,
-  PackageOpen,
-  Wallet,
-} from "lucide-react";
+import { CircleAlert, LockKeyhole } from "lucide-react";
 import { toast } from "sonner";
 import {
   AttendanceCapture,
@@ -20,8 +13,8 @@ import {
   EMPTY_OUTLET_REQUEST,
   OutletRequestFields,
   toOutletRequestInput,
-  type OutletRequestProduct,
 } from "@/components/outlet-request-fields";
+import { ShiftExpenses } from "@/components/shift-expenses";
 import { StockExcessConfirm } from "@/components/stock-excess-confirm";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/field";
@@ -29,6 +22,7 @@ import { Modal } from "@/components/ui/modal";
 import { MoneyInput } from "@/components/ui/money-input";
 import { apiRequest } from "@/lib/client-api";
 import { cn, formatRupiah } from "@/lib/format";
+import type { ExpenseCategoryOption, ShiftExpense } from "@/queries";
 import type { OutletMaterial } from "@/queries/outlet-requests";
 
 type StockCountItem = {
@@ -40,15 +34,39 @@ type StockCountItem = {
   remaining: number;
 };
 
+type Step = 1 | 2 | 3;
+
+const STEPS: Record<Step, { title: string; hint: string }> = {
+  1: {
+    title: "Apa saja pengeluaran hari ini?",
+    hint: "Tulis satu per satu, sekecil apa pun.",
+  },
+  2: {
+    title: "Hitung sisa barang",
+    hint: "Hitung yang ada di gerobak. Tulis 0 kalau habis.",
+  },
+  3: {
+    title: "Berapa uang tunai di laci?",
+    hint: "Hitung semua uangnya, lalu tulis apa adanya.",
+  },
+};
+
 const ATTENDANCE_MISSING =
   "Ambil foto absen pulang dulu, atau tulis alasannya.";
 
+/**
+ * Tutup shift dalam tiga langkah: pengeluaran, sisa barang, lalu uang tunai.
+ * Kas seharusnya baru tampil di laporan setelah uang tunai ditulis dan terkunci.
+ */
 export function CloseShiftForm({
   shiftId,
   askAttendance,
   activityKey,
   stock,
-  outletRequest,
+  expenses,
+  expenseCategories,
+  showExpenseCreator,
+  outletMaterials,
 }: {
   shiftId: string;
   /** `false` bila absen pulang sudah ada (mis. shift dibuka kembali admin). */
@@ -56,13 +74,17 @@ export function CloseShiftForm({
   /** Isi shift yang sedang tampil; server menahan bila sudah berubah. */
   activityKey: string;
   stock: StockCountItem[];
-  /** Barang yang bisa diminta; kosong bila gudang sudah mengirimnya. */
-  outletRequest: {
-    products: OutletRequestProduct[];
-    materials: OutletMaterial[];
-  } | null;
+  expenses: ShiftExpense[];
+  expenseCategories: ExpenseCategoryOption[];
+  showExpenseCreator: boolean;
+  /** Bahan pendukung yang bisa diminta; `null` bila gudang sudah mengirimnya. */
+  outletMaterials: OutletMaterial[] | null;
 }) {
   const router = useRouter();
+  const [step, setStep] = useState<Step>(1);
+  const [refreshing, startRefresh] = useTransition();
+  const [noExpenses, setNoExpenses] = useState(false);
+  const [expenseDraft, setExpenseDraft] = useState(false);
   const [closingCash, setClosingCash] = useState(0);
   const [cashTouched, setCashTouched] = useState(false);
   const [counts, setCounts] = useState<Record<string, string>>({});
@@ -76,6 +98,28 @@ export function CloseShiftForm({
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const hasExpenses = expenses.some(
+    (expense) =>
+      expense.status !== "REJECTED" && expense.status !== "CANCELLED",
+  );
+  const onExpenseDraft = useCallback((hasDraft: boolean) => {
+    setExpenseDraft(hasDraft);
+    setError(null);
+  }, []);
+
+  /** Daftar dan penanda isi shift ikut diperbarui, supaya tutup shift tidak ditahan. */
+  function refreshExpenses() {
+    setNoExpenses(false);
+    setError(null);
+    startRefresh(() => router.refresh());
+  }
+
+  function goTo(next: Step) {
+    setError(null);
+    setStep(next);
+    window.scrollTo({ top: 0 });
+  }
 
   const parsedCounts = stock.map((item) => {
     const raw = counts[item.id];
@@ -124,22 +168,32 @@ export function CloseShiftForm({
   }
 
   function readGoods() {
-    return outletRequest
+    return outletMaterials
       ? toOutletRequestInput(
           needsGoods ? goods : EMPTY_OUTLET_REQUEST,
-          outletRequest.products,
-          outletRequest.materials,
+          [],
+          outletMaterials,
         )
       : undefined;
   }
 
-  /** Cek isian dulu; pengiriman menunggu staff memastikan jumlah uangnya. */
-  function handleSubmit(event: React.FormEvent) {
-    event.preventDefault();
-    if (!cashTouched) {
-      setError("Masukkan jumlah uang fisik terlebih dahulu.");
+  function finishExpenses() {
+    if (expenseDraft) {
+      setError(
+        "Ada pengeluaran yang belum ditambahkan. Tekan Tambah pengeluaran, atau kosongkan isiannya.",
+      );
       return;
     }
+    if (!hasExpenses && !noExpenses) {
+      setError(
+        "Tulis pengeluarannya, atau centang Tidak ada pengeluaran hari ini.",
+      );
+      return;
+    }
+    goTo(2);
+  }
+
+  function finishStock() {
     if (!allStockCounted) {
       setError("Hitung dan isi sisa stok fisik semua produk terlebih dahulu.");
       return;
@@ -166,17 +220,26 @@ export function CloseShiftForm({
       setError("Tulis catatan shift untuk menjelaskan barang rusak/waste.");
       return;
     }
-    if (outletRequest && needsGoods === null) {
-      setError("Jawab dulu apakah butuh barang untuk besok.");
+    if (outletMaterials && needsGoods === null) {
+      setError("Jawab dulu apakah butuh bahan pendukung untuk besok.");
       return;
     }
     const goodsInput = readGoods();
     if (
       needsGoods &&
       goodsInput &&
-      goodsInput.products.length + goodsInput.materials.length === 0
+      goodsInput.materials.length === 0
     ) {
-      setError("Isi jumlah barang untuk besok, atau pilih Tidak butuh barang.");
+      setError("Isi jumlah bahan untuk besok, atau pilih Tidak butuh.");
+      return;
+    }
+    goTo(3);
+  }
+
+  /** Cek isian dulu; pengiriman menunggu staff memastikan jumlah uangnya. */
+  function finishCash() {
+    if (!cashTouched) {
+      setError("Tulis dulu jumlah uang tunainya. Isi 0 bila tidak ada.");
       return;
     }
     if (askAttendance && !attendance.ready) {
@@ -227,90 +290,79 @@ export function CloseShiftForm({
       if (!sent.ok) toast.error(`Absen pulang belum terkirim. ${sent.error}`);
     }
 
-    toast.success("Shift berhasil ditutup. Lihat hasil hitungan kas.");
-    router.replace(`/shifts/${shiftId}?closed=1`);
-    router.refresh();
+    router.replace(`/shift/selesai/${shiftId}`);
   }
 
+  const qtyInput = "h-12 rounded-xl px-2 text-center text-base font-bold";
+
   return (
-    <form onSubmit={handleSubmit} className="card overflow-hidden">
-      <div className="border-b border-line/80 px-4 py-4 sm:px-5">
-        <div className="flex items-center gap-2">
-          <span className="grid size-8 place-items-center rounded-xl bg-brand-soft text-brand-dark">
-            <Wallet className="size-4" />
-          </span>
-          <div>
-            <h2 className="font-display text-base font-bold text-ink">
-              Hitung fisik & setoran
-            </h2>
-            <p className="text-xs text-muted-foreground">
-              Hitung uang di laci dan sisa barang sebelum serah-terima
-            </p>
-          </div>
+    <div className="space-y-4">
+      <div>
+        <div className="flex justify-between text-sm font-semibold text-muted-foreground">
+          <span>Tutup shift</span>
+          <span>Langkah {step} dari 3</span>
         </div>
+        <div className="mt-2 grid grid-cols-3 gap-1.5" aria-hidden="true">
+          {[1, 2, 3].map((index) => (
+            <span
+              key={index}
+              className={cn(
+                "h-1.5 rounded-full",
+                index <= step ? "bg-brand" : "bg-line",
+              )}
+            />
+          ))}
+        </div>
+        <h1 className="mt-3 font-display text-2xl leading-tight font-extrabold text-ink">
+          {STEPS[step].title}
+        </h1>
+        <p className="text-sm text-muted-foreground">{STEPS[step].hint}</p>
       </div>
 
-      <div className="space-y-4 p-4 sm:p-5">
-        <div>
-          <label className="field-label" htmlFor="closing-cash">
-            Uang tunai di kas sekarang <span className="text-brand">*</span>
-          </label>
-          <MoneyInput
-            id="closing-cash"
-            value={closingCash}
-            onValueChange={(value) => {
-              setClosingCash(value);
-              setCashTouched(true);
-              setError(null);
-            }}
-            size="lg"
+      {step === 1 ? (
+        <>
+          <ShiftExpenses
+            expenses={expenses}
+            shiftId={shiftId}
+            categories={expenseCategories}
+            showCreator={showExpenseCreator}
+            listFirst
+            onAdded={refreshExpenses}
+            onCancelled={refreshExpenses}
+            onDraftChange={onExpenseDraft}
           />
-          <p className="mt-1.5 text-xs text-muted-foreground">
-            Hitung semua uang tunai di gerobak, lalu tulis jumlahnya. Hasil
-            cocok, kurang, atau lebih tampil setelah shift ditutup.
-          </p>
-        </div>
+          {hasExpenses ? null : (
+            <label className="flex min-h-12 cursor-pointer items-center gap-3 rounded-2xl border border-line bg-white px-4 text-sm font-semibold text-ink">
+              <input
+                type="checkbox"
+                checked={noExpenses}
+                onChange={(event) => {
+                  setNoExpenses(event.target.checked);
+                  setError(null);
+                }}
+                className="size-5 shrink-0 accent-[#c05621]"
+              />
+              Tidak ada pengeluaran hari ini
+            </label>
+          )}
+        </>
+      ) : null}
 
-        <div className="rounded-2xl border border-line bg-[#fffaf3] p-3.5">
-          <p className="flex items-center gap-1.5 text-sm font-bold text-ink">
-            <Boxes className="size-4 text-brand" />
-            Hitung retur & waste <span className="text-brand">*</span>
-          </p>
-          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-            Hitung barang yang tersisa di gerobak. Isi 0 bila habis.
-          </p>
-          <div className="mt-2.5 max-h-[320px] space-y-2 overflow-y-auto pr-1">
-            {parsedCounts.map((item) => (
-              <div
-                key={item.id}
-                className="rounded-xl border border-line/70 bg-white px-2.5 py-2.5"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold text-ink">
+      {step === 2 ? (
+        <>
+          <section className="card p-4">
+            <div className="grid grid-cols-[minmax(0,1fr)_5rem_5rem] gap-2.5 text-center text-xs font-bold text-muted-foreground">
+              <span className="text-left">Barang</span>
+              <span>Sisa bagus</span>
+              <span>Rusak</span>
+            </div>
+            <div className="divide-y divide-line/70">
+              {parsedCounts.map((item) => (
+                <div key={item.id} className="py-2.5">
+                  <div className="grid grid-cols-[minmax(0,1fr)_5rem_5rem] items-center gap-2.5">
+                    <p className="text-sm font-semibold break-words text-ink">
                       {item.productName}
                     </p>
-                    <p className="text-xs leading-relaxed text-muted-foreground">
-                      {item.isRevealed
-                        ? `Sisa sistem ${item.expectedRemaining} pcs · ${item.openingStock} awal${
-                            item.restockedQty > 0
-                              ? ` + ${item.restockedQty} restock`
-                              : ""
-                          } − ${item.soldQty} terjual`
-                        : "Sisa sistem tampil setelah diisi"}
-                    </p>
-                  </div>
-                  {item.isRevealed && item.diff !== null && item.diff < 0 ? (
-                    <span className="shrink-0 rounded-full bg-sun-soft px-2 py-0.5 text-xs font-bold text-[#8a6107]">
-                      Kurang {-item.diff}
-                    </span>
-                  ) : null}
-                </div>
-                <div className="mt-2 grid grid-cols-2 gap-2">
-                  <label className="block">
-                    <span className="mb-1 block text-xs font-semibold text-muted-foreground">
-                      Retur ke dapur
-                    </span>
                     <Input
                       type="number"
                       inputMode="numeric"
@@ -326,15 +378,9 @@ export function CloseShiftForm({
                         setError(null);
                       }}
                       onBlur={() => revealItem(item.id)}
-                      placeholder="Fisik"
-                      aria-label={`Retur layak jual ${item.productName}`}
-                      className="h-11 rounded-lg px-2 text-right text-base sm:text-sm"
+                      aria-label={`Sisa bagus ${item.productName}`}
+                      className={qtyInput}
                     />
-                  </label>
-                  <label className="block">
-                    <span className="mb-1 block text-xs font-semibold text-muted-foreground">
-                      Rusak / waste
-                    </span>
                     <Input
                       type="number"
                       inputMode="numeric"
@@ -350,152 +396,227 @@ export function CloseShiftForm({
                         setError(null);
                       }}
                       placeholder="0"
-                      aria-label={`Waste ${item.productName}`}
-                      className="h-11 rounded-lg px-2 text-right text-base sm:text-sm"
+                      aria-label={`Rusak ${item.productName}`}
+                      className={qtyInput}
                     />
-                  </label>
+                  </div>
+                  {item.isRevealed && item.diff !== null && item.diff !== 0 ? (
+                    <p
+                      role={item.diff > 0 ? "alert" : undefined}
+                      className={cn(
+                        "mt-1.5 text-xs leading-relaxed font-semibold",
+                        item.diff > 0 ? "text-berry" : "text-[#8a6107]",
+                      )}
+                    >
+                      {item.diff > 0 ? "Lebih" : "Kurang"} {Math.abs(item.diff)}{" "}
+                      dari catatan. Sisa seharusnya {item.expectedRemaining}:{" "}
+                      {item.openingStock} awal
+                      {item.restockedQty > 0
+                        ? ` + ${item.restockedQty} restock`
+                        : ""}{" "}
+                      − {item.soldQty} terjual.
+                    </p>
+                  ) : null}
                 </div>
-                {item.isRevealed && item.diff !== null && item.diff > 0 ? (
-                  <p
-                    role="alert"
-                    className="mt-2 text-xs leading-relaxed font-semibold text-berry"
-                  >
-                    Retur + rusak {item.expectedRemaining + item.diff} pcs, lebih
-                    dari sisa {item.expectedRemaining} pcs.
-                  </p>
+              ))}
+            </div>
+            <StockExcessConfirm
+              items={excessItems
+                .filter((item) => item.isRevealed)
+                .map((item) => ({
+                  id: item.id,
+                  productName: item.productName,
+                  excess: item.diff ?? 0,
+                }))}
+              checked={excessConfirmed}
+              onChange={(checked) => {
+                setExcessConfirmed(checked);
+                setError(null);
+              }}
+            />
+            {shortItems.length > 0 ? (
+              <p className="mt-2 text-xs leading-relaxed text-[#8a6107]">
+                {shortItems.length} produk kurang dari sisa sistem. Shift tetap
+                bisa ditutup dan selisihnya dilaporkan ke kantor. Tulis alasannya
+                di catatan shift bila tahu.
+              </p>
+            ) : null}
+          </section>
+
+          <section className="card p-4">
+            <h2 className="text-sm font-bold text-ink">
+              Butuh bahan pendukung untuk besok?
+            </h2>
+            {outletMaterials ? (
+              <>
+                <div
+                  role="radiogroup"
+                  aria-label="Butuh bahan pendukung untuk besok"
+                  className="mt-2.5 grid grid-cols-2 gap-2"
+                >
+                  {[
+                    { value: true, label: "Minta bahan" },
+                    { value: false, label: "Tidak butuh" },
+                  ].map((option) => (
+                    <button
+                      key={option.label}
+                      type="button"
+                      role="radio"
+                      aria-checked={needsGoods === option.value}
+                      onClick={() => {
+                        setNeedsGoods(option.value);
+                        setError(null);
+                      }}
+                      className={cn(
+                        "min-h-12 rounded-xl border px-2 text-sm font-semibold transition",
+                        needsGoods === option.value
+                          ? "border-brand bg-brand-soft text-brand-dark"
+                          : "border-line bg-white text-[#776454] hover:border-[#d8c5b4]",
+                      )}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+                {needsGoods ? (
+                  <div className="mt-3">
+                    <OutletRequestFields
+                      products={[]}
+                      materials={outletMaterials}
+                      value={goods}
+                      onChange={(next) => {
+                        setGoods(next);
+                        setError(null);
+                      }}
+                    />
+                  </div>
                 ) : null}
-              </div>
-            ))}
-          </div>
-          <StockExcessConfirm
-            items={excessItems
-              .filter((item) => item.isRevealed)
-              .map((item) => ({
-                id: item.id,
-                productName: item.productName,
-                excess: item.diff ?? 0,
-              }))}
-            checked={excessConfirmed}
-            onChange={(checked) => {
-              setExcessConfirmed(checked);
-              setError(null);
-            }}
-          />
-          {shortItems.length > 0 ? (
-            <p className="mt-2 text-xs leading-relaxed text-[#8a6107]">
-              {shortItems.length} produk kurang dari sisa sistem. Shift tetap
-              bisa ditutup dan selisihnya dilaporkan ke kantor. Tulis alasannya
-              di catatan shift bila tahu.
+              </>
+            ) : (
+              <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
+                Permintaan dari shift ini sudah dikirim gudang, jadi tidak perlu
+                diisi lagi.
+              </p>
+            )}
+          </section>
+
+          <Field
+            label="Catatan shift"
+            htmlFor="closing-notes"
+            optional={!hasWaste && excessItems.length === 0}
+            required={hasWaste || excessItems.length > 0}
+            hint="Wajib bila ada barang rusak atau lebih."
+          >
+            <Textarea
+              id="closing-notes"
+              value={notes}
+              onChange={(event) => {
+                setNotes(event.target.value);
+                setError(null);
+              }}
+              placeholder="mis. 2 tahu rusak karena jatuh"
+              maxLength={500}
+              className="min-h-[78px]"
+            />
+          </Field>
+        </>
+      ) : null}
+
+      {step === 3 ? (
+        <>
+          <section className="card p-4">
+            <label className="field-label" htmlFor="closing-cash">
+              Uang tunai yang dihitung
+            </label>
+            <MoneyInput
+              id="closing-cash"
+              value={closingCash}
+              onValueChange={(value) => {
+                setClosingCash(value);
+                setCashTouched(value > 0);
+                setError(null);
+              }}
+              size="lg"
+            />
+            <label className="mt-2 flex min-h-11 cursor-pointer items-center gap-3 text-sm font-semibold text-ink">
+              <input
+                type="checkbox"
+                checked={cashTouched && closingCash === 0}
+                onChange={(event) => {
+                  setClosingCash(0);
+                  setCashTouched(event.target.checked);
+                  setError(null);
+                }}
+                className="size-5 shrink-0 accent-[#c05621]"
+              />
+              Tidak ada uang tunai (Rp0)
+            </label>
+          </section>
+
+          <div className="rounded-2xl bg-sun-soft px-4 py-3 text-sm leading-relaxed text-[#6b4d08]">
+            <p className="font-bold">Cek sekali lagi sebelum lanjut</p>
+            <p>
+              Setelah shift ditutup, hasilnya tampil dan angka ini tidak bisa
+              diubah lagi.
             </p>
+          </div>
+
+          {askAttendance ? (
+            <section className="card p-4">
+              <p className="mb-2.5 text-sm font-bold text-ink">
+                Foto absen pulang <span className="text-brand">*</span>
+              </p>
+              <AttendanceCapture capture={attendance} />
+            </section>
           ) : null}
-        </div>
+        </>
+      ) : null}
 
-        <div className="rounded-2xl border border-line bg-[#fffaf3] p-3.5">
-          <p className="flex items-center gap-1.5 text-sm font-bold text-ink">
-            <PackageOpen className="size-4 text-brand" />
-            Barang untuk besok
-            {outletRequest ? <span className="text-brand">*</span> : null}
-          </p>
-          {outletRequest ? (
-            <>
-              <div
-                role="radiogroup"
-                aria-label="Butuh barang untuk besok"
-                className="mt-2.5 grid grid-cols-2 gap-2"
-              >
-                {[
-                  { value: true, label: "Minta barang" },
-                  { value: false, label: "Tidak butuh barang" },
-                ].map((option) => (
-                  <button
-                    key={option.label}
-                    type="button"
-                    role="radio"
-                    aria-checked={needsGoods === option.value}
-                    onClick={() => {
-                      setNeedsGoods(option.value);
-                      setError(null);
-                    }}
-                    className={cn(
-                      "min-h-11 rounded-xl border px-2 text-sm font-semibold transition",
-                      needsGoods === option.value
-                        ? "border-brand bg-brand-soft text-brand-dark"
-                        : "border-line bg-white text-[#776454] hover:border-[#d8c5b4]",
-                    )}
-                  >
-                    {option.label}
-                  </button>
-                ))}
-              </div>
-              {needsGoods ? (
-                <div className="mt-3">
-                  <OutletRequestFields
-                    products={outletRequest.products}
-                    materials={outletRequest.materials}
-                    value={goods}
-                    onChange={(next) => {
-                      setGoods(next);
-                      setError(null);
-                    }}
-                  />
-                </div>
-              ) : null}
-            </>
-          ) : (
-            <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-              Permintaan dari shift ini sudah dikirim gudang, jadi tidak perlu
-              diisi lagi.
-            </p>
-          )}
-        </div>
-
-        <Field
-          label="Catatan shift"
-          htmlFor="closing-notes"
-          optional
-          hint="Tulis kejadian penting, mis. barang rusak atau salah kembalian."
+      {error && !(error === ATTENDANCE_MISSING && attendance.ready) ? (
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-xl bg-berry-soft px-3 py-2.5 text-sm leading-relaxed text-berry"
         >
-          <Textarea
-            id="closing-notes"
-            value={notes}
-            onChange={(event) => setNotes(event.target.value)}
-            placeholder="mis. 2 tahu rusak jatuh, kembalian kurang Rp 2.000..."
-            maxLength={500}
-            className="min-h-[78px]"
-          />
-        </Field>
-
-        {askAttendance ? (
-          <div className="rounded-2xl border border-line bg-[#fffaf3] p-3.5">
-            <p className="mb-2.5 text-sm font-bold text-ink">
-              Foto absen pulang <span className="text-brand">*</span>
-            </p>
-            <AttendanceCapture capture={attendance} />
-          </div>
-        ) : null}
-
-        {error && !(error === ATTENDANCE_MISSING && attendance.ready) ? (
-          <div className="flex items-start gap-2 rounded-xl bg-berry-soft px-3 py-2.5 text-sm leading-relaxed text-berry">
-            <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
-            <span>{error}</span>
-          </div>
-        ) : null}
-
-        <Button
-          type="submit"
-          size="lg"
-          className="w-full"
-          loading={submitting}
-          disabled={!cashTouched || !allStockCounted}
-        >
-          <LockKeyhole className="size-4" />
-          Tutup shift & ajukan setoran
-        </Button>
-
-        <div className="flex items-start gap-2 rounded-xl bg-[#f8f1e8] px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
-          <Banknote className="mt-0.5 size-4 shrink-0 text-[#a38d79]" />
-          Setelah shift ditutup, serahkan kas fisik dan sisa stok ke admin untuk diverifikasi.
+          <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
+          <span>{error}</span>
         </div>
+      ) : null}
+
+      <div className="flex gap-2.5">
+        {step > 1 ? (
+          <Button
+            variant="secondary"
+            size="lg"
+            disabled={submitting}
+            onClick={() => goTo(step === 3 ? 2 : 1)}
+          >
+            Kembali
+          </Button>
+        ) : null}
+        {step === 1 ? (
+          <Button
+            size="lg"
+            className="flex-1"
+            loading={refreshing}
+            onClick={finishExpenses}
+          >
+            Lanjut ke sisa barang
+          </Button>
+        ) : step === 2 ? (
+          <Button size="lg" className="flex-1" onClick={finishStock}>
+            Lanjut ke uang tunai
+          </Button>
+        ) : (
+          <Button
+            size="lg"
+            className="flex-1"
+            loading={submitting}
+            onClick={finishCash}
+          >
+            <LockKeyhole className="size-4" />
+            Tutup shift & lihat hasil
+          </Button>
+        )}
       </div>
 
       <Modal
@@ -533,6 +654,6 @@ export function CloseShiftForm({
           </p>
         </div>
       </Modal>
-    </form>
+    </div>
   );
 }

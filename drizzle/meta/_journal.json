@@ -386,6 +386,13 @@
       "when": 1798600747356,
       "tag": "0054_toleransi_terlambat",
       "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1798607423088,
+      "tag": "0055_kategori_pengeluaran",
+      "breakpoints": true
     }
   ]
 }

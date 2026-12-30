@@ -6,7 +6,6 @@ import {
   ArrowRight,
   Banknote,
   CalendarClock,
-  CheckCircle2,
   Clock3,
   Cookie,
   QrCode,
@@ -133,10 +132,6 @@ export default async function ShiftDetailPage({
     shift.status === "OPEN" &&
     shift.members.some((member) => member.id === user.id && member.isActive);
   const isShared = shift.members.length > 1;
-  const closedParam = Array.isArray(query.closed)
-    ? query.closed[0]
-    : query.closed;
-  const justClosed = closedParam === "1";
   const isClosed = shift.status === "CLOSED";
   const isCancelled = shift.status === "CANCELLED";
   const difference = shift.cashDifference ?? 0;
@@ -223,49 +218,6 @@ export default async function ShiftDetailPage({
       </div>
 
       {canOperate ? <AttendanceReminder staffId={user.id} /> : null}
-
-      {justClosed && isClosed ? (
-        <div className="flex items-start gap-3 rounded-2xl border border-leaf/15 bg-leaf-soft px-4 py-3.5">
-          <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-leaf" />
-          <div>
-            <p className="text-sm font-bold text-leaf">
-              {shift.closedByName
-                ? `Shift sudah ditutup oleh ${shift.closedByName}`
-                : "Shift berhasil ditutup!"}
-            </p>
-            <p className="mt-0.5 text-sm leading-relaxed text-[#4f7d67]">
-              Semua transaksi dan hitungan kas sudah tersimpan. Ringkasan ini
-              bisa dicetak atau dilihat lagi kapan saja.
-            </p>
-          </div>
-        </div>
-      ) : null}
-
-      {justClosed && isClosed && !shift.incomplete ? (
-        <section
-          className={`rounded-2xl border px-4 py-4 sm:px-5 ${
-            difference === 0
-              ? "border-leaf/15 bg-leaf-soft text-leaf"
-              : difference > 0
-                ? "border-sun/30 bg-sun-soft text-[#81631b]"
-                : "border-berry/15 bg-berry-soft text-berry"
-          }`}
-        >
-          <p className="text-sm font-bold">Hasil hitungan kas</p>
-          <p className="mt-1 font-display text-2xl font-extrabold">
-            {difference === 0
-              ? "Uang cocok"
-              : difference > 0
-                ? `Uang lebih ${formatRupiah(difference)}`
-                : `Uang kurang ${formatRupiah(-difference)}`}
-          </p>
-          <p className="mt-1.5 text-sm leading-relaxed">
-            Kamu menulis {formatRupiah(shift.closingCash ?? 0)}, seharusnya{" "}
-            {formatRupiah(shift.expectedCash ?? 0)}. Jumlah ini sudah terkunci.
-            {difference === 0 ? "" : " Bila ada yang keliru, hubungi admin."}
-          </p>
-        </section>
-      ) : null}
 
       {shift.autoClosedAt ? (
         <div className="flex flex-col gap-3 rounded-2xl border border-sun/40 bg-sun-soft px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
@@ -421,6 +373,19 @@ export default async function ShiftDetailPage({
                 Tutup shift
               </Link>
             </>
+          ) : null}
+          {isClosed && !shift.incomplete ? (
+            <Link
+              href={`/shift/selesai/${shift.id}`}
+              className={buttonClass({
+                variant: "secondary",
+                size: "sm",
+                className: "min-h-11 sm:min-h-9",
+              })}
+            >
+              <ReceiptText className="size-3.5" />
+              Laporan tutup shift
+            </Link>
           ) : null}
           {canOperate && isClosed ? (
             <Link

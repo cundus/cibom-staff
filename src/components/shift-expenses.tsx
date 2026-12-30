@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Ban, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { ProofThumbnail } from "@/components/proof-thumbnail";
@@ -33,6 +33,8 @@ export function ShiftExpenses({
   onAdded,
   onCancelled,
   showCreator = false,
+  listFirst = false,
+  onDraftChange,
 }: {
   expenses: ShiftExpense[];
   shiftId?: string;
@@ -42,6 +44,10 @@ export function ShiftExpenses({
   onCancelled?: (expenseId: string) => void;
   /** Tampilkan penginput; berguna bila shift dijaga lebih dari satu orang. */
   showCreator?: boolean;
+  /** Tampilkan daftar di atas isian, dipakai di langkah pertama tutup shift. */
+  listFirst?: boolean;
+  /** `true` selama ada isian yang belum ditekan Tambah. */
+  onDraftChange?: (hasDraft: boolean) => void;
 }) {
   const [categoryId, setCategoryId] = useState("");
   const [description, setDescription] = useState("");
@@ -74,6 +80,11 @@ export function ShiftExpenses({
   const limit = effectiveExpenseLimit(selectedCategory?.maxAmount);
   const aboveLimit = Boolean(categoryId && amount > limit);
   const receiptRequired = Boolean(selectedCategory?.requireReceiptPhoto);
+
+  const hasDraft = description.trim() !== "" || amount > 0;
+  useEffect(() => {
+    onDraftChange?.(hasDraft);
+  }, [hasDraft, onDraftChange]);
 
   async function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -133,12 +144,106 @@ export function ShiftExpenses({
     }
     resetIdempotencyKey();
     onAdded(result.data.expense);
+    setCategoryId("");
     setDescription("");
     setAmount(0);
     setLimitReason("");
     setReceiptPhotoKey(null);
     toast.success("Pengeluaran tersimpan dan menunggu persetujuan admin.");
   }
+
+  const list = (
+    <>
+      {expenses.length > 0 ? (
+        <ul className="divide-y divide-line">
+          {expenses.map((expense) => {
+            const badge = STATUS_BADGE[expense.status];
+            return (
+              <li
+                key={expense.id}
+                className="flex items-start justify-between gap-3 py-3 text-sm"
+              >
+                <div className="min-w-0">
+                  <p className="flex flex-wrap items-center gap-1.5 break-words font-semibold text-ink">
+                    <span>{expense.description}</span>
+                    {expense.isAboveLimit ? (
+                      <Badge tone="warning" className="px-1.5 py-0.5 text-xs">
+                        Di atas batas
+                      </Badge>
+                    ) : null}
+                  </p>
+                  <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                    {formatTime(expense.createdAt)}
+                    {expense.categoryName ? (
+                      <span>· {expense.categoryName}</span>
+                    ) : null}
+                    {showCreator && expense.createdByName ? (
+                      <span>· {expense.createdByName}</span>
+                    ) : null}
+                    <Badge
+                      tone={badge.tone}
+                      className="px-1.5 py-0.5 text-xs"
+                    >
+                      {badge.label}
+                    </Badge>
+                  </p>
+                  {expense.receiptPhotoKey ? (
+                    <ProofThumbnail
+                      photoKey={expense.receiptPhotoKey}
+                      label="Foto struk pengeluaran"
+                      className="mt-1.5"
+                    />
+                  ) : null}
+                  {expense.limitReason ? (
+                    <p className="mt-1 text-xs text-[#8a6107]">
+                      Alasan nominal besar: {expense.limitReason}
+                    </p>
+                  ) : null}
+                  {expense.status === "REJECTED" && expense.reviewNote ? (
+                    <p className="mt-1 text-xs text-berry">
+                      Alasan tolak: {expense.reviewNote}
+                    </p>
+                  ) : null}
+                  {expense.status === "CANCELLED" && expense.cancelReason ? (
+                    <p className="mt-1 text-xs text-berry">
+                      Dibatalkan: {expense.cancelReason}
+                    </p>
+                  ) : null}
+                </div>
+                <div className="shrink-0 space-y-1 text-right">
+                  <span
+                    className={cn(
+                      "block font-semibold",
+                      expense.status === "REJECTED" ||
+                        expense.status === "CANCELLED"
+                        ? "text-muted-foreground line-through"
+                        : "text-berry",
+                    )}
+                  >
+                    − {formatRupiah(expense.amount)}
+                  </span>
+                  {shiftId && expense.status === "PENDING" ? (
+                    <button
+                      type="button"
+                      onClick={() => setCancelTarget(expense)}
+                      className="inline-flex min-h-9 items-center gap-1 text-xs font-semibold text-muted-foreground hover:text-berry"
+                    >
+                      <Ban className="size-3" />
+                      Batalkan
+                    </button>
+                  ) : null}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <p className="text-xs text-muted-foreground">
+          Belum ada pengeluaran tercatat.
+        </p>
+      )}
+    </>
+  );
 
   return (
     <section className="card space-y-4 p-4 sm:p-5">
@@ -148,6 +253,7 @@ export function ShiftExpenses({
         </h2>
         <span className="text-sm font-bold text-berry">{formatRupiah(total)}</span>
       </div>
+      {listFirst ? list : null}
       {canAdd ? (
         <form onSubmit={save} className="space-y-3">
           <p className="text-xs text-muted-foreground">
@@ -191,7 +297,7 @@ export function ShiftExpenses({
             </select>
           </Field>
           <Field
-            label="Keterangan pengeluaran"
+            label="Untuk apa?"
             htmlFor="expense-description"
             required
           >
@@ -283,7 +389,7 @@ export function ShiftExpenses({
             </p>
           ) : null}
           <Button type="submit" loading={saving} className="w-full">
-            Simpan pengeluaran
+            Tambah pengeluaran
           </Button>
         </form>
       ) : null}
@@ -292,94 +398,7 @@ export function ShiftExpenses({
           {pending} pengeluaran menunggu persetujuan admin.
         </p>
       ) : null}
-      {expenses.length > 0 ? (
-        <ul className="divide-y divide-line">
-          {expenses.map((expense) => {
-            const badge = STATUS_BADGE[expense.status];
-            return (
-              <li
-                key={expense.id}
-                className="flex items-start justify-between gap-3 py-3 text-sm"
-              >
-                <div className="min-w-0">
-                  <p className="flex flex-wrap items-center gap-1.5 break-words font-semibold text-ink">
-                    <span>{expense.description}</span>
-                    {expense.isAboveLimit ? (
-                      <Badge tone="warning" className="px-1.5 py-0.5 text-xs">
-                        Di atas batas
-                      </Badge>
-                    ) : null}
-                  </p>
-                  <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                    {formatTime(expense.createdAt)}
-                    {expense.categoryName ? (
-                      <span>· {expense.categoryName}</span>
-                    ) : null}
-                    {showCreator && expense.createdByName ? (
-                      <span>· {expense.createdByName}</span>
-                    ) : null}
-                    <Badge
-                      tone={badge.tone}
-                      className="px-1.5 py-0.5 text-xs"
-                    >
-                      {badge.label}
-                    </Badge>
-                  </p>
-                  {expense.receiptPhotoKey ? (
-                    <ProofThumbnail
-                      photoKey={expense.receiptPhotoKey}
-                      label="Foto struk pengeluaran"
-                      className="mt-1.5"
-                    />
-                  ) : null}
-                  {expense.limitReason ? (
-                    <p className="mt-1 text-xs text-[#8a6107]">
-                      Alasan nominal besar: {expense.limitReason}
-                    </p>
-                  ) : null}
-                  {expense.status === "REJECTED" && expense.reviewNote ? (
-                    <p className="mt-1 text-xs text-berry">
-                      Alasan tolak: {expense.reviewNote}
-                    </p>
-                  ) : null}
-                  {expense.status === "CANCELLED" && expense.cancelReason ? (
-                    <p className="mt-1 text-xs text-berry">
-                      Dibatalkan: {expense.cancelReason}
-                    </p>
-                  ) : null}
-                </div>
-                <div className="shrink-0 space-y-1 text-right">
-                  <span
-                    className={cn(
-                      "block font-semibold",
-                      expense.status === "REJECTED" ||
-                        expense.status === "CANCELLED"
-                        ? "text-muted-foreground line-through"
-                        : "text-berry",
-                    )}
-                  >
-                    − {formatRupiah(expense.amount)}
-                  </span>
-                  {shiftId && expense.status === "PENDING" ? (
-                    <button
-                      type="button"
-                      onClick={() => setCancelTarget(expense)}
-                      className="inline-flex min-h-9 items-center gap-1 text-xs font-semibold text-muted-foreground hover:text-berry"
-                    >
-                      <Ban className="size-3" />
-                      Batalkan
-                    </button>
-                  ) : null}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      ) : (
-        <p className="text-xs text-muted-foreground">
-          Belum ada pengeluaran tercatat.
-        </p>
-      )}
+      {listFirst ? null : list}
 
       {shiftId && cancelTarget ? (
         <ReversalDialog

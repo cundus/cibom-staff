@@ -274,7 +274,7 @@ test("restock 2 arah, oversell guard, selisih terima, dan retur/waste tutup shif
     assert.equal(posPage.status, 200);
     assert.match(posPage.text, /Minta restock/);
     assert.equal(closePage.status, 200);
-    assert.match(closePage.text, /Retur ke dapur/);
+    assert.match(closePage.text, /Apa saja pengeluaran hari ini/);
     assert.equal(allocationPage.status, 200);
     assert.match(allocationPage.text, /Kirim restock/);
 

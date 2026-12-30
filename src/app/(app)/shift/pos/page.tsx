@@ -41,7 +41,7 @@ export default async function PosPage() {
       last.closedById !== user.id &&
       new Date().getTime() - new Date(last.closedAt).getTime() <
         TEAMMATE_CLOSE_WINDOW_MS;
-    redirect(closedByTeammate ? `/shifts/${last.id}?closed=1` : "/shift/open");
+    redirect(closedByTeammate ? `/shift/selesai/${last.id}` : "/shift/open");
   }
 
   const [pendingRestocks, products, materials] = await Promise.all([
