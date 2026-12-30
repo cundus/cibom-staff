@@ -133,9 +133,10 @@ async function listProductionDays(from: Date) {
  * sehari. Biaya dapur tidak pernah ditulis ke HPP produk karena laporan
  * laba akan memotongnya dua kali.
  */
-export async function getKitchenPricing() {
-  const today = jakartaDateKey();
-  const month = today.slice(0, 7);
+export async function getKitchenPricing(
+  today = jakartaDateKey(),
+  month = today.slice(0, 7),
+) {
   const to = new Date(`${today}T00:00:00+07:00`);
   const from = new Date(to.getTime() - AVERAGE_DAYS * DAY_MS);
   const [costs, dailySold, productionDayRows, [settings], menuRows] = await Promise.all([

@@ -375,11 +375,13 @@ async function ProfitLossDetail({
   summary,
   title,
   can,
+  owner,
 }: {
   filters: FinanceFilters;
   summary: ProfitLossSummary;
   title: string;
   can: (permission: Permission) => boolean;
+  owner: boolean;
 }) {
   const query = new URLSearchParams({ from: filters.fromKey, to: filters.toKey });
   if (filters.businessUnitId) query.set("businessUnitId", filters.businessUnitId);
@@ -457,9 +459,10 @@ async function ProfitLossDetail({
           sources={[
             ...report("Produk terjual", "produk"),
             ...link("master:manage", "Harga modal di Produk", "/admin/produk"),
+            ...(owner ? [{ label: "Biaya & harga dapur", href: "/admin/biaya-dapur" }] : []),
           ]}
           items={summary.hppItems.map((item) => ({
-            label: `${item.productName} · ${formatNumber(item.qty)} terjual × @${formatNumber(item.unitHpp)}`,
+            label: `${item.productName} · ${formatNumber(item.qty)} terjual × @${formatNumber(item.unitHpp)}${item.confirmed ? "" : " · modal belum dipastikan"}`,
             amount: item.amount,
           }))}
         />
@@ -602,6 +605,7 @@ export default async function ProfitLossPage({
             filters={filters}
             summary={summary}
             can={(permission) => hasPermission(user.role, permission, user.permissions)}
+            owner={user.role === "OWNER"}
             title={branchName ?? (filters.branchId ? "Satu cabang" : "Semua cabang")}
           />
         </>
@@ -634,7 +638,7 @@ export default async function ProfitLossPage({
             </Link>
           </Notice>
         ) : null}
-        {hasSalary ? null : <Notice>Gaji bulanan belum dihitung.</Notice>}
+        {hasSalary ? null : <Notice>Gaji bulanan penjaga gerobak belum dihitung.</Notice>}
       </div>
     </FinanceShell>
   );
