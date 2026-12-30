@@ -82,7 +82,7 @@ export default async function CashflowPage({
 }) {
   await requirePermission("finance:view");
   const params = await searchParams;
-  const { filters, today } = parseReportFilters(params);
+  const { filters, today, rangeWarning } = parseReportFilters(params);
   const [summary, branchOptions, businessUnitOptions] = await Promise.all([
     getCashflowSummary(filters),
     getCachedAllBranchOptions(),
@@ -109,6 +109,7 @@ export default async function CashflowPage({
         pathname={PATHNAME}
         filters={filters}
         today={today}
+        rangeWarning={rangeWarning}
         branchOptions={branchOptions}
         businessUnitOptions={businessUnitOptions}
       />

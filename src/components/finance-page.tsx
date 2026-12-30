@@ -1,11 +1,11 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { ArrowDownToLine, CalendarRange, ChevronDown, Filter, SlidersHorizontal } from "lucide-react";
+import { ArrowDownToLine, ChevronDown, CircleAlert, Filter, SlidersHorizontal } from "lucide-react";
 import { buttonClass } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { FinancePeriodPicker } from "@/components/finance-period-picker";
 import { ReportEntityFilterFields } from "@/components/report-entity-filter";
 import { navGroups } from "@/lib/navigation";
-import { addDays } from "@/lib/report-filters";
 import type { FinanceFilters } from "@/queries/finance";
 import type { BusinessUnitOption } from "@/queries/business-units";
 import { cn } from "@/lib/utils";
@@ -77,6 +77,7 @@ export function FinanceFilterBar({
   pathname,
   filters,
   today,
+  rangeWarning,
   branchOptions,
   businessUnitOptions,
   extraParams,
@@ -84,6 +85,7 @@ export function FinanceFilterBar({
   pathname: string;
   filters: FinanceFilters;
   today: string;
+  rangeWarning?: string | null;
   branchOptions: BranchOption[];
   businessUnitOptions: BusinessUnitOption[];
   /** Parameter halaman (mis. `type`, `status`) yang ikut dipertahankan. */
@@ -101,63 +103,47 @@ export function FinanceFilterBar({
     for (const [key, value] of extras) params.set(key, value);
     return `${pathname}?${params}`;
   };
-  const presets = [
-    { label: "Hari ini", from: today, to: today },
-    { label: "7 hari", from: addDays(today, -6), to: today },
-    { label: "30 hari", from: addDays(today, -29), to: today },
-  ];
+  const periodQuery = new URLSearchParams([
+    ...(filters.branchId ? [["branchId", filters.branchId]] : []),
+    ...(filters.businessUnitId
+      ? [["businessUnitId", filters.businessUnitId]]
+      : []),
+    ...extras,
+  ]).toString();
   const selectedBranch = branchOptions.find((b) => b.id === filters.branchId);
   const selectedUnit = businessUnitOptions.find(
     (unit) => unit.id === filters.businessUnitId,
   );
   const isFiltered = Boolean(filters.branchId || filters.businessUnitId);
-  const periodLabel =
-    filters.fromKey === filters.toKey
-      ? filters.fromKey
-      : `${filters.fromKey} – ${filters.toKey}`;
   const activeFilterLabel =
     [selectedUnit?.name, selectedBranch?.name].filter(Boolean).join(" · ") ||
     "Semua unit & cabang";
 
   return (
     <section className="card p-3.5 sm:p-4">
-      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="mr-1 flex items-center gap-1.5 text-xs font-bold tracking-wide text-muted-foreground uppercase">
-            <CalendarRange className="size-3.5" />
-            Periode
-          </span>
-          {presets.map((preset) => {
-            const active =
-              filters.fromKey === preset.from && filters.toKey === preset.to;
-            return (
-              <Link
-                key={preset.label}
-                href={href(preset.from, preset.to)}
-                className={cn(
-                  "inline-flex min-h-9 items-center rounded-full border px-3 py-2 text-xs font-semibold transition",
-                  active
-                    ? "border-espresso bg-espresso text-white"
-                    : "border-line bg-white text-muted-foreground hover:border-[#d8c5b4] hover:text-ink",
-                )}
-              >
-                {preset.label}
-              </Link>
-            );
-          })}
-        </div>
-        <p className="text-xs font-medium text-muted-foreground">{periodLabel}</p>
-      </div>
+      <FinancePeriodPicker
+        pathname={pathname}
+        query={periodQuery}
+        fromKey={filters.fromKey}
+        toKey={filters.toKey}
+        today={today}
+      />
+      {rangeWarning ? (
+        <p className="mt-2 flex items-center gap-1.5 text-xs text-[#8a6107]">
+          <CircleAlert className="size-3.5 shrink-0" />
+          {rangeWarning}
+        </p>
+      ) : null}
 
-      <details className="group mt-3 border-t border-line/70 pt-3">
+      <details className="group mt-3 border-t border-line/70 pt-3 sm:[&::details-content]:[content-visibility:visible]">
         <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-0.5 sm:hidden [&::-webkit-details-marker]:hidden">
           <span className="min-w-0">
             <span className="flex items-center gap-1.5 text-sm font-semibold text-ink">
               <SlidersHorizontal className="size-4" />
-              Filter tanggal, unit & cabang
+              Filter unit & cabang
             </span>
             <span className="mt-0.5 block truncate text-xs text-muted-foreground">
-              {periodLabel} · {activeFilterLabel}
+              {activeFilterLabel}
             </span>
           </span>
           <ChevronDown className="size-4 shrink-0 text-muted-foreground transition group-open:rotate-180" />
@@ -167,41 +153,13 @@ export function FinanceFilterBar({
           key={`${filters.fromKey}|${filters.toKey}|${filters.businessUnitId ?? ""}|${filters.branchId ?? ""}`}
           method="get"
           action={pathname}
-          className="mt-3 hidden gap-2.5 group-open:grid sm:mt-0 sm:grid sm:grid-cols-2 lg:grid-cols-[repeat(4,minmax(0,1fr))_auto]"
+          className="mt-3 hidden gap-2.5 group-open:grid sm:mt-0 sm:grid sm:grid-cols-2 lg:grid-cols-[repeat(2,minmax(0,1fr))_auto]"
         >
           {extras.map(([key, value]) => (
             <input key={key} type="hidden" name={key} value={value} />
           ))}
-          <div>
-            <label
-              htmlFor="finance-from"
-              className="mb-1 block text-xs font-semibold text-muted-foreground"
-            >
-              Dari tanggal
-            </label>
-            <input
-              id="finance-from"
-              name="from"
-              type="date"
-              defaultValue={filters.fromKey}
-              className="input-base rounded-lg"
-            />
-          </div>
-          <div>
-            <label
-              htmlFor="finance-to"
-              className="mb-1 block text-xs font-semibold text-muted-foreground"
-            >
-              Sampai tanggal
-            </label>
-            <input
-              id="finance-to"
-              name="to"
-              type="date"
-              defaultValue={filters.toKey}
-              className="input-base rounded-lg"
-            />
-          </div>
+          <input type="hidden" name="from" value={filters.fromKey} />
+          <input type="hidden" name="to" value={filters.toKey} />
           <ReportEntityFilterFields
             businessUnits={businessUnitOptions}
             branches={branchOptions}

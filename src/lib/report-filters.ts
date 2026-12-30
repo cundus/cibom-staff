@@ -1,6 +1,9 @@
 import { jakartaDateKey } from "./format";
+import { addDays } from "./period";
 import type { ReportFilters } from "@/queries/shared";
 import { isUuid } from "./validation";
+
+export { addDays };
 
 /** Rentang laporan maksimal, agar query tetap ringan. */
 export const MAX_REPORT_DAYS = 92;
@@ -24,12 +27,6 @@ function validDateKey(value: string | undefined): string | null {
   // Tolak tanggal yang tidak ada di kalender (mis. 2026-02-31): JS menggesernya
   // ke bulan berikutnya, jadi hasil format ulangnya tidak sama.
   return jakartaDateKey(date) === value ? value : null;
-}
-
-export function addDays(dateKey: string, days: number) {
-  const date = new Date(`${dateKey}T12:00:00+07:00`);
-  date.setUTCDate(date.getUTCDate() + days);
-  return jakartaDateKey(date);
 }
 
 /**

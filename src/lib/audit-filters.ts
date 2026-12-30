@@ -8,6 +8,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   EXPENSE_REVIEW_REOPEN: "Buka kembali pengeluaran",
   QRIS_REVIEW_REOPEN: "Buka kembali rekonsiliasi QRIS",
   EXPENSE_CANCEL: "Batalkan pengeluaran",
+  DATA_CORRECTION: "Koreksi data",
   SHIFT_CANCEL: "Batalkan shift",
   SHIFT_FORCE_CLOSE: "Tutup paksa shift",
   SHIFT_AUTO_CLOSE: "Tutup shift otomatis",

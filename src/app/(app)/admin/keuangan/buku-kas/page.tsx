@@ -192,7 +192,7 @@ export default async function FinanceEntriesPage({
     user.permissions,
   );
   const params = await searchParams;
-  const { filters, today } = parseReportFilters(params);
+  const { filters, today, rangeWarning } = parseReportFilters(params);
   const rawType = firstValue(params.type);
   const rawStatus = firstValue(params.status);
   const type: FinanceEntryType | undefined =
@@ -250,6 +250,7 @@ export default async function FinanceEntriesPage({
         pathname={PATHNAME}
         filters={filters}
         today={today}
+        rangeWarning={rangeWarning}
         branchOptions={branchOptions}
         businessUnitOptions={businessUnitOptions}
         extraParams={extraParams}

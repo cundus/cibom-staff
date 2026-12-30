@@ -86,16 +86,10 @@ export default async function ProfitLossPage({
         pathname={PATHNAME}
         filters={filters}
         today={today}
+        rangeWarning={rangeWarning}
         branchOptions={branchOptions}
         businessUnitOptions={businessUnitOptions}
       />
-
-      {rangeWarning ? (
-        <p className="flex items-center gap-1.5 text-xs text-[#8a6107]">
-          <CircleAlert className="size-3.5 shrink-0" />
-          {rangeWarning}
-        </p>
-      ) : null}
 
       {summary.zeroHppQty > 0 ? (
         <section className="flex items-start gap-3 rounded-2xl border border-sun/40 bg-sun-soft px-4 py-3 text-sm leading-relaxed text-[#8a6107]">
