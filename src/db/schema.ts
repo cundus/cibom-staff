@@ -1232,6 +1232,102 @@ export const wageRates = pgTable(
   ],
 );
 
+/** Biaya tetap dapur, mis. gaji satu orang, listrik, atau sewa. Khusus owner. */
+export const kitchenCosts = pgTable(
+  "kitchen_costs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    category: text("category").notNull(),
+    name: text("name").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("kitchen_costs_name_unique").on(sql`lower(${table.name})`),
+  ],
+);
+
+/**
+ * Nominal biaya dapur sejak `startMonth`. Yang berlaku adalah baris terakhir
+ * yang sudah mulai; semua nominal 0 berarti biayanya sudah berhenti.
+ */
+export const kitchenCostRates = pgTable(
+  "kitchen_cost_rates",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    costId: uuid("cost_id")
+      .notNull()
+      .references(() => kitchenCosts.id, { onDelete: "cascade" }),
+    monthlyAmount: integer("monthly_amount").notNull(),
+    /** Uang harian dan jumlah hari kerja sebulan; hanya untuk gaji. */
+    dailyAmount: integer("daily_amount").notNull().default(0),
+    workDays: integer("work_days").notNull().default(0),
+    /** `YYYY-MM` (Asia/Jakarta). */
+    startMonth: text("start_month").notNull(),
+    createdById: uuid("created_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("kitchen_cost_rates_cost_start_unique").on(
+      table.costId,
+      table.startMonth,
+    ),
+    check(
+      "kitchen_cost_rates_valid",
+      sql`${table.monthlyAmount} >= 0 and ${table.dailyAmount} >= 0 and ${table.workDays} between 0 and 31`,
+    ),
+  ],
+);
+
+/** Satu baris pengaturan dapur. */
+export const kitchenSettings = pgTable(
+  "kitchen_settings",
+  {
+    id: integer("id").primaryKey().default(1),
+    /** Porsi jadi sehari sebagai pembagi biaya; kosong berarti otomatis. */
+    dailyPortions: integer("daily_portions"),
+    /** Berapa hari dapur produksi dalam sebulan. */
+    productionDays: integer("production_days").notNull().default(30),
+  },
+  (table) => [
+    check("kitchen_settings_single_row", sql`${table.id} = 1`),
+    check(
+      "kitchen_settings_valid",
+      sql`(${table.dailyPortions} is null or ${table.dailyPortions} > 0) and ${table.productionDays} between 1 and 31`,
+    ),
+  ],
+);
+
+/** Harga jual dapur ke gerobak per menu. Tetap sampai owner mengubahnya. */
+export const kitchenPrices = pgTable(
+  "kitchen_prices",
+  {
+    productId: uuid("product_id")
+      .primaryKey()
+      .references(() => products.id, { onDelete: "cascade" }),
+    /** Untung yang diinginkan saat harga ditetapkan. */
+    margin: integer("margin").notNull(),
+    price: integer("price").notNull(),
+    updatedById: uuid("updated_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    check(
+      "kitchen_prices_not_negative",
+      sql`${table.margin} >= 0 and ${table.price} >= 0`,
+    ),
+  ],
+);
+
 /** Staff menyatakan uang harian seseorang memang tidak diambil hari itu. */
 export const wageSkips = pgTable(
   "wage_skips",

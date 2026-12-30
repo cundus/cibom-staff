@@ -466,6 +466,12 @@ export const navGroups: NavGroup[] = [
         roles: ["OWNER"],
       },
       {
+        href: "/admin/biaya-dapur",
+        label: "Biaya & harga dapur",
+        icon: CookingPot,
+        roles: ["OWNER"],
+      },
+      {
         href: "/admin/kategori-pengeluaran",
         label: "Kategori pengeluaran",
         icon: Tags,
