@@ -332,6 +332,7 @@ test("getNavForRole & getMobileNavForRole expose the right menus and mobile nav 
       ?.items.map((item) => item.href);
   assert.deepEqual(groupHrefs("produksi"), [
     "/produksi",
+    "/produksi/laporan",
     "/produksi/permintaan",
     "/produksi/serah-terima",
     "/admin/produksi/adonan",

@@ -493,6 +493,45 @@ export function computeProductMovingAverageHpp(
   return Math.round((qty * hpp + addedCost) / totalQty);
 }
 
+export type HppReplayBatch = {
+  qtyProduced: number;
+  totalMaterialCost: number;
+  /** Stok dapur sebelum batch ini, menurut catatan saat dibuat. */
+  existingQty: number;
+  createdAt: number;
+  /** Terisi bila batch dibatalkan. */
+  voidedAt: number | null;
+};
+
+/**
+ * Hitung ulang HPP produk seolah batch yang dibatalkan tidak pernah ada.
+ * Porsi batal yang dulu ikut terhitung sebagai stok ikut dikeluarkan.
+ */
+export function replayProductHpp(
+  baseHpp: number,
+  batches: readonly HppReplayBatch[],
+): number {
+  const ordered = [...batches].sort((a, b) => a.createdAt - b.createdAt);
+  const voided = ordered.filter((batch) => batch.voidedAt !== null);
+  let hpp = baseHpp;
+  for (const batch of ordered) {
+    if (batch.voidedAt !== null || batch.totalMaterialCost <= 0) continue;
+    const cancelledQty = voided
+      .filter(
+        (item) =>
+          item.createdAt < batch.createdAt && item.voidedAt! > batch.createdAt,
+      )
+      .reduce((sum, item) => sum + item.qtyProduced, 0);
+    hpp = computeProductMovingAverageHpp(
+      batch.existingQty - cancelledQty,
+      hpp,
+      batch.qtyProduced,
+      batch.totalMaterialCost,
+    );
+  }
+  return hpp;
+}
+
 /**
  * Bagi `total` menurut `weights` menjadi bilangan bulat yang jumlahnya persis
  * `total`; sisa pembulatan diberikan ke pecahan terbesar.

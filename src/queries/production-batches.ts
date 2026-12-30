@@ -110,7 +110,7 @@ function productUnitClause(businessUnitId: string) {
 /** Retur cabang disimpan sebagai batch berkode `RET-`, selain itu produksi. */
 const isReturnBatch = sql`starts_with(${productionBatches.batchCode}, ${RETURN_BATCH_PREFIX})`;
 
-function sourceClause(source: StockSource): SQL {
+export function sourceClause(source: StockSource): SQL {
   return source === "RETURN" ? isReturnBatch : sql`not ${isReturnBatch}`;
 }
 

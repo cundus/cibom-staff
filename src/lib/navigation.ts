@@ -163,6 +163,12 @@ export const navGroups: NavGroup[] = [
         match: (p) => p === "/produksi",
       },
       {
+        href: "/produksi/laporan",
+        label: "Laporan produksi",
+        icon: ChartNoAxesColumnIncreasing,
+        permission: "product_hpp:view",
+      },
+      {
         href: "/produksi/permintaan",
         label: "Barang dipakai dapur",
         shortLabel: "Pakai",

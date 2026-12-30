@@ -1,7 +1,8 @@
-import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, or, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { db } from "@/db";
 import {
+  auditLogs,
   doughBatches,
   doughProducts,
   doughs,
@@ -15,6 +16,7 @@ import {
   computeProductMovingAverageHpp,
   generateBatchCode,
   planFifoDeduction,
+  replayProductHpp,
   splitByWeight,
 } from "@/lib/inventory";
 import { jakartaDateKey } from "@/lib/format";
@@ -585,9 +587,90 @@ export async function restoreKitchenBatchQty(
 }
 
 /**
+ * HPP produk setelah ada batch yang dibatalkan. Dihitung ulang sejak HPP
+ * terakhir diisi manual, memakai stok dapur yang tersimpan di audit log.
+ * `null` bila catatannya tidak lengkap; HPP lama lalu dibiarkan.
+ */
+async function recalculateProductHpp(tx: Transaction, productId: string) {
+  const [manual] = await tx
+    .select({
+      hpp: sql<number>`(${auditLogs.after}->>'hpp')::int`.mapWith(Number),
+      createdAt: auditLogs.createdAt,
+    })
+    .from(auditLogs)
+    .where(
+      and(
+        eq(auditLogs.entityType, AUDIT_ENTITY_TYPES.PRODUCT),
+        eq(auditLogs.entityId, productId),
+        eq(auditLogs.action, AUDIT_ACTIONS.PRODUCT_UPDATE),
+        sql`${auditLogs.before}->>'hpp' <> ${auditLogs.after}->>'hpp'`,
+      ),
+    )
+    .orderBy(desc(auditLogs.createdAt))
+    .limit(1);
+
+  const rows = await tx
+    .select({
+      qtyProduced: productionBatches.qtyProduced,
+      totalMaterialCost: productionBatches.totalMaterialCost,
+      createdAt: productionBatches.createdAt,
+      voidedAt: productionBatches.voidedAt,
+      hppBefore: sql<number | null>`(${auditLogs.before}->>'hpp')::int`,
+      existingQty: sql<
+        number | null
+      >`(${auditLogs.after}->>'existingKitchenQty')::int`,
+    })
+    .from(productionBatches)
+    .leftJoin(
+      auditLogs,
+      and(
+        eq(auditLogs.entityType, AUDIT_ENTITY_TYPES.PRODUCTION_BATCH),
+        eq(auditLogs.entityId, sql`${productionBatches.id}::text`),
+        eq(auditLogs.action, AUDIT_ACTIONS.PRODUCTION_BATCH_CREATE),
+      ),
+    )
+    .where(
+      and(
+        eq(productionBatches.productId, productId),
+        or(
+          gt(productionBatches.totalMaterialCost, 0),
+          eq(productionBatches.status, "VOID"),
+        ),
+      ),
+    )
+    .orderBy(asc(productionBatches.createdAt));
+
+  const costed = rows.filter(
+    (row) =>
+      row.totalMaterialCost > 0 &&
+      (!manual || row.createdAt > manual.createdAt),
+  );
+  const base = manual?.hpp ?? costed[0]?.hppBefore ?? null;
+  if (
+    base === null ||
+    costed.some((row) => row.voidedAt === null && row.existingQty === null)
+  ) {
+    return null;
+  }
+  return replayProductHpp(
+    base,
+    rows
+      // Batch sebelum HPP manual tidak dihitung lagi, kecuali porsi batalnya.
+      .filter((row) => row.voidedAt !== null || costed.includes(row))
+      .map((row) => ({
+        qtyProduced: row.qtyProduced,
+        totalMaterialCost: row.totalMaterialCost,
+        existingQty: row.existingQty ?? 0,
+        createdAt: row.createdAt.getTime(),
+        voidedAt: row.voidedAt?.getTime() ?? null,
+      })),
+  );
+}
+
+/**
  * Batalkan batch produksi (ACTIVE → VOID) selama stoknya belum tersentuh
- * distribusi: kembalikan seluruh bahan ke stok, catat jurnal pembalik, dan
- * simpan alasan pada batch + audit log. Batch hasil adonan dibatalkan bersama
+ * distribusi: kembalikan seluruh bahan ke stok, catat jurnal pembalik, hitung
+ * ulang HPP produk, dan simpan alasan pada batch + audit log. Batch hasil adonan dibatalkan bersama
  * semua menu dari adonan yang sama; bila salah satunya sudah dikirim, semuanya
  * ditolak.
  */
@@ -621,6 +704,20 @@ export async function voidProductionBatch(
       )
       .orderBy(asc(productionBatches.id))
       .for("update");
+
+    // Kunci semua produknya sebelum bahan, urutannya sama dengan pencatatan.
+    // Tanpa `FOR UPDATE` penuh supaya alokasi yang berjalan tidak tertahan.
+    await tx
+      .select({ id: products.id })
+      .from(products)
+      .where(
+        inArray(
+          products.id,
+          batches.map((batch) => batch.productId),
+        ),
+      )
+      .orderBy(asc(products.id))
+      .for("no key update");
 
     let result: typeof productionBatches.$inferSelect | undefined;
     for (const batch of batches) {
@@ -735,6 +832,21 @@ async function voidLockedBatch(
     .where(eq(productionBatches.id, id))
     .returning();
 
+  const [product] = await tx
+    .select({ hpp: products.hpp })
+    .from(products)
+    .where(eq(products.id, batch.productId));
+  const updatedHpp =
+    batch.totalMaterialCost > 0
+      ? ((await recalculateProductHpp(tx, batch.productId)) ?? product.hpp)
+      : product.hpp;
+  if (updatedHpp !== product.hpp) {
+    await tx
+      .update(products)
+      .set({ hpp: updatedHpp, updatedAt: voidedAt })
+      .where(eq(products.id, batch.productId));
+  }
+
   await recordAudit(
     {
       actorId,
@@ -742,8 +854,8 @@ async function voidLockedBatch(
       entityType: AUDIT_ENTITY_TYPES.PRODUCTION_BATCH,
       entityId: id,
       reason: voidReason,
-      before: batchSnapshot(batch, items),
-      after: batchSnapshot(voided, items),
+      before: { ...batchSnapshot(batch, items), hpp: product.hpp },
+      after: { ...batchSnapshot(voided, items), hpp: updatedHpp },
     },
     tx,
   );

@@ -53,6 +53,32 @@ async function listKitchenCosts(month: string) {
   });
 }
 
+/** Biaya dapur satu hari produksi, memakai nominal bulan tanggal itu. */
+function kitchenCostOnDay(
+  costs: Awaited<ReturnType<typeof listKitchenCosts>>,
+  day: string,
+  productionDays: number,
+) {
+  const month = day.slice(0, 7);
+  const total = costs.reduce((sum, cost) => {
+    const rate = cost.rates.find((item) => item.startMonth <= month);
+    return sum + (rate ? monthlyCost(rate) : 0);
+  }, 0);
+  return Math.round(total / productionDays);
+}
+
+/** Biaya dapur untuk tiap tanggal `YYYY-MM-DD`. Hanya untuk owner. */
+export async function getKitchenCostByDay(days: readonly string[]) {
+  const [costs, [settings]] = await Promise.all([
+    listKitchenCosts(jakartaDateKey().slice(0, 7)),
+    db.select().from(kitchenSettings).limit(1),
+  ]);
+  const productionDays = settings?.productionDays ?? 30;
+  return new Map(
+    days.map((day) => [day, kitchenCostOnDay(costs, day, productionDays)]),
+  );
+}
+
 export type KitchenCostRow = Awaited<ReturnType<typeof listKitchenCosts>>[number];
 
 /** Rata-rata porsi terjual sehari pada hari yang ada penjualannya. */
@@ -161,14 +187,7 @@ export async function getKitchenPricing() {
     costPerPortion,
     /** Modal nyata tiap hari produksi, memakai biaya bulan itu. */
     days: productionDayRows.map((row) => {
-      const kitchenCost = Math.round(
-        costs.reduce((sum, cost) => {
-          const rate = cost.rates.find(
-            (item) => item.startMonth <= row.day.slice(0, 7),
-          );
-          return sum + (rate ? monthlyCost(rate) : 0);
-        }, 0) / productionDays,
-      );
+      const kitchenCost = kitchenCostOnDay(costs, row.day, productionDays);
       return {
         ...row,
         kitchenCost,
