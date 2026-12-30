@@ -127,6 +127,15 @@ export default async function DashboardPage() {
                 </div>
               </div>
 
+              <div className="mt-6">
+                <p className="text-xs font-medium text-white/60">
+                  Omzet shift ini
+                </p>
+                <p className="mt-1 font-display text-[clamp(2.1rem,6vw,3.4rem)] leading-none font-extrabold tracking-[-0.035em] text-white">
+                  {formatRupiah(activeShift.totals.totalSales)}
+                </p>
+              </div>
+
               <div className="mt-6 flex flex-col gap-2.5 sm:flex-row">
                 <Link
                   href="/shift/pos"
@@ -299,21 +308,18 @@ export default async function DashboardPage() {
         </section>
       ) : null}
 
-      <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-4">
         <StatCard
           label="Omzet hari ini"
-          value={activeShift ? "—" : formatRupiah(data.today.totalSales)}
+          value={formatRupiah(data.today.totalSales)}
+          className="col-span-2 sm:col-span-1"
           icon={<Coins className="size-4" />}
           accent="brand"
           hint={
-            activeShift ? (
-              "Tampil setelah shift ditutup"
-            ) : (
-              <span className="flex items-center gap-1">
-                <TrendingUp className="size-3 text-leaf" />
-                {data.today.totalTransactions} transaksi
-              </span>
-            )
+            <span className="flex items-center gap-1">
+              <TrendingUp className="size-3 text-leaf" />
+              {data.today.totalTransactions} transaksi
+            </span>
           }
         />
         <StatCard
@@ -326,7 +332,7 @@ export default async function DashboardPage() {
         <StatCard
           label="Omzet 7 hari"
           value={
-            activeShift || data.lastClosed?.incomplete
+            data.lastClosed?.incomplete
               ? "—"
               : formatRupiah(data.week.totalSales)
           }

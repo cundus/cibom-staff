@@ -382,20 +382,23 @@ test("catatan baru menahan penutupan sekali, lalu tetap bisa ditutup", async () 
   assert.equal(closed.status, 200, JSON.stringify(closed.body));
 });
 
-test("staf tidak melihat kas seharusnya sebelum shift ditutup", async () => {
+test("pendapatan tampil di beranda, tidak di layar tutup shift; kas seharusnya tetap rahasia", async () => {
   const shiftId = await openTogether();
   assert.equal((await sell(ani, shiftId, 2)).status, 201);
   assert.equal((await sell(budi, shiftId, 3)).status, 201);
   assert.equal((await spend(budi, shiftId, 2_000)).status, 201);
   // Omzet 25.000, kas seharusnya 23.000.
   const secret = /\b(25|23)\.?000\b/;
-  const paths = ["/dashboard", "/riwayat", "/shift/pos", "/shift/close", `/shifts/${shiftId}`];
+  const paths = ["/riwayat", "/shift/pos", "/shift/close", `/shifts/${shiftId}`];
   for (const [path, view] of await Promise.all(
     paths.map(async (path) => [path, await page(ani, path)] as const),
   )) {
     assert.equal(view.status, 200, path);
     assert.doesNotMatch(view.html, secret, path);
   }
+  const home = (await page(ani, "/dashboard")).html;
+  assert.match(home, /25\.000/, "pendapatan shift tampil di beranda");
+  assert.doesNotMatch(home, /\b23\.?000\b/, "kas seharusnya tidak ikut tampil");
   assert.match((await page(admin, `/shifts/${shiftId}`)).html, /25\.000/, "admin tetap melihat");
 
   assert.equal((await close(ani, shiftId, { closingCash: 22_000 })).status, 200);
