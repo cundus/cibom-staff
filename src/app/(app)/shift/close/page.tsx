@@ -12,6 +12,7 @@ import {
   hasSentOutletRequest,
   listOutletMaterials,
 } from "@/queries/outlet-requests";
+import { getShiftWages, listExtraWagePeople } from "@/queries/wages";
 import { CloseShiftForm } from "./close-shift-form";
 
 export const metadata: Metadata = {
@@ -22,11 +23,14 @@ export default async function CloseShiftPage() {
   const user = await requirePermission("shift:operate");
   const shift = await getActiveShift(user.id);
   if (!shift) redirect("/shift");
-  const [askAttendance, alreadySent, materials, categories] = await Promise.all([
+  const [askAttendance, alreadySent, materials, categories, wages, extraPeople] =
+    await Promise.all([
     needsAttendanceOut(shift.id, user.id),
     hasSentOutletRequest(shift.id),
     listOutletMaterials(),
     getCachedExpenseCategories(),
+    getShiftWages(shift.id),
+    listExtraWagePeople(shift.id),
   ]);
 
   return (
@@ -51,6 +55,8 @@ export default async function CloseShiftPage() {
           askAttendance={askAttendance}
           expenses={shift.expenses}
           expenseCategories={categories}
+          wages={wages}
+          extraWagePeople={extraPeople}
           showExpenseCreator={shift.members.length > 1}
           outletMaterials={
             alreadySent

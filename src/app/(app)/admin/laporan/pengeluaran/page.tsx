@@ -89,7 +89,7 @@ const columns: DataTableColumn<ExpenseRow>[] = [
           </p>
           {expense.limitReason ? (
             <p className="mt-0.5 text-xs text-[#8a6107]">
-              Alasan nominal besar: {expense.limitReason}
+              Alasan nominal: {expense.limitReason}
             </p>
           ) : null}
           {expense.status === "REJECTED" && expense.reviewNote ? (

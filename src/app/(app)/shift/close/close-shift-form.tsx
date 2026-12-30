@@ -15,6 +15,7 @@ import {
   toOutletRequestInput,
 } from "@/components/outlet-request-fields";
 import { ShiftExpenses } from "@/components/shift-expenses";
+import { ShiftWages } from "@/components/shift-wages";
 import { StockExcessConfirm } from "@/components/stock-excess-confirm";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/field";
@@ -23,6 +24,7 @@ import { MoneyInput } from "@/components/ui/money-input";
 import { apiRequest } from "@/lib/client-api";
 import { cn, formatRupiah } from "@/lib/format";
 import type { ExpenseCategoryOption, ShiftExpense } from "@/queries";
+import type { ExtraWagePerson, ShiftWage } from "@/queries/wages";
 import type { OutletMaterial } from "@/queries/outlet-requests";
 
 type StockCountItem = {
@@ -65,6 +67,8 @@ export function CloseShiftForm({
   stock,
   expenses,
   expenseCategories,
+  wages,
+  extraWagePeople,
   showExpenseCreator,
   outletMaterials,
 }: {
@@ -76,6 +80,9 @@ export function CloseShiftForm({
   stock: StockCountItem[];
   expenses: ShiftExpense[];
   expenseCategories: ExpenseCategoryOption[];
+  /** Uang harian orang di shift ini; wajib ditandai sebelum lanjut. */
+  wages: ShiftWage[];
+  extraWagePeople: ExtraWagePerson[];
   showExpenseCreator: boolean;
   /** Bahan pendukung yang bisa diminta; `null` bila gudang sudah mengirimnya. */
   outletMaterials: OutletMaterial[] | null;
@@ -111,6 +118,12 @@ export function CloseShiftForm({
   /** Daftar dan penanda isi shift ikut diperbarui, supaya tutup shift tidak ditahan. */
   function refreshExpenses() {
     setNoExpenses(false);
+    setError(null);
+    startRefresh(() => router.refresh());
+  }
+
+  /** Centang "tidak ada pengeluaran" tidak ikut hilang saat menandai upah. */
+  function refreshWages() {
     setError(null);
     startRefresh(() => router.refresh());
   }
@@ -177,6 +190,13 @@ export function CloseShiftForm({
   }
 
   function finishExpenses() {
+    const undecided = wages.filter((person) => person.status === "NONE");
+    if (undecided.length > 0) {
+      setError(
+        `Tandai dulu uang harian ${undecided.map((person) => person.name).join(", ")}.`,
+      );
+      return;
+    }
     if (expenseDraft) {
       setError(
         "Ada pengeluaran yang belum ditambahkan. Tekan Tambah pengeluaran, atau kosongkan isiannya.",
@@ -320,6 +340,13 @@ export function CloseShiftForm({
 
       {step === 1 ? (
         <>
+          <ShiftWages
+            shiftId={shiftId}
+            wages={wages}
+            extraPeople={extraWagePeople}
+            refreshing={refreshing}
+            onChanged={refreshWages}
+          />
           <ShiftExpenses
             expenses={expenses}
             shiftId={shiftId}

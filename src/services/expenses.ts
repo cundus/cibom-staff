@@ -14,6 +14,7 @@ import {
   type Permission,
   type Role,
 } from "@/lib/permissions";
+import { isWageCategoryName } from "@/lib/wages";
 import { expenseOverCash, isExpenseCategoryNameTaken } from "@/queries/expenses";
 import { isActiveShiftMember } from "@/queries/shifts";
 import {
@@ -109,6 +110,15 @@ export async function updateExpenseCategory(
       .limit(1);
     if (!existing) {
       throw new ServiceError("Kategori tidak ditemukan.", 404);
+    }
+    if (
+      isWageCategoryName(existing.name) &&
+      !(isWageCategoryName(input.name) && input.isActive)
+    ) {
+      throw new ServiceError(
+        "Kategori Uang harian dipakai otomatis saat tutup shift, jadi tidak bisa diganti nama atau dinonaktifkan.",
+        409,
+      );
     }
 
     const [category] = await onUniqueViolation(
@@ -299,6 +309,27 @@ export async function reopenExpenseReview(
         "Pengeluaran ini sudah dibatalkan, bukan keputusan review.",
         409,
       );
+    }
+
+    if (expense.wagePersonId && expense.wageDate) {
+      const [taken] = await tx
+        .select({ id: shiftExpenses.id })
+        .from(shiftExpenses)
+        .where(
+          and(
+            eq(shiftExpenses.wagePersonId, expense.wagePersonId),
+            eq(shiftExpenses.wageDate, expense.wageDate),
+            inArray(shiftExpenses.status, ["PENDING", "APPROVED"]),
+            ne(shiftExpenses.id, id),
+          ),
+        )
+        .limit(1);
+      if (taken) {
+        throw new ServiceError(
+          "Uang harian orang ini untuk hari itu sudah tercatat di tempat lain.",
+          409,
+        );
+      }
     }
 
     const reopenedAt = new Date();

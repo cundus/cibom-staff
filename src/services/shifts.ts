@@ -32,9 +32,11 @@ import type {
   shiftExpenseSchema,
   shiftReopenSchema,
 } from "@/lib/validation";
+import { isWageCategoryName, looksLikeDailyWage } from "@/lib/wages";
 import { getActiveExpenseCategory } from "@/queries/expenses";
 import { shiftIncomplete } from "@/queries/shared";
 import { getShiftTotals, lockOpenShift } from "@/queries/shifts";
+import { getShiftWages } from "@/queries/wages";
 import { cancelStockAllocationTx } from "./allocations";
 import { AUDIT_ACTIONS, AUDIT_ENTITY_TYPES, recordAudit, requireReversalReason } from "./audit";
 import { assertProductsAllowedForBusinessUnit } from "./business-unit-products";
@@ -529,6 +531,16 @@ export async function closeShift(
         "Ada catatan baru di shift ini sejak layar ini dibuka. Angka sudah diperbarui. Cek ulang uang dan sisa barang, lalu tekan Tutup shift lagi.",
         409,
         { activityKey: "Catatan shift berubah" },
+      );
+    }
+    const undecided = (await getShiftWages(shiftId, tx)).filter(
+      (person) => person.status === "NONE" && person.rate !== null,
+    );
+    if (undecided.length > 0) {
+      throw new ServiceError(
+        `Uang harian ${undecided.map((person) => person.name).join(", ")} belum ditandai. Muat ulang halaman, lalu pilih Sudah diambil atau Tidak diambil.`,
+        409,
+        { wages: "Uang harian belum ditandai" },
       );
     }
 
@@ -1196,6 +1208,17 @@ export async function addShiftExpense(
       throw new ServiceError("Kategori tidak tersedia. Muat ulang halaman.", 400, {
         categoryId: "Pilih kategori lain",
       });
+    }
+
+    if (
+      isWageCategoryName(category.name) ||
+      looksLikeDailyWage(input.description)
+    ) {
+      throw new ServiceError(
+        "Uang harian dicatat per nama di layar Tutup shift, supaya tidak tercatat dua kali.",
+        400,
+        { categoryId: "Uang harian dicatat per nama di layar Tutup shift." },
+      );
     }
 
     const receiptPhotoKey = input.receiptPhotoKey ?? null;

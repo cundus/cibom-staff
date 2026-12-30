@@ -1170,6 +1170,86 @@ export const expenseCategories = pgTable(
   ],
 );
 
+/**
+ * Orang yang menerima uang harian: akun staff, atau nama tanpa akun aplikasi.
+ * Nama akun mengikuti `users`; `name` dipakai bila akunnya tidak ada.
+ */
+export const wagePeople = pgTable(
+  "wage_people",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    name: text("name").notNull(),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("wage_people_user_unique").on(table.userId),
+    uniqueIndex("wage_people_name_unique")
+      .on(sql`lower(${table.name})`)
+      .where(sql`${table.userId} is null`),
+  ],
+);
+
+/**
+ * Tarif per orang sejak `startDate`. Yang berlaku pada suatu hari adalah tarif
+ * terakhir yang sudah mulai, jadi kenaikan tidak mengubah hitungan lama.
+ */
+export const wageRates = pgTable(
+  "wage_rates",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    personId: uuid("person_id")
+      .notNull()
+      .references(() => wagePeople.id, { onDelete: "cascade" }),
+    dailyAmount: integer("daily_amount").notNull(),
+    monthlyAmount: integer("monthly_amount").notNull(),
+    /** `YYYY-MM-DD` (Asia/Jakarta). */
+    startDate: text("start_date").notNull(),
+    createdById: uuid("created_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("wage_rates_person_start_unique").on(
+      table.personId,
+      table.startDate,
+    ),
+    check(
+      "wage_rates_not_negative",
+      sql`${table.dailyAmount} >= 0 and ${table.monthlyAmount} >= 0`,
+    ),
+  ],
+);
+
+/** Staff menyatakan uang harian seseorang memang tidak diambil hari itu. */
+export const wageSkips = pgTable(
+  "wage_skips",
+  {
+    personId: uuid("person_id")
+      .notNull()
+      .references(() => wagePeople.id, { onDelete: "cascade" }),
+    workDate: text("work_date").notNull(),
+    shiftId: uuid("shift_id")
+      .notNull()
+      .references(() => shifts.id, { onDelete: "cascade" }),
+    createdById: uuid("created_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.personId, table.workDate] })],
+);
+
 export const shiftExpenses = pgTable(
   "shift_expenses",
   {
@@ -1217,11 +1297,27 @@ export const shiftExpenses = pgTable(
       onDelete: "set null",
     }),
     cancelReason: text("cancel_reason"),
+    /** Terisi hanya untuk uang harian: penerima, hari kerja, dan tarifnya. */
+    wagePersonId: uuid("wage_person_id").references(() => wagePeople.id, {
+      onDelete: "restrict",
+    }),
+    wageDate: text("wage_date"),
+    wageRate: integer("wage_rate"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
   },
   (table) => [
+    /** Satu orang hanya menerima uang harian sekali sehari, di cabang mana pun. */
+    uniqueIndex("shift_expenses_wage_once_per_day")
+      .on(table.wagePersonId, table.wageDate)
+      .where(
+        sql`${table.wagePersonId} is not null and ${table.status} in ('PENDING', 'APPROVED')`,
+      ),
+    check(
+      "shift_expenses_wage_consistent",
+      sql`(${table.wagePersonId} is null) = (${table.wageDate} is null)`,
+    ),
     index("shift_expenses_shift_idx").on(table.shiftId),
     index("shift_expenses_created_at_idx").on(table.createdAt),
     index("shift_expenses_category_idx").on(table.categoryId),

@@ -15,6 +15,7 @@ export * from "./products";
 export * from "./staff";
 export * from "./staff-registrations";
 export * from "./employees";
+export * from "./wages";
 export * from "./shifts";
 export * from "./shift-members";
 export * from "./expenses";

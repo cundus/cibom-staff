@@ -17,6 +17,7 @@ import {
 } from "@/lib/expense-rules";
 import { formatRupiah, formatTime } from "@/lib/format";
 import { isConsumableExpenseCategoryName } from "@/lib/inventory";
+import { isWageCategoryName } from "@/lib/wages";
 import { cn } from "@/lib/utils";
 import type { ExpenseCategoryOption, ShiftExpense } from "@/queries";
 
@@ -30,7 +31,7 @@ const STATUS_BADGE = {
 export function ShiftExpenses({
   expenses,
   shiftId,
-  categories,
+  categories: allCategories,
   onAdded,
   onCancelled,
   showCreator = false,
@@ -79,6 +80,10 @@ export function ShiftExpenses({
   );
   const total = countedExpenses.reduce((sum, expense) => sum + expense.amount, 0);
   const pending = expenses.filter((expense) => expense.status === "PENDING").length;
+  // Uang harian hanya lewat daftar nama di layar Tutup shift.
+  const categories = allCategories?.filter(
+    (category) => !isWageCategoryName(category.name),
+  );
   const canAdd = Boolean(shiftId && onAdded && categories);
 
   const selectedCategory = categories?.find((c) => c.id === categoryId);
@@ -224,7 +229,7 @@ export function ShiftExpenses({
                   ) : null}
                   {expense.limitReason ? (
                     <p className="mt-1 text-xs text-[#8a6107]">
-                      Alasan nominal besar: {expense.limitReason}
+                      Alasan nominal: {expense.limitReason}
                     </p>
                   ) : null}
                   {expense.status === "REJECTED" && expense.reviewNote ? (
@@ -287,7 +292,8 @@ export function ShiftExpenses({
           <p className="text-xs text-muted-foreground">
             Catat uang keluar dari kas, misalnya untuk beli es atau plastik.
             Pengeluaran mengurangi kas di laci, lalu diperiksa admin. Kalau
-            ditolak, nominalnya harus tetap disetor.
+            ditolak, nominalnya harus tetap disetor. Uang harian ditandai per
+            nama saat tutup shift, jangan ditulis di sini.
           </p>
           {countedExpenses.length >= REPEAT_EXPENSE_SHIFT_THRESHOLD - 1 ? (
             <p className="flex items-start gap-2 rounded-xl bg-sun-soft px-3 py-2 text-sm text-[#8a6107]">

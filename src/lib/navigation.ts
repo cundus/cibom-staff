@@ -16,6 +16,7 @@ import {
   CookingPot,
   CreditCard,
   Factory,
+  HandCoins,
   HandPlatter,
   Handshake,
   History,
@@ -462,6 +463,12 @@ export const navGroups: NavGroup[] = [
         href: "/admin/karyawan",
         label: "Data karyawan",
         icon: IdCard,
+        roles: ["OWNER"],
+      },
+      {
+        href: "/admin/uang-harian",
+        label: "Uang harian & gaji",
+        icon: HandCoins,
         roles: ["OWNER"],
       },
       {

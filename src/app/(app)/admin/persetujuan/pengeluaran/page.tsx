@@ -118,7 +118,7 @@ function baseColumns(): DataTableColumn<Row>[] {
             ) : null}
             {row.limitReason ? (
               <p className="mt-0.5 text-xs text-[#8a6107]">
-                Alasan nominal besar: “{row.limitReason}”
+                Alasan nominal: “{row.limitReason}”
               </p>
             ) : null}
             {row.reviewNote ? (

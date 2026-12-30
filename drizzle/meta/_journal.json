@@ -393,6 +393,13 @@
       "when": 1798607423088,
       "tag": "0055_kategori_pengeluaran",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1798617524587,
+      "tag": "0056_uang_harian",
+      "breakpoints": true
     }
   ]
 }

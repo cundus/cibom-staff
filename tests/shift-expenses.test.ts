@@ -183,7 +183,7 @@ test("pengeluaran melebihi uang laci harus dipastikan dan tidak bisa disetujui m
     await pool.query("INSERT INTO transactions (shift_id, staff_id, branch_id, invoice_number, payment_method, total, cash_received) VALUES ($1, $2, $3, $4, 'CASH', 397000, 397000)", [shiftId, staffId, branchId, randomUUID()]);
     await pool.query("INSERT INTO transactions (shift_id, staff_id, branch_id, invoice_number, payment_method, total, split_cash_amount, cash_received, qris_status) VALUES ($1, $2, $3, $4, 'QRIS', 500000, 20000, 500000, 'PENDING')", [shiftId, staffId, branchId, randomUUID()]);
     const add = (amount: number, extra = {}) =>
-      call(staffId, `/api/shifts/${shiftId}/expenses`, { categoryId, description: "Harian", amount, ...extra });
+      call(staffId, `/api/shifts/${shiftId}/expenses`, { categoryId, description: "Beli tabung gas", amount, ...extra });
     const idOf = async (response: Response) => (await response.json()).expense.id as string;
     const bulk = async (ids: string[], decision: string) =>
       (await (await call(adminId, "/api/admin/expenses/bulk", { ids, decision, note: "Tes" })).json()) as { succeeded: string[]; failed: unknown[] };
