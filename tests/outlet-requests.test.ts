@@ -400,6 +400,7 @@ test("permintaan gerobak dari tutup shift sampai barang diterima", async (t) => 
     const wanted = async () =>
       (await listRequestedProducts()).filter((row) => row.id === fourth.id);
     assert.equal((await wanted())[0].items[0].qty, 20);
+    assert.equal((await wanted())[0].requestedByName, staff.name);
     const lastHandover = await writeHandover(branch.id, 5);
     assert.equal((await wanted()).length, 0, "hilang setelah dicatat dapur");
     // Permintaan dari tutup shift berlaku untuk hari jualan berikutnya.

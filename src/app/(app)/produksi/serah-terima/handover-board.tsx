@@ -321,6 +321,14 @@ export function HandoverBoard({
                 <p className="mt-0.5 text-sm text-muted-foreground">
                   Untuk {formatDate(`${request.neededDate}T12:00:00+07:00`)}
                 </p>
+                <p className="mt-0.5 text-sm text-muted-foreground">
+                  Dibuat oleh{" "}
+                  <span className="font-semibold text-ink">
+                    {request.requestedByName ?? "akun lama"}
+                  </span>
+                  , {formatDate(request.createdAt, { year: undefined })}{" "}
+                  {formatTime(request.createdAt)}
+                </p>
                 <div className="mt-2">
                   <HandoverItems items={request.items} />
                 </div>

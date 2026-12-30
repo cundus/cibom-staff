@@ -393,9 +393,12 @@ export async function listRequestedProducts() {
       branchName: branches.name,
       neededDate: outletRequests.neededDate,
       note: outletRequests.note,
+      createdAt: outletRequests.createdAt,
+      requestedByName: outletRequestedBy.name,
     })
     .from(outletRequests)
     .innerJoin(branches, eq(branches.id, outletRequests.branchId))
+    .leftJoin(outletRequestedBy, eq(outletRequestedBy.id, outletRequests.requestedById))
     .where(
       and(
         inArray(outletRequests.status, ["PENDING", "SENT"]),
@@ -414,6 +417,7 @@ export async function listRequestedProducts() {
   return rows
     .map((row) => ({
       ...row,
+      createdAt: row.createdAt.toISOString(),
       items: items.flatMap((item) =>
         item.requestId === row.id && item.productId
           ? [
