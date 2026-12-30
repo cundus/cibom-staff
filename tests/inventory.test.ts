@@ -8,6 +8,8 @@ import {
   computeConsumablesBenchmark,
   computeMovingAverageCostCents,
   computeProductMovingAverageHpp,
+  countedStockText,
+  formatPackQty,
   formatStockQty,
   formatUnitCostCents,
   generateBatchCode,
@@ -17,12 +19,14 @@ import {
   isLowStock,
   isRawMaterialComplete,
   isWeighedOnPurchase,
+  parseCountedStock,
   parsePurchaseQty,
   purchasePriceRise,
   purchaseUnitPrice,
   replayAverageCostCents,
   splitUsageQty,
   toUsageQty,
+  unitContentLabel,
   movementTypeLabel,
   parseRupiahToCents,
   planFifoDeduction,
@@ -202,6 +206,36 @@ test("rawMaterialUpdateSchema mewajibkan isActive boolean", () => {
     true,
   );
   assert.equal(rawMaterialUpdateSchema.safeParse(base).success, false);
+});
+
+test("stock opname: hitungan pak + sisa lembar jadi satuan hitung", () => {
+  assert.equal(parseCountedStock("12", "30", 84), 1038);
+  assert.equal(parseCountedStock("12", "", 84), 1008);
+  assert.equal(parseCountedStock("", "30", 84), 30);
+  assert.equal(parseCountedStock("0", "", 84), 0, "stok habis boleh nol");
+  assert.equal(parseCountedStock("2,5", "", 1000), 2500);
+  assert.equal(parseCountedStock("0", "1.500", 1000), 1500);
+  assert.equal(parseCountedStock("", "", 84), null, "belum dihitung");
+  assert.equal(parseCountedStock("2,5", "", 97), null, "bukan lembar utuh");
+  assert.equal(parseCountedStock("1.000", "", 84), null, "seribu atau satu?");
+  assert.equal(parseCountedStock("-1", "", 84), null);
+  assert.equal(parseCountedStock("1", "-5", 84), null);
+  assert.deepEqual(countedStockText(200, 84), { packs: "2", loose: "32" });
+  assert.deepEqual(countedStockText(275_000, 1000), { packs: "275", loose: "" });
+  assert.deepEqual(countedStockText(-448, 64), { packs: "", loose: "" });
+  assert.deepEqual(countedStockText(3, 1), { packs: "3", loose: "" });
+  const pak = { purchaseUnit: "pak", usageUnit: "lembar", conversionFactor: 84 };
+  assert.equal(formatPackQty(-2016, pak), "-24 pak");
+  assert.equal(formatPackQty(1038, pak), "12 pak 30 lembar");
+  assert.equal(formatPackQty(42, pak), "42 lembar", "bukan 0,5 pak");
+  assert.equal(formatPackQty(-100, pak), "-1 pak 16 lembar");
+  assert.equal(formatPackQty(0, pak), "0 pak");
+  const kg = { purchaseUnit: "kg", usageUnit: "gram", conversionFactor: 1000 };
+  assert.equal(formatPackQty(-13_300, kg), "-13,3 kg");
+  assert.equal(formatPackQty(1450, { ...kg, purchaseUnit: "liter", conversionFactor: 950 }), "1 liter 500 gram");
+  assert.equal(formatPackQty(-1, { purchaseUnit: "tabung", usageUnit: "tabung", conversionFactor: 1 }), "-1 tabung");
+  assert.equal(unitContentLabel({ purchaseUnit: "pak", usageUnit: "lembar", conversionFactor: 84 }), "1 pak = 84 lembar");
+  assert.equal(unitContentLabel({ purchaseUnit: "tabung", usageUnit: "tabung", conversionFactor: 1 }), null);
 });
 
 test("rawMaterialAdjustSchema: stok >= 0 & alasan minimal 5 karakter", () => {

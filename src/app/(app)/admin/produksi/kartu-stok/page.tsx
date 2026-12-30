@@ -44,6 +44,7 @@ import {
   jakartaDateKey,
 } from "@/lib/format";
 import {
+  formatPackQty,
   formatUnitCostCents,
   MOVEMENT_TYPE_LABELS,
   movementTypeLabel,
@@ -410,16 +411,21 @@ export default async function RawMaterialStockCardPage({
                         }`}
                       >
                         {positive ? "+" : ""}
-                        {formatNumber(movement.qtyDelta)}{" "}
-                        <span className="text-xs font-normal text-muted-foreground">
-                          {movement.usageUnit}
-                        </span>
+                        {formatPackQty(movement.qtyDelta, movement)}
+                        {movement.conversionFactor > 1 ? (
+                          <span className="block text-xs font-normal text-muted-foreground">
+                            {formatNumber(movement.qtyDelta)} {movement.usageUnit}
+                          </span>
+                        ) : null}
                       </TableCell>
                       <TableCell className="px-3 py-3 text-right font-semibold text-ink">
-                        {formatNumber(movement.balanceAfter)}{" "}
-                        <span className="text-xs font-normal text-muted-foreground">
-                          {movement.usageUnit}
-                        </span>
+                        {formatPackQty(movement.balanceAfter, movement)}
+                        {movement.conversionFactor > 1 ? (
+                          <span className="block text-xs font-normal text-muted-foreground">
+                            {formatNumber(movement.balanceAfter)}{" "}
+                            {movement.usageUnit}
+                          </span>
+                        ) : null}
                       </TableCell>
                       {canViewCosts ? (
                         <TableCell className="hidden px-3 py-3 text-right text-xs text-muted-foreground lg:table-cell">

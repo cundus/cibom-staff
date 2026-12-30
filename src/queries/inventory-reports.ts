@@ -64,6 +64,8 @@ export type RawMaterialMovementRow = {
   rawMaterialId: string;
   rawMaterialName: string;
   usageUnit: string;
+  purchaseUnit: string;
+  conversionFactor: number;
   businessUnitName: string | null;
   type: RawMaterialMovementType;
   location: StockLocation;
@@ -136,6 +138,8 @@ export async function listRawMaterialMovements(
         rawMaterialId: rawMaterialMovements.rawMaterialId,
         rawMaterialName: rawMaterials.name,
         usageUnit: rawMaterials.usageUnit,
+        purchaseUnit: rawMaterials.purchaseUnit,
+        conversionFactor: rawMaterials.conversionFactor,
         businessUnitName: businessUnits.name,
         type: rawMaterialMovements.type,
         location: rawMaterialMovements.location,

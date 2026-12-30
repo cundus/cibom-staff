@@ -234,6 +234,70 @@ export function outletQtyText(usageQty: number, factor: number): string {
     : String(Math.floor(usageQty / factor));
 }
 
+/** Keterangan isi, mis. `1 pak = 84 lembar`; `null` bila satuannya sama. */
+export function unitContentLabel(material: {
+  purchaseUnit: string;
+  usageUnit: string;
+  conversionFactor: number;
+}): string | null {
+  return material.conversionFactor > 1
+    ? `1 ${material.purchaseUnit} = ${formatNumber(material.conversionFactor)} ${material.usageUnit}`
+    : null;
+}
+
+/**
+ * Jumlah stok dalam satuan beli, seperti cara menghitungnya di gudang:
+ * `-24 pak`, `12 pak 30 lembar`. Timbangan memakai desimal: `2,5 kg`.
+ */
+export function formatPackQty(
+  usageQty: number,
+  material: { purchaseUnit: string; usageUnit: string; conversionFactor: number },
+): string {
+  const { purchaseUnit, usageUnit, conversionFactor: factor } = material;
+  if (factor <= 1) return `${formatNumber(usageQty)} ${usageUnit}`;
+  const { qty, inPurchaseUnit } = splitUsageQty(usageQty, factor);
+  if (inPurchaseUnit && (Number.isInteger(qty) || usageUnit === "gram")) {
+    return `${formatDecimal(qty)} ${purchaseUnit}`;
+  }
+  const absolute = Math.abs(usageQty);
+  const packs = Math.floor(absolute / factor);
+  const loose = `${formatNumber(absolute % factor)} ${usageUnit}`;
+  return `${usageQty < 0 ? "-" : ""}${packs > 0 ? `${formatNumber(packs)} ${purchaseUnit} ` : ""}${loose}`;
+}
+
+/** Isi awal stock opname: satuan beli utuh dan sisanya, mis. 200 → 2 pak + 32. */
+export function countedStockText(usageQty: number, conversionFactor: number) {
+  // Stok minus dikosongkan supaya dihitung dulu.
+  if (usageQty < 0) return { packs: "", loose: "" };
+  const loose = usageQty % conversionFactor;
+  return {
+    packs: String(Math.floor(usageQty / conversionFactor)),
+    loose: loose > 0 ? String(loose) : "",
+  };
+}
+
+/**
+ * Gabungkan hitungan satuan beli + sisa eceran menjadi satuan hitung. `null`
+ * bila keduanya kosong atau salah tulis. `1.000` pada satuan beli ditolak
+ * karena bisa berarti seribu atau satu; desimal ditulis dengan koma.
+ */
+export function parseCountedStock(
+  packs: string,
+  loose: string,
+  conversionFactor: number,
+): number | null {
+  const packText = packs.trim();
+  const looseText = loose.trim();
+  if (packText === "" && looseText === "") return null;
+  if (/^[1-9]\d{0,2}(\.\d{3})+$/.test(packText)) return null;
+  const packQty = packText === "" ? 0 : parseOutletQty(packText, conversionFactor);
+  const looseQty =
+    looseText === "" || /^0+$/.test(looseText)
+      ? 0
+      : parseUsageInput(looseText, "base");
+  return packQty === null || looseQty === null ? null : packQty + looseQty;
+}
+
 /** Semua tipe mutasi stok bahan baku (P07 — kartu stok). */
 export const RAW_MATERIAL_MOVEMENT_TYPES = [
   "PURCHASE",
