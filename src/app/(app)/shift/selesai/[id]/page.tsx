@@ -137,8 +137,13 @@ export default async function ShiftReportPage({
 
       <section className="px-4 pt-3">
         <h2 className="font-display text-base leading-tight font-bold">
-          Uang tunai
+          Uang hari ini
         </h2>
+        <Line
+          label="Penjualan QRIS (masuk rekening)"
+          value={formatRupiah(closingSales.qris)}
+          className="mb-1 border-b border-[#d8c5b4] pb-1.5"
+        />
         {shift.openingCash > 0 ? (
           <Line label="Modal awal" value={formatRupiah(shift.openingCash)} />
         ) : null}

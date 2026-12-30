@@ -402,7 +402,8 @@ test("omzet dan kas tampil di kasir, tidak di layar tutup shift", async () => {
   assert.match(cashier, /23\.000/, "kas berjalan tampil di kasir");
   const home = (await page(ani, "/dashboard")).html;
   assert.match(home, /25\.000/, "pendapatan shift tampil di beranda");
-  assert.doesNotMatch(home, /\b23\.?000\b/, "kas seharusnya tidak ikut tampil");
+  assert.match(home, /23\.000/, "kas berjalan tampil di beranda");
+  assert.match(home, />QRIS</, "QRIS tampil di beranda");
   assert.match((await page(admin, `/shifts/${shiftId}`)).html, /25\.000/, "admin tetap melihat");
 
   assert.equal((await close(ani, shiftId, { closingCash: 22_000 })).status, 200);
@@ -410,6 +411,7 @@ test("omzet dan kas tampil di kasir, tidak di layar tutup shift", async () => {
   assert.equal(report.status, 200);
   assert.match(report.html, /Uang kurang/);
   assert.match(report.html, /25\.000/, "total omzet");
+  assert.match(report.html, /Penjualan QRIS/);
   assert.match(report.html, /23\.000/, "tunai yang harus ada");
   assert.match(report.html, /22\.000/, "tunai yang dihitung");
   assert.equal((await close(ani, shiftId, { closingCash: 23_000 })).status, 409, "tidak bisa diganti");

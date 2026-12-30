@@ -134,6 +134,32 @@ export default async function DashboardPage() {
                 <p className="mt-1 font-display text-[clamp(2.1rem,6vw,3.4rem)] leading-none font-extrabold tracking-[-0.035em] text-white">
                   {formatRupiah(activeShift.totals.totalSales)}
                 </p>
+                <dl className="mt-4 grid max-w-sm grid-cols-2 gap-3">
+                  {[
+                    {
+                      label: "Kas",
+                      value: activeShift.expectedCash,
+                      hint: "Tunai dikurangi pengeluaran",
+                    },
+                    {
+                      label: "QRIS",
+                      value: activeShift.totals.totalQrisSales,
+                      hint: "Masuk rekening",
+                    },
+                  ].map((item) => (
+                    <div key={item.label}>
+                      <dt className="text-xs font-medium text-white/60">
+                        {item.label}
+                      </dt>
+                      <dd className="mt-0.5 font-display text-xl leading-tight font-bold text-white">
+                        {formatRupiah(item.value)}
+                      </dd>
+                      <dd className="mt-0.5 text-xs text-white/60">
+                        {item.hint}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
               </div>
 
               <div className="mt-6 flex flex-col gap-2.5 sm:flex-row">

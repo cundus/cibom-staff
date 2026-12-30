@@ -106,6 +106,8 @@ test("expenses persist, enforce ownership and update the final shift cash", asyn
     for (const method of ["CASH", "QRIS"]) {
       await pool.query("INSERT INTO transactions (shift_id, staff_id, branch_id, invoice_number, payment_method, total, cash_received, qris_status) VALUES ($1, $2, $3, $4, $5, 50000, 50000, $6)", [shiftId, staffId, branchId, randomUUID(), method, method === "QRIS" ? "PENDING" : null]);
     }
+    const home = (await (await fetch(`${base}/dashboard`, { headers: { Cookie: owner } })).text()).replaceAll("&nbsp;", " ").replaceAll("\u00a0", " ").replaceAll("<!-- -->", "");
+    assert.match(home, />QRIS<\/dt><dd[^>]*>Rp 50\.000</, "QRIS di beranda");
     const response = await post("close", { closingCash: 120_000 }, owner);
     assert.equal(response.status, 200);
     const closed = await response.json();
@@ -138,6 +140,7 @@ test("expenses persist, enforce ownership and update the final shift cash", asyn
     const report = (await (await fetch(`${base}/shift/selesai/${shiftId}`, { headers: { Cookie: owner } })).text()).replaceAll("&nbsp;", " ").replaceAll("\u00a0", " ").replaceAll("<!-- -->", "");
     assert.ok(report.includes("125.000"), "uang yang harus ada tidak berubah");
     assert.ok(!report.includes("130.000"));
+    assert.match(report, /Penjualan QRIS \(masuk rekening\)<\/span><span[^>]*>Rp 50\.000</);
     assert.ok(report.includes("ditolak admin setelah shift ditutup"));
     assert.equal((await fetch(`${base}/api/admin/shifts/${shiftId}/settlement`, {
       method: "PATCH",
