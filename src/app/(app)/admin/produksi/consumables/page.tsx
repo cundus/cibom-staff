@@ -39,7 +39,7 @@ import { getConsumablesReport } from "@/queries/inventory-reports";
 import { getCachedBusinessUnits } from "@/queries/master-cache";
 
 export const metadata: Metadata = {
-  title: "Biaya consumables",
+  title: "Biaya per pcs",
 };
 
 const PATHNAME = "/admin/produksi/consumables";
@@ -81,8 +81,8 @@ export default async function ConsumablesReportPage({
   return (
     <div className="space-y-5 animate-fade-up sm:space-y-6">
       <PageHeader
-        eyebrow="Pantau"
-        title="Biaya consumables per pcs"
+        eyebrow="Keuangan"
+        title="Biaya per pcs"
         description="Biaya bahan pendukung & kemasan (minyak goreng, bumbu, plastik, gas, kemasan) dibandingkan pcs terjual tiap cabang, dengan benchmark rata-rata seluruh cabang untuk mendeteksi pemborosan."
       />
 
@@ -283,7 +283,7 @@ export default async function ConsumablesReportPage({
                 <TableHead className="px-4 py-3">Cabang</TableHead>
                 <TableHead className="px-3 py-3 text-right">Pcs terjual</TableHead>
                 <TableHead className="px-3 py-3 text-right">
-                  Biaya consumables
+                  Biaya barang pendukung
                 </TableHead>
                 <TableHead className="px-3 py-3 text-right">Biaya / pcs</TableHead>
                 <TableHead className="px-3 py-3 text-right">

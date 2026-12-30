@@ -22,6 +22,7 @@ import { requirePermission } from "@/lib/auth";
 import type { RawSearchParams } from "@/lib/data-table";
 import { formatNumber, formatRupiah } from "@/lib/format";
 import { periodLabel } from "@/lib/period";
+import { hasPermission, type Permission } from "@/lib/permissions";
 import { parseReportFilters } from "@/lib/report-filters";
 import { cn } from "@/lib/utils";
 import {
@@ -228,6 +229,7 @@ function BranchTable({
 }
 
 type DetailItem = { label: string; amount: number };
+type Source = { label: string; href: string };
 
 /** Satu baris rincian; bila punya isi, barisnya bisa dibuka. */
 function Line({
@@ -237,6 +239,7 @@ function Line({
   amount,
   items = [],
   children,
+  sources = [],
   indent = false,
   strong = false,
   profit = false,
@@ -249,11 +252,13 @@ function Line({
   items?: DetailItem[];
   /** Isi khusus pengganti `items`. */
   children?: ReactNode;
+  /** Halaman asal datanya, ditautkan saat baris dibuka. */
+  sources?: Source[];
   indent?: boolean;
   strong?: boolean;
   profit?: boolean;
 }) {
-  const expandable = Boolean(children) || items.length > 0;
+  const expandable = Boolean(children) || items.length > 0 || sources.length > 0;
   const row = (
     <>
       <span className={cn("min-w-0 flex-1 text-ink", strong && "font-bold")}>
@@ -295,7 +300,7 @@ function Line({
       >
         {row}
       </summary>
-      {children ?? (
+      {children ?? (items.length > 0 ? (
         <ul className="bg-canvas/60 py-1.5 pr-4 pl-14 text-sm sm:pr-5 sm:pl-16">
           {items.map((item, index) => (
             <li key={index} className="flex justify-between gap-4 py-1.5">
@@ -304,7 +309,21 @@ function Line({
             </li>
           ))}
         </ul>
-      )}
+      ) : null)}
+      {sources.length > 0 ? (
+        <p className="flex flex-wrap items-center gap-x-4 bg-canvas/60 pr-4 pb-1.5 pl-14 text-sm sm:pr-5 sm:pl-16">
+          {sources.map((source) => (
+            <Link
+              key={source.href}
+              href={source.href}
+              className="inline-flex min-h-11 items-center gap-1 font-semibold text-brand-dark hover:underline"
+            >
+              {source.label}
+              <ChevronRight className="size-4" />
+            </Link>
+          ))}
+        </p>
+      ) : null}
     </details>
   );
 }
@@ -355,11 +374,40 @@ async function ProfitLossDetail({
   filters,
   summary,
   title,
+  can,
 }: {
   filters: FinanceFilters;
   summary: ProfitLossSummary;
   title: string;
+  can: (permission: Permission) => boolean;
 }) {
+  const query = new URLSearchParams({ from: filters.fromKey, to: filters.toKey });
+  if (filters.businessUnitId) query.set("businessUnitId", filters.businessUnitId);
+  if (filters.branchId) query.set("branchId", filters.branchId);
+  const link = (permission: Permission, label: string, href: string): Source[] =>
+    can(permission) ? [{ label, href }] : [];
+  const report = (label: string, path: string) =>
+    link("reports:view", label, `/admin/laporan/${path}?${query}`);
+  const ledger = link("finance:view", "Buku kas umum", `${PATHNAME}/buku-kas?${query}`);
+  const verified = new URLSearchParams({ status: "terverifikasi" });
+  if (filters.branchId) verified.set("q", title);
+  const settlements = link(
+    "approvals:manage",
+    "Terima setoran",
+    `/admin/persetujuan/setoran?${verified}`,
+  );
+  const categorySources = (category: ProfitLossSummary["expenseCategories"][number]) => {
+    if (category.categoryName === OUTLET_SUPPLY_LABEL) {
+      return link("inventory:manage", "Permintaan gerobak", "/admin/produksi/permintaan-gerobak?tab=riwayat");
+    }
+    if (category.categoryName === KITCHEN_SUPPLY_LABEL) {
+      return link("production:view", "Barang dipakai dapur", "/produksi/permintaan");
+    }
+    return [
+      ...(category.source !== "GENERAL" ? report("Laporan pengeluaran", "pengeluaran") : []),
+      ...(category.source !== "SHIFT" ? ledger : []),
+    ];
+  };
   const [payments, notes] = await Promise.all([
     getPaymentMethodBreakdown(filters),
     filters.branchId
@@ -390,7 +438,12 @@ async function ProfitLossDetail({
           <span>{periodLabel(filters.fromKey, filters.toKey)}</span>
           <span className="text-right">{title}</span>
         </h2>
-        <Line label="Uang penjualan" term="Omzet" amount={summary.omzet} />
+        <Line
+          label="Uang penjualan"
+          term="Omzet"
+          amount={summary.omzet}
+          sources={[...report("Transaksi", "transaksi"), ...report("Pembayaran", "pembayaran")]}
+        />
         {payments
           .filter((payment) => payment.grossAmount !== 0)
           .map((payment) => (
@@ -401,6 +454,10 @@ async function ProfitLossDetail({
           label="Modal barang yang terjual"
           term="HPP"
           amount={summary.totalHpp}
+          sources={[
+            ...report("Produk terjual", "produk"),
+            ...link("master:manage", "Harga modal di Produk", "/admin/produk"),
+          ]}
           items={summary.products.map((product) => ({
             label: `${product.productName} · ${formatNumber(product.qtySold)} terjual`,
             amount: product.totalHpp,
@@ -415,6 +472,7 @@ async function ProfitLossDetail({
             label={category.categoryName}
             amount={category.amount}
             items={categoryItems(category.categoryName)}
+            sources={categorySources(category)}
           >
             {suppliesOf(category.categoryName).length > 0 ? (
               <SupplyTable
@@ -424,12 +482,13 @@ async function ProfitLossDetail({
             ) : null}
           </Line>
         ))}
-        <Line sign="−" indent label="Biaya QRIS & aplikasi" amount={summary.paymentFees} />
+        <Line sign="−" indent label="Biaya QRIS & aplikasi" amount={summary.paymentFees} sources={link("master:manage", "Metode pembayaran", "/admin/metode-pembayaran")} />
         <Line
           sign="−"
           indent
           label="Uang laci kurang"
           amount={summary.cashShortage}
+          sources={settlements}
           items={notes?.shortages.map((row) => ({
             label: `${dayFormat.format(row.at)} · ${row.staffName}`,
             amount: row.amount,
@@ -440,6 +499,7 @@ async function ProfitLossDetail({
           indent
           label="Barang rusak"
           amount={summary.wasteCost}
+          sources={report("Stok & sisa", "stok")}
           items={notes?.stock
             .filter((row) => row.wasteQty !== 0)
             .map((row) => ({
@@ -452,6 +512,7 @@ async function ProfitLossDetail({
           indent
           label="Barang hilang"
           amount={summary.missingStockCost}
+          sources={report("Stok & sisa", "stok")}
           items={notes?.stock
             .filter((row) => row.qty !== 0)
             .map((row) => ({
@@ -460,16 +521,18 @@ async function ProfitLossDetail({
             }))}
         />
         {summary.otherIncome !== 0 ? (
-          <Line sign="+" indent label="Pemasukan lain" amount={summary.otherIncome} />
+          <Line sign="+" indent label="Pemasukan lain" amount={summary.otherIncome} sources={ledger} />
         ) : null}
         <Line sign="=" strong profit label="Laba bersih" amount={summary.netProfit} />
       </section>
       {summary.cashOverage > 0 ? (
         <Notice>
           Uang laci lebih {formatRupiah(summary.cashOverage)}, tidak dihitung laba.{" "}
-          <Link href="/admin/persetujuan/setoran" className="font-semibold underline underline-offset-2">
-            Periksa
-          </Link>
+          {settlements.map((source) => (
+            <Link key={source.href} href={source.href} className="font-semibold underline underline-offset-2">
+              Periksa
+            </Link>
+          ))}
         </Notice>
       ) : null}
     </>
@@ -490,7 +553,7 @@ export default async function ProfitLossPage({
 }: {
   searchParams: Promise<RawSearchParams>;
 }) {
-  await requirePermission("finance:view");
+  const user = await requirePermission("finance:view");
   const params = await searchParams;
   const { filters, today, rangeWarning } = parseReportFilters(params);
   const showDetail = Boolean(filters.branchId) || params.rincian === "semua";
@@ -538,6 +601,7 @@ export default async function ProfitLossPage({
           <ProfitLossDetail
             filters={filters}
             summary={summary}
+            can={(permission) => hasPermission(user.role, permission, user.permissions)}
             title={branchName ?? (filters.branchId ? "Satu cabang" : "Semua cabang")}
           />
         </>

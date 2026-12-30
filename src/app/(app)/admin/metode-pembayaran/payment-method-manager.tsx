@@ -210,7 +210,7 @@ export function PaymentMethodManager({
   return (
     <div className="space-y-5 animate-fade-up sm:space-y-6">
       <PageHeader
-        eyebrow="Data master"
+        eyebrow="Keuangan"
         title="Metode pembayaran"
         description="Kelola metode pembayaran yang tampil di POS kasir, aturan wajib foto bukti/referensi, info rekening, serta biaya admin (MDR)."
         actions={

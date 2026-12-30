@@ -34,7 +34,7 @@ import { ReopenQrisReviewActions } from "./reopen-actions";
 import { QrisReviewActions } from "./review-actions";
 
 export const metadata: Metadata = {
-  title: "Rekonsiliasi QRIS",
+  title: "Cocokkan QRIS",
 };
 
 const PATHNAME = "/admin/persetujuan/qris";
@@ -347,7 +347,7 @@ export default async function QrisApprovalPage({
     <div className="space-y-5 animate-fade-up sm:space-y-6">
       <PageHeader
         eyebrow="Persetujuan"
-        title="Rekonsiliasi QRIS"
+        title="Cocokkan QRIS"
         description="Cocokkan transaksi QRIS dari kasir dengan mutasi rekening merchant. Transaksi yang ditandai bermasalah (dana tidak masuk) menambah kewajiban setor final staff."
       />
       {tab.value === "PENDING" ? (

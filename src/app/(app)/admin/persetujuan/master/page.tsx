@@ -12,7 +12,7 @@ import { listMasterRequests } from "@/queries/master-requests";
 import { MasterRequestManager } from "./master-request-manager";
 
 export const metadata: Metadata = {
-  title: "Pengajuan master",
+  title: "Usulan staff",
 };
 
 type RawParams = Record<string, string | string[] | undefined>;
@@ -76,7 +76,7 @@ export default async function MasterRequestPage({
     <div className="space-y-5 animate-fade-up sm:space-y-6">
       <PageHeader
         eyebrow="Persetujuan"
-        title="Pengajuan master"
+        title="Usulan staff"
         description="Produk dan cabang baru yang diajukan staff menunggu keputusan. Setujui untuk membuat data master resmi (harga jual & HPP boleh dikoreksi), atau tolak dengan alasan yang jelas."
         actions={
           <Badge tone={pending.length > 0 ? "warning" : "neutral"} className="px-2.5 py-1 text-xs">

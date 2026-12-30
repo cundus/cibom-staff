@@ -49,7 +49,7 @@ export function EmployeeManager({
   return (
     <div className="space-y-5">
       <PageHeader
-        eyebrow="Khusus owner"
+        eyebrow="Karyawan"
         title="Data karyawan"
         description="Bagikan tautan form ke semua karyawan. Data yang mereka isi masuk ke sini dan hanya bisa dilihat owner."
         actions={

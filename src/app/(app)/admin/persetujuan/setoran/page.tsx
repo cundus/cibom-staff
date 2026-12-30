@@ -452,7 +452,7 @@ export default async function SettlementApprovalPage({
     <div className="space-y-5 animate-fade-up sm:space-y-6">
       <PageHeader
         eyebrow="Persetujuan"
-        title="Setoran shift"
+        title="Terima setoran"
         description="Verifikasi uang kas fisik yang diserahkan staff dan periksa hasil hitung stok akhir shift. Setoran hanya dapat diverifikasi setelah semua pengeluaran dan QRIS shift selesai diperiksa."
       />
       {tab.value === "PENDING" ? (

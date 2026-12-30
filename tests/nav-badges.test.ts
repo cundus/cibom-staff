@@ -135,7 +135,7 @@ test("buildFollowUpItems hanya menyertakan item count > 0 sesuai urutan dan labe
     items.map((item) => ({ href: item.href, label: item.label, count: item.count })),
     [
       { href: NAV_BADGE_HREFS.allocations, label: "Alokasi stok", count: 10 },
-      { href: NAV_BADGE_HREFS.expenses, label: "Pengeluaran", count: 4 },
+      { href: NAV_BADGE_HREFS.expenses, label: "Setujui pengeluaran", count: 4 },
       { href: NAV_BADGE_HREFS.staffRegistrations, label: "Pendaftaran staff", count: 1 },
     ],
   );

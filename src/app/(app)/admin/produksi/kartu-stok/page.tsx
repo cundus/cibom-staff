@@ -154,7 +154,7 @@ export default async function RawMaterialStockCardPage({
     <div className="space-y-5 animate-fade-up sm:space-y-6">
       <PageHeader
         eyebrow="Gudang"
-        title="Kartu stok bahan"
+        title="Kartu stok"
         description="Riwayat seluruh pergerakan stok bahan baku — belanja masuk, pemakaian produksi dan dapur, kiriman ke gerobak, pembatalan, dan stock opname — beserta saldo setelah tiap mutasi."
       />
 

@@ -187,7 +187,7 @@ export default async function ReportShiftsPage({
   return (
     <ReportDetailPage
       pathname={PATHNAME}
-      title="Riwayat shift"
+      title="Semua shift"
       description="Total sepanjang shift, berdasarkan tanggal buka shift. Klik baris untuk melihat detail shift."
       context={context}
       exportType="shift"

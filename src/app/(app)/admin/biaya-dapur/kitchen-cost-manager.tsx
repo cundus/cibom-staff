@@ -41,7 +41,7 @@ export function KitchenCostManager({ pricing }: { pricing: KitchenPricing }) {
   return (
     <div className="space-y-5">
       <PageHeader
-        eyebrow="Khusus owner"
+        eyebrow="Keuangan"
         title="Biaya & harga dapur"
         description="Isi biaya dapur sebulan, lalu untung per menu. Modal per porsi dan harga ke gerobak dihitung sendiri."
       />

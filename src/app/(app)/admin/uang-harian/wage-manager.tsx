@@ -43,7 +43,7 @@ export function WageManager({
   return (
     <div className="space-y-5">
       <PageHeader
-        eyebrow="Khusus owner"
+        eyebrow="Karyawan"
         title="Uang harian & gaji"
         description="Atur uang harian tiap orang sekali. Saat tutup shift, nama dan nominalnya muncul sendiri, jadi staff tidak mengetik angka."
         actions={

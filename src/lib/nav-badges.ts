@@ -67,22 +67,22 @@ export const FOLLOW_UP_ACTIONS = [
   },
   {
     href: NAV_BADGE_HREFS.expenses,
-    label: "Pengeluaran",
+    label: "Setujui pengeluaran",
     description: "Pengeluaran shift menunggu persetujuan",
   },
   {
     href: NAV_BADGE_HREFS.qris,
-    label: "Rekonsiliasi QRIS",
+    label: "Cocokkan QRIS",
     description: "Transaksi QRIS menunggu pencocokan mutasi",
   },
   {
     href: NAV_BADGE_HREFS.settlements,
-    label: "Setoran shift",
+    label: "Terima setoran",
     description: "Setoran tutup shift menunggu verifikasi",
   },
   {
     href: NAV_BADGE_HREFS.masterRequests,
-    label: "Pengajuan master",
+    label: "Usulan staff",
     description: "Pengajuan produk atau cabang baru",
   },
   {

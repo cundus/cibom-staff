@@ -411,7 +411,7 @@ export default async function ReportPaymentsPage({
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
             <h2 className="font-display text-base font-bold text-ink">
-              Rekonsiliasi QRIS
+              Cocokkan QRIS
             </h2>
             <p className="mt-0.5 text-xs text-muted-foreground">
               Cocokkan nomor referensi QRIS dengan mutasi rekening merchant.

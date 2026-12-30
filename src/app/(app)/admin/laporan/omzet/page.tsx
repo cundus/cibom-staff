@@ -127,7 +127,7 @@ export default async function ReportSalesTrendPage({
     <ReportDetailPage
       pathname={PATHNAME}
       title="Tren omzet"
-      description="Omzet, pengeluaran, dan hasil bersih per hari dalam periode terpilih."
+      description="Omzet dan pengeluaran shift per hari."
       context={context}
       exportType="omzet"
     >
