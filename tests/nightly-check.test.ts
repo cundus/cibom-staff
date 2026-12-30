@@ -5,14 +5,21 @@ import test, { after, before, beforeEach } from "node:test";
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { SignJWT } from "jose";
-import { jakartaMidnight, nextJakartaMidnight } from "../src/lib/jakarta-midnight";
+import {
+  autoCloseBefore,
+  autoCloseTime,
+  jakartaMidnight,
+  lastAutoClose,
+  nextJakartaMidnight,
+} from "../src/lib/jakarta-midnight";
 
 const base = process.env.TEST_BASE_URL ?? "http://localhost:3000";
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 const secret = process.env.CRON_SECRET ?? "";
 const [unitId, branchId, ani, admin] = Array.from({ length: 4 }, () => randomUUID());
 const HOUR = 3_600_000;
-const midnight = jakartaMidnight(new Date());
+/** Awal hari jualan yang sekarang; shift sebelum ini sudah harus tertutup. */
+const midnight = autoCloseBefore(new Date());
 const yesterdayNoon = new Date(midnight.getTime() - 12 * HOUR);
 
 async function send(userId: string, method: string, path: string, body?: unknown) {
@@ -95,6 +102,19 @@ test("tengah malam dihitung menurut WIB", () => {
   assert.equal(jakartaMidnight(early).toISOString(), "2026-12-29T17:00:00.000Z");
 });
 
+test("cabang yang masih jualan lewat tengah malam baru ditutup jam 02.00", () => {
+  const opened = new Date("2026-12-29T13:30:00+07:00");
+  const at = (clock: string) => new Date(`2026-12-30T${clock}:00+07:00`);
+  assert.ok(opened >= autoCloseBefore(at("00:00")));
+  assert.ok(opened >= autoCloseBefore(at("01:59")));
+  assert.ok(opened < autoCloseBefore(at("02:00")));
+  assert.equal(autoCloseTime(opened).getTime(), at("02:00").getTime());
+  assert.equal(lastAutoClose(at("01:59")).getTime(), at("02:00").getTime() - 24 * HOUR);
+  assert.equal(lastAutoClose(at("02:00")).getTime(), at("02:00").getTime());
+  // Dibuka lewat tengah malam: tidak ikut tertutup beberapa menit kemudian.
+  assert.ok(at("00:30") >= autoCloseBefore(at("02:00")));
+});
+
 test("penjadwal menolak tanpa kunci yang benar", async () => {
   const { shiftId } = await seedShift(yesterdayNoon);
   assert.equal((await cron("")).status, 401);
@@ -111,7 +131,7 @@ test("shift kemarin ditutup dengan uang dan barang belum diisi, lalu dilengkapi 
   const closed = await shiftRow(shiftId);
   assert.equal(closed.status, "CLOSED");
   assert.equal(closed.settlement_status, "PENDING");
-  assert.equal(closed.closed_at.toISOString(), midnight.toISOString());
+  assert.equal(closed.closed_at.toISOString(), lastAutoClose(new Date()).toISOString());
   assert.ok(closed.auto_closed_at);
   assert.equal(closed.closed_by_id, null);
   assert.equal(closed.closing_cash, null, "uang belum diisi, bukan 0");

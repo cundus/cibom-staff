@@ -49,7 +49,7 @@ export const FOLLOW_UP_ACTIONS = [
   {
     href: INCOMPLETE_SHIFTS_HREF,
     label: "Shift lupa ditutup",
-    description: "Ditutup sistem jam 00.00, uang dan sisa barang belum diisi",
+    description: "Ditutup sistem jam 02.00, uang dan sisa barang belum diisi",
   },
   {
     href: NAV_BADGE_HREFS.allocations,

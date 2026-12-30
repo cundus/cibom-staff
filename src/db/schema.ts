@@ -927,7 +927,7 @@ export const shifts = pgTable(
     }),
     forceCloseReason: text("force_close_reason"),
     /**
-     * Shift yang lupa ditutup dan ditutup sistem jam 00.00. Selama
+     * Shift yang lupa ditutup dan ditutup sistem jam 02.00. Selama
      * `closingCash` masih `null`, uang dan barangnya "belum diisi".
      */
     autoClosedAt: timestamp("auto_closed_at", { withTimezone: true }),

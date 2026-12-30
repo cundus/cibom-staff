@@ -3,7 +3,7 @@
 Dibuat: 7 Desember 2026. Status: `[ ]` belum, `[~]` dikerjakan, `[x]` selesai.  
 Target infrastruktur: **100% Serverless tanpa VPS** (Vercel Cron / GitHub Actions `schedule` → API route terproteksi `CRON_SECRET`).
 
-> **30 Des 2026:** A01 dan A02 selesai dengan keputusan pemilik: ditutup jam 00.00 WIB, uang dan barang "belum diisi" (`null`), bukan 0. Kode: `src/services/nightly-check.ts`, `src/lib/nightly.ts`, `/api/cron/nightly`, `vercel.json`. Permintaan pertama setelah jam 00.00 juga menjalankannya, jadi tetap bekerja tanpa `CRON_SECRET`. Rancangan A02 di bawah sudah tidak berlaku.
+> **30 Des 2026:** A01 dan A02 selesai dengan keputusan pemilik: ditutup jam 02.00 WIB (semula 00.00, diubah pemilik di hari yang sama), uang dan barang "belum diisi" (`null`), bukan 0. Kode: `src/services/nightly-check.ts`, `src/lib/nightly.ts`, `/api/cron/nightly`, `vercel.json`. Permintaan pertama setelah jam 00.00 juga menjalankannya, jadi tetap bekerja tanpa `CRON_SECRET`. Rancangan A02 di bawah sudah tidak berlaku.
 
 ---
 

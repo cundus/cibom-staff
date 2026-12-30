@@ -387,7 +387,7 @@ export default async function SettlementApprovalPage({
       }
       description={
         tab.value === "INCOMPLETE"
-          ? `${total} shift ditutup sistem jam 00.00. Isi uang tunai dan sisa barangnya.`
+          ? `${total} shift ditutup sistem jam 02.00. Isi uang tunai dan sisa barangnya.`
           : `${total} shift · kas terhitung ${formatRupiah(totalClosingCash)}`
       }
       actions={
@@ -442,7 +442,7 @@ export default async function SettlementApprovalPage({
           tab.value === "PENDING"
             ? "Tidak ada shift selesai yang menunggu verifikasi setoran."
             : tab.value === "INCOMPLETE"
-              ? "Shift yang ditutup sistem jam 00.00 akan muncul di sini."
+              ? "Shift yang ditutup sistem jam 02.00 akan muncul di sini."
               : "Data muncul setelah setoran shift diverifikasi.",
       }}
     />

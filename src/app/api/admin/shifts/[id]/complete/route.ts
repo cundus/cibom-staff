@@ -4,7 +4,7 @@ import { requireApiPermission } from "@/lib/auth";
 import { completeShiftSchema, isUuid } from "@/lib/validation";
 import { completeShift } from "@/services/shifts";
 
-/** Isi uang dan sisa barang shift yang ditutup otomatis jam 00.00. */
+/** Isi uang dan sisa barang shift yang ditutup otomatis jam 02.00. */
 export const POST = withRouteErrors(async function POST(
   request: Request,
   context: { params: Promise<{ id: string }> },

@@ -7,7 +7,7 @@ export const maxDuration = 60;
 
 const digest = (value: string) => createHash("sha256").update(value).digest();
 
-/** Dipanggil penjadwal tiap jam 00.00 WIB (lihat `vercel.json`). */
+/** Dipanggil penjadwal tiap jam 02.00 WIB (lihat `vercel.json`). */
 export const GET = withRouteErrors(async function GET(request: Request) {
   const secret = process.env.CRON_SECRET;
   if (!secret) return apiError("CRON_SECRET belum diatur.", 503);

@@ -10,7 +10,11 @@ import {
   users,
 } from "@/db/schema";
 import { formatDate, jakartaDateKey } from "@/lib/format";
-import { jakartaMidnight, nextJakartaMidnight } from "@/lib/jakarta-midnight";
+import {
+  autoCloseBefore,
+  autoCloseTime,
+  lastAutoClose,
+} from "@/lib/jakarta-midnight";
 import { calculateExpectedCash } from "@/lib/shift-cash";
 import { INCOMPLETE_SHIFTS_HREF } from "@/lib/nav-badges";
 import { shiftStaffNames } from "@/queries/shared";
@@ -20,9 +24,9 @@ import { missingAttendanceNotification } from "./attendance-notifications";
 import { AUDIT_ACTIONS, AUDIT_ENTITY_TYPES, recordAudit } from "./audit";
 import { cancelPendingRestocksForShift } from "./shifts";
 
-const AUTO_CLOSE_REASON = "Shift lupa ditutup, ditutup sistem jam 00.00";
+const AUTO_CLOSE_REASON = "Shift lupa ditutup, ditutup sistem jam 02.00";
 const DAY_MS = 86_400_000;
-/** Yang baru menutup shift menjelang tengah malam masih diberi waktu absen. */
+/** Yang baru menutup shift menjelang pemeriksaan masih diberi waktu absen. */
 const ATTENDANCE_GRACE_MS = 30 * 60_000;
 
 type ClosedShift = { shiftId: string; branchName: string; staffNames: string };
@@ -51,7 +55,7 @@ async function autoCloseShift(
       shift.reopenedAt && shift.reopenedAt > shift.openedAt
         ? shift.reopenedAt
         : shift.openedAt;
-    if (since >= jakartaMidnight(now)) return null;
+    if (since >= autoCloseBefore(now)) return null;
 
     const [[sale], [expense]] = [
       await tx
@@ -63,11 +67,11 @@ async function autoCloseShift(
         .from(shiftExpenses)
         .where(eq(shiftExpenses.shiftId, shiftId)),
     ];
-    // Tercatat tutup jam 00.00 walau pemeriksaannya terlambat, tetapi tidak
+    // Tercatat tutup jam 02.00 walau pemeriksaannya terlambat, tetapi tidak
     // pernah lebih awal dari catatan terakhir di shift itu.
     const closedAt = new Date(
       Math.max(
-        nextJakartaMidnight(since).getTime(),
+        autoCloseTime(since).getTime(),
         sale?.at?.getTime() ?? 0,
         expense?.at?.getTime() ?? 0,
       ),
@@ -147,10 +151,11 @@ async function autoCloseShift(
 
 /**
  * Orang yang sudah absen masuk tetapi belum absen pulang, dari shift yang
- * ditutup sebelum tengah malam. Setiap shift hanya diperiksa sekali walau
+ * ditutup sebelum pemeriksaan malam. Setiap shift hanya diperiksa sekali walau
  * pemeriksaan malam berjalan di beberapa server.
  */
-async function claimMissingAttendanceOut(midnight: Date, now: Date) {
+async function claimMissingAttendanceOut(now: Date) {
+  const checkedAt = lastAutoClose(now).getTime();
   const checked = await db
     .update(shifts)
     .set({ attendanceOutCheckedAt: now })
@@ -161,8 +166,8 @@ async function claimMissingAttendanceOut(midnight: Date, now: Date) {
         isNull(shifts.autoClosedAt),
         // Shift yang dibuka kembali untuk koreksi tidak meminta absen lagi.
         eq(shifts.reopenCount, 0),
-        gte(shifts.closedAt, new Date(midnight.getTime() - 2 * DAY_MS)),
-        lt(shifts.closedAt, new Date(midnight.getTime() - ATTENDANCE_GRACE_MS)),
+        gte(shifts.closedAt, new Date(checkedAt - 2 * DAY_MS)),
+        lt(shifts.closedAt, new Date(checkedAt - ATTENDANCE_GRACE_MS)),
       ),
     )
     .returning({ id: shifts.id });
@@ -202,16 +207,15 @@ export type NightlyResult = {
 };
 
 /**
- * Pemeriksaan jam 00.00 WIB: tutup shift dari hari sebelumnya yang lupa
+ * Pemeriksaan jam 02.00 WIB: tutup shift dari hari sebelumnya yang lupa
  * ditutup, lalu kumpulkan yang belum absen pulang. Aman dijalankan berulang
  * dan bersamaan; satu shift yang gagal tidak menahan shift lain.
  */
 export async function runNightlyCheck(now = new Date()): Promise<NightlyResult> {
-  const midnight = jakartaMidnight(now);
   const overdue = await db
     .select({ id: shifts.id })
     .from(shifts)
-    .where(and(eq(shifts.status, "OPEN"), lt(runningSince, midnight)));
+    .where(and(eq(shifts.status, "OPEN"), lt(runningSince, autoCloseBefore(now))));
 
   const closed: ClosedShift[] = [];
   let failed = 0;
@@ -227,7 +231,7 @@ export async function runNightlyCheck(now = new Date()): Promise<NightlyResult> 
 
   let missingOut: MissingOut = [];
   try {
-    missingOut = await claimMissingAttendanceOut(midnight, now);
+    missingOut = await claimMissingAttendanceOut(now);
   } catch (error) {
     failed += 1;
     console.error("[CIBOM cek absen pulang]", error);

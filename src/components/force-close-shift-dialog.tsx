@@ -26,7 +26,7 @@ export function ForceCloseShiftDialog(props: DialogProps) {
 }
 
 /**
- * Isi uang dan sisa barang shift yang ditutup sistem jam 00.00. Uang tidak
+ * Isi uang dan sisa barang shift yang ditutup sistem jam 02.00. Uang tidak
  * terisi lebih dulu supaya admin benar-benar menghitungnya.
  */
 export function CompleteShiftDialog(props: DialogProps) {

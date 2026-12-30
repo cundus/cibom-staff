@@ -271,7 +271,7 @@ export default async function ShiftDetailPage({
         <div className="flex flex-col gap-3 rounded-2xl border border-sun/40 bg-sun-soft px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <p className="text-sm font-bold text-ink">
-              Shift lupa ditutup, ditutup sistem jam 00.00
+              Shift lupa ditutup, ditutup sistem jam 02.00
             </p>
             <p className="mt-0.5 text-sm leading-relaxed text-[#81631b]">
               {shift.incomplete
