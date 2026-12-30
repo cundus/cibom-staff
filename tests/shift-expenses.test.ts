@@ -158,6 +158,67 @@ test("expenses persist, enforce ownership and update the final shift cash", asyn
   }
 });
 
+test("pengeluaran melebihi uang laci harus dipastikan dan tidak bisa disetujui massal", async () => {
+  assert.equal(new URL(process.env.DATABASE_URL!).hostname, "localhost", "Use the local test database");
+  const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+  const [staffId, adminId, branchId, shiftId, categoryId] = Array.from({ length: 5 }, () => randomUUID());
+  const base = process.env.TEST_BASE_URL ?? "http://localhost:3000";
+  async function call(userId: string, path: string, body: unknown, method = "POST") {
+    const jwt = await new SignJWT({ sub: userId, ver: 0 }).setProtectedHeader({ alg: "HS256" })
+      .setExpirationTime("10m").sign(new TextEncoder().encode(process.env.SESSION_SECRET!));
+    return fetch(`${base}${path}`, {
+      method,
+      headers: { "Content-Type": "application/json", Cookie: `cibom_session=${jwt}` },
+      body: JSON.stringify(body),
+    });
+  }
+  try {
+    for (const [id, role] of [[staffId, "STAFF_PENJUALAN"], [adminId, "ADMIN"]]) {
+      await pool.query("INSERT INTO users (id, name, username, password_hash, role) VALUES ($1::uuid, 'Expense test', $1::text, 'unused', $2)", [id, role]);
+    }
+    await pool.query("INSERT INTO branches (id, name) VALUES ($1::uuid, $1::text)", [branchId]);
+    await pool.query("INSERT INTO shifts (id, staff_id, branch_id, opening_cash) VALUES ($1, $2, $3, 0)", [shiftId, staffId, branchId]);
+    await pool.query("INSERT INTO expense_categories (id, name, max_amount) VALUES ($1::uuid, $1::text, 1000000)", [categoryId]);
+    // Campur: hanya bagian tunai (20.000) yang masuk laci. Uang laci = 417.000.
+    await pool.query("INSERT INTO transactions (shift_id, staff_id, branch_id, invoice_number, payment_method, total, cash_received) VALUES ($1, $2, $3, $4, 'CASH', 397000, 397000)", [shiftId, staffId, branchId, randomUUID()]);
+    await pool.query("INSERT INTO transactions (shift_id, staff_id, branch_id, invoice_number, payment_method, total, split_cash_amount, cash_received, qris_status) VALUES ($1, $2, $3, $4, 'QRIS', 500000, 20000, 500000, 'PENDING')", [shiftId, staffId, branchId, randomUUID()]);
+    const add = (amount: number, extra = {}) =>
+      call(staffId, `/api/shifts/${shiftId}/expenses`, { categoryId, description: "Harian", amount, ...extra });
+    const idOf = async (response: Response) => (await response.json()).expense.id as string;
+    const bulk = async (ids: string[], decision: string) =>
+      (await (await call(adminId, "/api/admin/expenses/bulk", { ids, decision, note: "Tes" })).json()) as { succeeded: string[]; failed: unknown[] };
+
+    const typo = await add(700_000);
+    assert.equal(typo.status, 400);
+    assert.ok((await typo.json()).fields?.confirmOverCash);
+    const exact = await add(417_000);
+    assert.equal(exact.status, 201, "tepat sebesar uang laci tetap boleh");
+    const exactId = await idOf(exact);
+    assert.equal((await bulk([exactId], "APPROVED")).succeeded.length, 1);
+
+    const small = await add(5_000);
+    assert.equal(small.status, 201, "belanja kecil tidak ditanya");
+    assert.equal((await bulk([await idOf(small)], "APPROVED")).succeeded.length, 1);
+
+    const over = await add(100_000, { confirmOverCash: true });
+    assert.equal(over.status, 201, "boleh setelah dipastikan");
+    const overId = await idOf(over);
+    const { rows } = await listExpenseApprovals("PENDING", { q: categoryId, sort: "createdAt", dir: "asc", pageSize: 10, offset: 0 });
+    assert.deepEqual(rows.map((row) => row.overCash), [true]);
+    const blocked = await bulk([overId], "APPROVED");
+    assert.deepEqual([blocked.succeeded.length, blocked.failed.length], [0, 1]);
+    assert.equal((await call(adminId, `/api/admin/expenses/${overId}`, { decision: "APPROVED" }, "PATCH")).status, 200, "satu per satu tetap bisa");
+  } finally {
+    await pool.query("DELETE FROM shift_expenses WHERE shift_id = $1", [shiftId]);
+    await pool.query("DELETE FROM expense_categories WHERE id = $1", [categoryId]);
+    await pool.query("DELETE FROM transactions WHERE shift_id = $1", [shiftId]);
+    await pool.query("DELETE FROM shifts WHERE id = $1", [shiftId]);
+    await pool.query("DELETE FROM branches WHERE id = $1", [branchId]);
+    await pool.query("DELETE FROM users WHERE id = ANY($1::uuid[])", [[staffId, adminId]]);
+    await pool.end();
+  }
+});
+
 test("persetujuan menandai bahan yang juga dikirim gudang", async () => {
   const pool = new Pool({ connectionString: process.env.DATABASE_URL });
   const [staffId, branchId, shiftId, categoryId, materialId, requestId] = Array.from({ length: 6 }, () => randomUUID());

@@ -55,6 +55,9 @@ export function ShiftExpenses({
   const [amount, setAmount] = useState(0);
   const [limitReason, setLimitReason] = useState("");
   const [confirmedTwin, setConfirmedTwin] = useState(false);
+  /** Server menemukan nominal melebihi uang laci dan meminta kepastian. */
+  const [overCash, setOverCash] = useState(false);
+  const [confirmedOverCash, setConfirmedOverCash] = useState(false);
   const [receiptPhotoKey, setReceiptPhotoKey] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -119,6 +122,10 @@ export function ShiftExpenses({
       );
       return;
     }
+    if (overCash && !confirmedOverCash) {
+      setError("Cek lagi nominalnya. Centang dulu bila memang benar.");
+      return;
+    }
     if (receiptRequired && !receiptPhotoKey) {
       setError("Kategori ini mewajibkan foto struk.");
       return;
@@ -140,6 +147,7 @@ export function ShiftExpenses({
           amount,
           limitReason: aboveLimit ? limitReason.trim() : undefined,
           receiptPhotoKey: receiptPhotoKey ?? undefined,
+          confirmOverCash: confirmedOverCash || undefined,
         },
       },
     );
@@ -151,6 +159,7 @@ export function ShiftExpenses({
       if (result.status !== 0 && result.status < 500) {
         resetIdempotencyKey();
       }
+      if (result.fields?.confirmOverCash) setOverCash(true);
       setError(
         result.fields?.limitReason ??
           result.fields?.categoryId ??
@@ -165,6 +174,8 @@ export function ShiftExpenses({
     setAmount(0);
     setLimitReason("");
     setConfirmedTwin(false);
+    setOverCash(false);
+    setConfirmedOverCash(false);
     setReceiptPhotoKey(null);
     toast.success("Pengeluaran tersimpan dan menunggu persetujuan admin.");
   }
@@ -356,6 +367,8 @@ export function ShiftExpenses({
                 resetIdempotencyKey();
                 setAmount(value);
                 setConfirmedTwin(false);
+                setOverCash(false);
+                setConfirmedOverCash(false);
                 setError(null);
               }}
               required
@@ -383,6 +396,24 @@ export function ShiftExpenses({
             required={receiptRequired}
             disabled={saving}
           />
+          {overCash ? (
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-berry/30 bg-berry-soft p-3 text-sm text-berry">
+              <input
+                type="checkbox"
+                checked={confirmedOverCash}
+                onChange={(event) => {
+                  setConfirmedOverCash(event.target.checked);
+                  setError(null);
+                }}
+                disabled={saving}
+                className="mt-0.5 size-5 shrink-0 accent-[#c05621]"
+              />
+              <span>
+                {formatRupiah(amount)} lebih besar dari uang tunai di laci.
+                Centang bila angkanya memang benar.
+              </span>
+            </label>
+          ) : null}
           {twin ? (
             <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-sun/40 bg-sun-soft p-3 text-sm text-[#8a6107]">
               <input

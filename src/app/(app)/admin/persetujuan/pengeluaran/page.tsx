@@ -105,6 +105,11 @@ function baseColumns(): DataTableColumn<Row>[] {
                 className="mt-1.5"
               />
             ) : null}
+            {row.overCash && row.status !== "REJECTED" ? (
+              <p className="mt-0.5 text-xs font-semibold text-berry">
+                Melebihi uang tunai shift. Cek angka nolnya.
+              </p>
+            ) : null}
             {row.alsoDelivered ? (
               <p className="mt-0.5 text-xs font-semibold text-berry">
                 Gudang juga mengirim {row.alsoDelivered} ke cabang ini. Pastikan
@@ -208,6 +213,8 @@ export default async function ExpenseApprovalPage({
         <BulkSelectRowCheckbox
           id={row.id}
           label={`Pilih pengeluaran ${row.description}`}
+          disabled={row.overCash}
+          disabledTitle="Melebihi uang tunai shift. Cek dan putuskan satu per satu."
         />
       ),
     });
@@ -315,7 +322,9 @@ export default async function ExpenseApprovalPage({
         description="Pengeluaran yang dicatat staff menunggu persetujuan. Hanya pengeluaran yang disetujui yang mengurangi kewajiban setor; yang ditolak menjadi kekurangan setor."
       />
       {tab.value === "PENDING" ? (
-        <BulkSelectionProvider selectableIds={rows.map((row) => row.id)}>
+        <BulkSelectionProvider
+          selectableIds={rows.filter((row) => !row.overCash).map((row) => row.id)}
+        >
           <ExpenseBulkActions
             items={rows.map((row) => ({
               id: row.id,

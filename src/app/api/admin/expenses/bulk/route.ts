@@ -15,16 +15,19 @@ export const POST = withRouteErrors(async function POST(request: Request) {
   if (!parsed.success) return validationError(parsed.error, "Periksa keputusan.");
 
   const ids = [...new Set(parsed.data.ids)];
-  const reviewed = await reviewExpenses(ids, admin.id, parsed.data);
+  const options = { blockOverCash: parsed.data.decision === "APPROVED" };
+  const reviewed = await reviewExpenses(ids, admin.id, parsed.data, options);
   const result = await runBulkOperation(
     ids,
     (id) => id,
     async (id) => {
       if (reviewed.has(id)) return;
-      await reviewExpense(id, admin.id, {
-        decision: parsed.data.decision,
-        note: parsed.data.note,
-      });
+      await reviewExpense(
+        id,
+        admin.id,
+        { decision: parsed.data.decision, note: parsed.data.note },
+        options,
+      );
     },
   );
 

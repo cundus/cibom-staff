@@ -12,6 +12,12 @@ export const REPEAT_EXPENSE_SHIFT_THRESHOLD = 3;
 /** Jendela waktu menjelang tutup shift (menit) untuk mendeteksi pengeluaran mendadak. */
 export const NEAR_CLOSE_WINDOW_MINUTES = 30;
 
+/**
+ * Pengeluaran mulai nominal ini harus dipastikan bila melebihi uang laci. Yang
+ * kecil (beli es pagi sebelum ada penjualan) tidak ditanya agar tidak mengganggu.
+ */
+export const OVER_CASH_MIN_AMOUNT = 100_000;
+
 /** Batas wajar efektif untuk kategori tertentu (`maxAmount` kategori atau bawaan). */
 export function effectiveExpenseLimit(categoryMaxAmount: number | null | undefined) {
   return categoryMaxAmount && categoryMaxAmount > 0

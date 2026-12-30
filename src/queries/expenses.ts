@@ -6,14 +6,30 @@ import {
   expenseCategories,
   shiftExpenses,
   shifts,
+  transactions,
   users,
 } from "@/db/schema";
+import { OVER_CASH_MIN_AMOUNT } from "@/lib/expense-rules";
 import {
   branchUnitCondition,
+  cashPortion,
+  countedTransaction,
   expenseCreatorId,
   likePattern,
   type TableQuery,
 } from "./shared";
+
+/**
+ * Total pengeluaran shift ini melebihi uang tunai yang pernah ada di laci
+ * (modal + penjualan tunai): biasanya salah ketik nominal. Hanya menandai
+ * pengeluaran besar, sama dengan aturan saat staff mencatat.
+ */
+export const expenseOverCash = sql<boolean>`(${shiftExpenses.amount} >= ${OVER_CASH_MIN_AMOUNT} and exists (
+  select 1 from ${shifts}
+  where ${shifts.id} = ${shiftExpenses.shiftId}
+    and (select coalesce(sum(se2.amount), 0) from ${shiftExpenses} se2 where se2.shift_id = ${shifts.id} and se2.status in ('PENDING', 'APPROVED'))
+      > ${shifts.openingCash} + (select coalesce(sum(${cashPortion}), 0) from ${transactions} where ${transactions.shiftId} = ${shifts.id} and ${countedTransaction})
+))`;
 
 /** Kategori aktif untuk pilihan staff saat mencatat pengeluaran. */
 export async function getActiveExpenseCategoryOptions() {
@@ -202,6 +218,7 @@ export async function listExpenseApprovals(
         settlementStatus: shifts.settlementStatus,
         shiftExpenseCount: shiftExpenseCount.mapWith(Number),
         alsoDelivered,
+        overCash: expenseOverCash.mapWith(Boolean),
         staffName: users.name,
         branchName: branches.name,
         businessUnitId: branches.businessUnitId,

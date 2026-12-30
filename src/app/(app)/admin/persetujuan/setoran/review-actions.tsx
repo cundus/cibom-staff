@@ -168,6 +168,13 @@ export function SettlementReviewActions({
             </div>
           </div>
 
+          {finalObligation < 0 ? (
+            <p className="rounded-xl bg-berry-soft px-3.5 py-2.5 text-xs leading-relaxed font-semibold text-berry">
+              Pengeluaran shift ini lebih besar dari uang tunainya. Periksa dulu
+              nominal pengeluarannya sebelum menerima setoran.
+            </p>
+          ) : null}
+
           {stockSummary ? (
             <div className="space-y-1 rounded-xl border border-line bg-white px-3.5 py-2.5 text-sm">
               <p className="font-semibold text-ink">Serah-terima stok</p>

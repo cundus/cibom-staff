@@ -1,4 +1,4 @@
-import { and, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, not, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { db } from "@/db";
 import { expenseCategories, shiftExpenses, shifts } from "@/db/schema";
@@ -14,7 +14,7 @@ import {
   type Permission,
   type Role,
 } from "@/lib/permissions";
-import { isExpenseCategoryNameTaken } from "@/queries/expenses";
+import { expenseOverCash, isExpenseCategoryNameTaken } from "@/queries/expenses";
 import { isActiveShiftMember } from "@/queries/shifts";
 import {
   AUDIT_ACTIONS,
@@ -160,7 +160,13 @@ export async function updateExpenseCategory(
  * sudah ditutup, nominalnya menjadi kekurangan setor (lihat laporan *Kas &
  * setoran*).
  */
-export async function reviewExpense(id: string, reviewerId: string, input: ReviewInput) {
+export async function reviewExpense(
+  id: string,
+  reviewerId: string,
+  input: ReviewInput,
+  /** Setujui massal: yang melebihi uang laci harus dicek satu per satu. */
+  { blockOverCash = false }: { blockOverCash?: boolean } = {},
+) {
   const [updated] = await db
     .update(shiftExpenses)
     .set({
@@ -169,7 +175,13 @@ export async function reviewExpense(id: string, reviewerId: string, input: Revie
       reviewedAt: new Date(),
       reviewNote: input.note || null,
     })
-    .where(and(eq(shiftExpenses.id, id), eq(shiftExpenses.status, "PENDING")))
+    .where(
+      and(
+        eq(shiftExpenses.id, id),
+        eq(shiftExpenses.status, "PENDING"),
+        blockOverCash ? not(expenseOverCash) : undefined,
+      ),
+    )
     .returning({
       id: shiftExpenses.id,
       status: shiftExpenses.status,
@@ -178,10 +190,16 @@ export async function reviewExpense(id: string, reviewerId: string, input: Revie
     });
   if (!updated) {
     const [exists] = await db
-      .select({ id: shiftExpenses.id })
+      .select({ status: shiftExpenses.status })
       .from(shiftExpenses)
       .where(eq(shiftExpenses.id, id))
       .limit(1);
+    if (blockOverCash && exists?.status === "PENDING") {
+      throw new ServiceError(
+        "Pengeluaran ini melebihi uang tunai shift. Cek nominalnya dan setujui satu per satu.",
+        409,
+      );
+    }
     throw exists
       ? new ServiceError("Pengeluaran ini sudah diproses sebelumnya.", 409)
       : new ServiceError("Pengeluaran tidak ditemukan.", 404);
@@ -197,6 +215,7 @@ export async function reviewExpenses(
   ids: string[],
   reviewerId: string,
   input: ReviewInput,
+  { blockOverCash = false }: { blockOverCash?: boolean } = {},
 ): Promise<Set<string>> {
   if (ids.length === 0) return new Set();
   const rows = await db
@@ -208,7 +227,11 @@ export async function reviewExpenses(
       reviewNote: input.note || null,
     })
     .where(
-      and(inArray(shiftExpenses.id, ids), eq(shiftExpenses.status, "PENDING")),
+      and(
+        inArray(shiftExpenses.id, ids),
+        eq(shiftExpenses.status, "PENDING"),
+        blockOverCash ? not(expenseOverCash) : undefined,
+      ),
     )
     .returning({ id: shiftExpenses.id });
   return new Set(rows.map((row) => row.id));

@@ -16,7 +16,7 @@ import {
   transactions,
   users,
 } from "@/db/schema";
-import { effectiveExpenseLimit } from "@/lib/expense-rules";
+import { effectiveExpenseLimit, OVER_CASH_MIN_AMOUNT } from "@/lib/expense-rules";
 import { formatRupiah, jakartaDateKey } from "@/lib/format";
 import { generateReturnBatchCode } from "@/lib/inventory";
 import { isProofKeyInFolder } from "@/lib/proof-image";
@@ -1217,6 +1217,27 @@ export async function addShiftExpense(
         `Pengeluaran di atas batas wajar ${formatRupiah(limit)} wajib disertai alasan tambahan (min. 5 karakter).`,
         400,
         { limitReason: "Tulis alasan pengeluaran besar" },
+      );
+    }
+
+    // Uang laci tidak mungkin keluar lebih banyak dari isinya: biasanya salah
+    // ketik (mis. 700.000 untuk 70.000). Tetap boleh setelah staff memastikan.
+    const totals = await getShiftTotals(shiftId, tx);
+    const cashAfter =
+      calculateExpectedCash(
+        shift.openingCash,
+        totals.totalCashSales,
+        totals.totalExpenses,
+      ) - input.amount;
+    if (
+      cashAfter < 0 &&
+      input.amount >= OVER_CASH_MIN_AMOUNT &&
+      !input.confirmOverCash
+    ) {
+      throw new ServiceError(
+        `${formatRupiah(input.amount)} lebih besar dari uang tunai di laci. Cek lagi angka nolnya. Bila memang benar, centang lalu simpan lagi.`,
+        400,
+        { confirmOverCash: "Pastikan nominalnya sudah benar" },
       );
     }
     const [creator] = await tx

@@ -558,6 +558,8 @@ export const shiftExpenseSchema = z.object({
     "expenses",
     "Foto struk pengeluaran tidak valid.",
   ),
+  /** Staff sudah memastikan nominal yang melebihi uang tunai di laci. */
+  confirmOverCash: z.boolean().optional(),
   idempotencyKey: optionalIdempotencyKey,
 });
 
