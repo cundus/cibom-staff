@@ -64,17 +64,19 @@ test("modal menu memakai produksi terakhir ditambah biaya dapur; tanpa produksi 
       getProfitLossByBranch(filters),
       getProfitLossNotes(filters),
     ]);
-    // 20 porsi dalam 3 hari jualan = 7 porsi sehari.
-    const kitchen = Math.round(300_000 / 30 / 7);
+    // Sebelum produksi: 20 porsi dalam 3 hari jualan = 7 sehari. Sesudahnya
+    // dibagi porsi yang diproduksi: 200 pada tanggal 20, 100 pada tanggal 25.
+    const [before, day20, day25] = [Math.round(10_000 / 7), 50, 100];
     assert.deepEqual(
       summary.hppItems.map((item) => [item.productName, item.qty, item.unitHpp, item.confirmed]).sort(),
       [
-        [basreng, 5, 2_100 + kitchen, false],
-        [cimol, 5, 600 + kitchen, true],
-        [cimol, 10, 500 + kitchen, true],
+        [basreng, 5, 2_100 + day20, false],
+        [cimol, 5, 500 + before, true],
+        [cimol, 5, 500 + day20, true],
+        [cimol, 5, 600 + day25, true],
       ].sort(),
     );
-    const modal = 5 * 2_100 + 5 * 600 + 10 * 500 + 20 * kitchen;
+    const modal = 5 * (2_100 + day20 + 500 + before + 500 + day20 + 600 + day25);
     assert.equal(summary.totalHpp, modal);
     assert.equal(summary.products.reduce((sum, item) => sum + item.totalHpp, 0), modal);
     // Rusak dan hilang hanya modal bahan.

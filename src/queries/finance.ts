@@ -25,7 +25,7 @@ import {
 import { jakartaRange } from "@/lib/format";
 import { formatOutletQty, outletUnit } from "@/lib/inventory";
 import { isChargedOutletRequest, outletItemCost } from "./outlet-requests";
-import { getKitchenCostByMonth, loadMaterialCosts } from "./product-modal";
+import { loadKitchenCosts, loadMaterialCosts } from "./product-modal";
 import { soldProductKey, soldProductName } from "./sales";
 import {
   approvedExpense,
@@ -271,10 +271,10 @@ async function getSoldModal(filters: FinanceFilters) {
         transactionItems.unitHpp,
       ),
   ]);
-  const kitchenCosts = await getKitchenCostByMonth(rows.map((row) => row.day.slice(0, 7)));
+  const kitchenCost = await loadKitchenCosts([...new Set(rows.map((row) => row.day))]);
   return rows.map((row) => {
     const material = materialCost(row.productId, row.day, row.storedHpp);
-    const unitHpp = material.cost + (kitchenCosts.get(row.day.slice(0, 7)) ?? 0);
+    const unitHpp = material.cost + kitchenCost(row.day);
     return {
       ...row,
       confirmed: material.confirmed,
