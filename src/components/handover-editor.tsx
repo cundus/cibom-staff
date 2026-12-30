@@ -10,6 +10,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Field, Select, Textarea } from "@/components/ui/field";
 import { filterProductsForBusinessUnit } from "@/lib/business-units";
+import { MOVE_REASONS } from "@/lib/schedule";
+import { formatClock, lateLimit } from "@/lib/attendance";
 import { apiRequest } from "@/lib/client-api";
 import { formatNumber } from "@/lib/format";
 import type { ActiveHandover, HandoverRow } from "@/queries/handovers";
@@ -19,6 +21,15 @@ export type HandoverBranchOption = {
   name: string;
   businessUnitId: string;
   businessUnitName: string;
+  openTime?: string | null;
+  lateToleranceMin?: number;
+};
+
+/** Penempatan staff di hari jualan yang sedang disiapkan. */
+export type HandoverSchedule = {
+  staffId: string;
+  branchId: string;
+  isTraining: boolean;
 };
 
 export type HandoverProductOption = AllocationProductOption & {
@@ -45,6 +56,8 @@ type Props = {
   /** Catatan lain yang belum dipakai; diisi di layar staff. */
   activeHandovers?: ActiveHandover[];
   userId?: string;
+  /** Jadwal cabang: milik staff ini, atau semua staff di layar dapur. */
+  schedules?: HandoverSchedule[];
   submitLabel: string;
   onSaved: () => void;
   onCancel?: () => void;
@@ -61,16 +74,41 @@ export function HandoverEditor({
   initial,
   activeHandovers,
   userId,
+  schedules = [],
   submitLabel,
   onSaved,
   onCancel,
   onBranchChange,
 }: Props) {
   const router = useRouter();
+  /** Satu-satunya yang dijadwalkan di cabang itu; kalau berdua, dipilih sendiri. */
+  function scheduledRecipient(targetId: string) {
+    const people = schedules.filter(
+      (row) =>
+        row.branchId === targetId &&
+        !row.isTraining &&
+        recipients?.some((person) => person.id === row.staffId),
+    );
+    return people.length === 1 ? people[0].staffId : "";
+  }
+  const ownSchedule = recipients
+    ? undefined
+    : schedules.find(
+        (row) =>
+          row.staffId === userId &&
+          branches.some((option) => option.id === row.branchId),
+      );
   const [branchId, setBranchId] = useState(
-    handover?.branchId ?? initial?.branchId ?? (branches.length === 1 ? branches[0].id : ""),
+    handover?.branchId ??
+      initial?.branchId ??
+      ownSchedule?.branchId ??
+      (branches.length === 1 ? branches[0].id : ""),
   );
-  const [recipientId, setRecipientId] = useState("");
+  const [recipientId, setRecipientId] = useState(() =>
+    scheduledRecipient(initial?.branchId ?? ""),
+  );
+  const [moving, setMoving] = useState(false);
+  const [moveReason, setMoveReason] = useState("");
   const [qty, setQty] = useState<Record<string, number>>(() =>
     Object.fromEntries(
       (handover?.items ?? initial?.items ?? []).map((item) => [item.productId, item.qty]),
@@ -82,6 +120,16 @@ export function HandoverEditor({
   const [error, setError] = useState<string | null>(null);
 
   const branch = branches.find((option) => option.id === branchId);
+  const followsSchedule =
+    ownSchedule !== undefined && ownSchedule.branchId === branchId;
+  const moved = ownSchedule !== undefined && branchId !== "" && !followsSchedule;
+  const recipientSchedule = schedules.find(
+    (row) => row.staffId === (handover?.recipientId ?? recipientId),
+  );
+  const recipientBranch =
+    recipients && branchId && recipientSchedule?.branchId !== branchId
+      ? branches.find((option) => option.id === recipientSchedule?.branchId)
+      : undefined;
   const available = useMemo(
     () => filterProductsForBusinessUnit(products, branch?.businessUnitId ?? null),
     [products, branch?.businessUnitId],
@@ -105,6 +153,7 @@ export function HandoverEditor({
     if (askRecipient && !recipientId) {
       return setError("Pilih staff yang membawa barang.");
     }
+    if (moved && !moveReason) return setError("Pilih alasan pindah cabang.");
     if (items.length === 0) return setError("Isi jumlah minimal satu barang.");
     if (others && agreedId !== others.id) {
       return setError(
@@ -121,6 +170,7 @@ export function HandoverEditor({
           branchId,
           items,
           note: note.trim() || undefined,
+          ...(moved ? { moveReason } : {}),
           ...(handover ? { version: handover.version } : {}),
           ...(askRecipient ? { recipientId } : {}),
           ...(replaced.length > 0
@@ -140,23 +190,72 @@ export function HandoverEditor({
 
   return (
     <div className="space-y-4">
-      <Field label="Cabang" htmlFor="handover-branch" required>
-        <Select
-          id="handover-branch"
-          value={branchId}
-          onChange={(event) => {
-            setBranchId(event.target.value);
-            onBranchChange?.(event.target.value);
-          }}
+      {followsSchedule && !moving ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-leaf/25 bg-leaf-soft px-3.5 py-3">
+          <div className="min-w-0">
+            <p className="text-xs text-[#4f7d67]">Cabang sesuai jadwalmu</p>
+            <p className="truncate font-display text-base font-bold text-ink">
+              {branch?.name}
+            </p>
+          </div>
+          <Button variant="secondary" onClick={() => setMoving(true)}>
+            Saya di cabang lain
+          </Button>
+        </div>
+      ) : (
+        <Field label="Cabang" htmlFor="handover-branch" required>
+          <Select
+            id="handover-branch"
+            value={branchId}
+            onChange={(event) => {
+              setBranchId(event.target.value);
+              onBranchChange?.(event.target.value);
+              // Penerima mengikuti jadwal cabang, dan tetap bisa diganti.
+              const scheduled = scheduledRecipient(event.target.value);
+              if (askRecipient && scheduled) setRecipientId(scheduled);
+            }}
+          >
+            <option value="">Pilih cabang…</option>
+            {branches.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.name} — {option.businessUnitName}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      )}
+      {!recipients && branch?.openTime ? (
+        <p className="text-sm text-muted-foreground">
+          Buka jam {formatClock(branch.openTime)}. Absen masuk paling lambat{" "}
+          <b className="text-ink">
+            {formatClock(
+              lateLimit(branch.openTime, branch.lateToleranceMin ?? 0),
+            )}
+          </b>
+          .
+        </p>
+      ) : null}
+      {moved ? (
+        <Field
+          label="Alasan pindah cabang"
+          htmlFor="handover-move-reason"
+          hint="Admin dikabari. Kamu bisa langsung lanjut."
+          required
         >
-          <option value="">Pilih cabang…</option>
-          {branches.map((option) => (
-            <option key={option.id} value={option.id}>
-              {option.name} — {option.businessUnitName}
-            </option>
-          ))}
-        </Select>
-      </Field>
+          <Select
+            id="handover-move-reason"
+            value={moveReason}
+            onChange={(event) => setMoveReason(event.target.value)}
+          >
+            <option value="">Pilih alasan…</option>
+            {MOVE_REASONS.map((reason) => (
+              <option key={reason} value={reason}>
+                {reason}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      ) : null}
       {askRecipient ? (
         <Field label="Dibawa oleh" htmlFor="handover-recipient" required>
           <Select
@@ -172,6 +271,12 @@ export function HandoverEditor({
             ))}
           </Select>
         </Field>
+      ) : null}
+      {recipientBranch ? (
+        <p className="rounded-xl border border-sun/40 bg-sun-soft px-3.5 py-3 text-sm leading-relaxed text-ink">
+          Menurut jadwal, orang ini di {recipientBranch.name}. Kalau disimpan,
+          jadwalnya hari itu ikut pindah ke {branch?.name}.
+        </p>
       ) : null}
       <div>
         <p className="mb-2 text-sm font-semibold text-ink">

@@ -10,7 +10,7 @@ import {
 
 /** Nama semua orang yang menjalankan shift, pembuka lebih dulu ("Ani & Budi"). */
 export const shiftStaffNames = sql<string>`(
-  select string_agg(member_user.name, ' & ' order by (member.staff_id = ${shifts.staffId}) desc, member.joined_at)
+  select string_agg(member_user.name || case when member.is_training then ' (training)' else '' end, ' & ' order by (member.staff_id = ${shifts.staffId}) desc, member.joined_at)
   from shift_members member
   join users member_user on member_user.id = member.staff_id
   where member.shift_id = ${shifts.id}

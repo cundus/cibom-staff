@@ -24,6 +24,7 @@ export const PERMISSIONS = [
   "production:view",
   "production:operate",
   "handover:manage",
+  "schedule:manage",
   "inventory:view",
   "inventory:manage",
   "inventory:master",
@@ -72,6 +73,7 @@ export const PERMISSION_GROUPS: Record<string, readonly Permission[]> = {
     "production:view",
     "production:operate",
     "handover:manage",
+    "schedule:manage",
     "inventory:view",
     "inventory:manage",
     "inventory:master",
@@ -117,6 +119,12 @@ export const PERMISSION_META: Record<
     label: "Serah terima dagangan",
     description:
       "Mencatat dan menyetujui dagangan yang dibawa staff dari dapur, tanpa akses setoran.",
+    group: "Operasional & Produksi",
+  },
+  "schedule:manage": {
+    label: "Atur jadwal cabang",
+    description:
+      "Menentukan siapa jaga di cabang mana, mencatat libur, dan pindah mendadak.",
     group: "Operasional & Produksi",
   },
   "inventory:view": {
@@ -218,6 +226,7 @@ const ADMIN_PERMISSIONS: readonly Permission[] = [
   "production:view",
   "production:operate",
   "handover:manage",
+  "schedule:manage",
   "inventory:view",
   "inventory:manage",
   "inventory:master",

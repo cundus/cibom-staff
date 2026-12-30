@@ -25,6 +25,7 @@ import {
   disputeHandover,
   reviseHandover,
 } from "@/services/handovers";
+import { scheduleMoveNotification } from "@/services/schedules";
 
 /** Ubah, setujui, laporkan beda, atau batalkan satu serah terima. */
 export const POST = withRouteErrors(async function POST(
@@ -45,8 +46,9 @@ export const POST = withRouteErrors(async function POST(
     case "revise": {
       const parsed = handoverReviseSchema.safeParse(body);
       if (!parsed.success) return validationError(parsed.error);
-      await reviseHandover(id, parsed.data, user);
+      const { move } = await reviseHandover(id, parsed.data, user);
       notifyStaff(() => handoverWrittenNotification(id));
+      notifyAdmins(user, async () => scheduleMoveNotification(move));
       break;
     }
     case "confirm": {

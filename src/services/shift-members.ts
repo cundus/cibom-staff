@@ -11,6 +11,8 @@ import {
   transactions,
   users,
 } from "@/db/schema";
+import { jakartaDateKey } from "@/lib/format";
+import { getStaffSchedule } from "@/queries/schedules";
 import { shiftStaffNames } from "@/queries/shared";
 import { AUDIT_ACTIONS, AUDIT_ENTITY_TYPES, recordAudit } from "./audit";
 import { isUniqueViolation, ServiceError } from "./errors";
@@ -121,6 +123,7 @@ async function lockRunningShift(tx: DbExecutor, shiftId: string) {
       status: shifts.status,
       branchId: shifts.branchId,
       openerId: shifts.staffId,
+      openedAt: shifts.openedAt,
     })
     .from(shifts)
     .where(eq(shifts.id, shiftId))
@@ -134,8 +137,8 @@ async function lockRunningShift(tx: DbExecutor, shiftId: string) {
 }
 
 /**
- * Gabung ke shift OPEN yang dibuka orang lain. Hanya staff yang dipilih admin
- * untuk cabang itu. Aman dikirim ulang bila sudah bergabung.
+ * Gabung ke shift OPEN yang dibuka orang lain. Hanya staff yang dijadwalkan di
+ * cabang itu hari ini atau dipilih admin di menu Cabang. Aman dikirim ulang bila sudah bergabung.
  */
 export async function joinShift(shiftId: string, staffId: string) {
   try {
@@ -155,9 +158,15 @@ export async function joinShift(shiftId: string, staffId: string) {
           ),
         )
         .limit(1);
-      if (!allowed) {
+      const schedule = await getStaffSchedule(
+        staffId,
+        jakartaDateKey(shift.openedAt),
+        tx,
+      );
+      const scheduled = schedule?.branchId === shift.branchId;
+      if (!allowed && !scheduled) {
         throw new ServiceError(
-          "Kamu belum diizinkan bergabung di cabang ini. Minta admin menambahkan namamu di menu Cabang.",
+          "Kamu belum diizinkan bergabung di cabang ini. Minta admin memasukkan namamu di Jadwal cabang.",
           403,
         );
       }
@@ -175,7 +184,12 @@ export async function joinShift(shiftId: string, staffId: string) {
         .returning();
       await tx
         .insert(shiftMembers)
-        .values({ shiftId, staffId, isActive: true })
+        .values({
+          shiftId,
+          staffId,
+          isActive: true,
+          isTraining: scheduled && schedule.isTraining,
+        })
         .onConflictDoUpdate({
           target: [shiftMembers.shiftId, shiftMembers.staffId],
           set: { isActive: true, leftAt: null },

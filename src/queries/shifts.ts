@@ -13,8 +13,10 @@ import {
   transactions,
   users,
 } from "@/db/schema";
+import { jakartaDateKey } from "@/lib/format";
 import { calculateExpectedCash, shiftActivityKey } from "@/lib/shift-cash";
 import { shiftTransactionPaging } from "@/lib/shift-transactions";
+import { getStaffSchedule } from "./schedules";
 import {
   approvedExpense,
   branchUnitCondition,
@@ -315,6 +317,7 @@ async function getShiftMembers(shiftId: string) {
       isActive: shiftMembers.isActive,
       joinedAt: shiftMembers.joinedAt,
       leftAt: shiftMembers.leftAt,
+      isTraining: shiftMembers.isTraining,
       totalSales: salesSumColumns.totalSales,
       totalCashSales: salesSumColumns.totalCashSales,
       totalQrisSales: salesSumColumns.totalQrisSales,
@@ -946,7 +949,23 @@ export async function listRunningShiftsForStaff(staffId: string) {
     .innerJoin(branches, eq(branches.id, shifts.branchId))
     .where(eq(shifts.status, "OPEN"))
     .orderBy(asc(branches.name));
-  return rows.map((row) => ({ ...row, openedAt: row.openedAt.toISOString() }));
+  // Yang dijadwalkan di cabang itu boleh bergabung tanpa didaftarkan lagi.
+  const days = [...new Set(rows.map((row) => jakartaDateKey(row.openedAt)))];
+  const scheduled = new Map(
+    await Promise.all(
+      days.map(
+        async (day) =>
+          [day, (await getStaffSchedule(staffId, day))?.branchId] as const,
+      ),
+    ),
+  );
+  return rows.map((row) => ({
+    ...row,
+    canJoin:
+      row.canJoin ||
+      scheduled.get(jakartaDateKey(row.openedAt)) === row.branchId,
+    openedAt: row.openedAt.toISOString(),
+  }));
 }
 
 export type RunningShift = Awaited<

@@ -620,7 +620,8 @@ export function BranchManager({
               ) : (
                 <p className="field-hint">
                   Dipakai untuk menandai staff yang terlambat atau pulang lebih
-                  awal. Shift tetap bisa dibuka kapan saja.
+                  awal. Shift tetap bisa dibuka kapan saja. Toleransi terlambat
+                  diatur di Jadwal cabang.
                 </p>
               )}
             </div>

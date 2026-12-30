@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { CLOCK_PATTERN, LOCATION_ISSUES } from "@/lib/attendance";
+import {
+  CLOCK_PATTERN,
+  LATE_TOLERANCE_OPTIONS,
+  LOCATION_ISSUES,
+} from "@/lib/attendance";
 import { isAllowedPushEndpoint } from "@/lib/push-endpoint";
 import { jakartaDateKey, PRODUCT_CATEGORIES } from "@/lib/format";
 import {
@@ -10,6 +14,7 @@ import {
 import { normalizePhone } from "@/lib/normalize";
 import { DEFAULT_INITIAL_PASSWORD } from "@/lib/password";
 import { PERMISSIONS, USER_ROLES } from "@/lib/permissions";
+import { MOVE_REASONS } from "@/lib/schedule";
 import { isProofKeyInFolder, type ProofFolder } from "@/lib/proof-image";
 
 const password = z
@@ -225,22 +230,22 @@ export const branchSchema = z.object({
   businessUnitId: optionalBusinessUnitId,
 });
 
+const branchHours = z
+  .object({
+    openTime: z.string().regex(CLOCK_PATTERN, "Jam buka tidak valid"),
+    closeTime: z.string().regex(CLOCK_PATTERN, "Jam tutup tidak valid"),
+  })
+  .refine((value) => value.openTime !== value.closeTime, {
+    message: "Jam buka dan jam tutup tidak boleh sama",
+    path: ["closeTime"],
+  });
+
 export const branchUpdateSchema = branchSchema.extend({
   isActive: z.boolean(),
   /** Staff yang boleh bergabung ke shift cabang ini; kosong = tidak diubah. */
   joinStaffIds: z.array(z.uuid("Staff tidak valid")).max(100).optional(),
   /** Jam buka dan tutup; `null` = dikosongkan, tidak dikirim = tidak diubah. */
-  hours: z
-    .object({
-      openTime: z.string().regex(CLOCK_PATTERN, "Jam buka tidak valid"),
-      closeTime: z.string().regex(CLOCK_PATTERN, "Jam tutup tidak valid"),
-    })
-    .refine((value) => value.openTime !== value.closeTime, {
-      message: "Jam buka dan jam tutup tidak boleh sama",
-      path: ["closeTime"],
-    })
-    .nullable()
-    .optional(),
+  hours: branchHours.nullable().optional(),
 });
 
 /** Teks form kosong dianggap tidak diisi. */
@@ -510,6 +515,8 @@ export const handoverCreateSchema = z.object({
   note: handoverNote,
   /** Catatan lama yang diganti; tanpa ini catatan aktif lain ditolak. */
   replaceIds: z.array(z.uuid("Serah terima tidak valid")).max(10).optional(),
+  /** Alasan bila cabangnya beda dari jadwal; tidak wajib. */
+  moveReason: z.enum(MOVE_REASONS).optional(),
 });
 
 /** Perbaiki jumlah sebelum disetujui; pihak lain harus menyetujui ulang. */
@@ -518,6 +525,7 @@ export const handoverReviseSchema = z.object({
   branchId: z.uuid("Pilih cabang yang valid"),
   items: handoverItems,
   note: handoverNote,
+  moveReason: z.enum(MOVE_REASONS).optional(),
 });
 
 /** Versi yang dilihat di layar, agar angka yang baru diubah tidak ikut disetujui. */
@@ -1675,3 +1683,47 @@ export function fieldErrorsFrom(error: z.ZodError): FieldErrors {
   }
   return errors;
 }
+
+/** Satu orang di jadwal: akun aplikasi, atau nama yang diketik. */
+export const scheduleCreateSchema = z
+  .object({
+    staffId: z.uuid("Pilih staff yang valid").optional(),
+    personName: z
+      .string()
+      .trim()
+      .transform((value) => value.replace(/\s+/g, " "))
+      .pipe(z.string().min(2, "Nama minimal 2 huruf").max(60, "Nama maksimal 60 huruf"))
+      .optional(),
+    /** `null` = libur. */
+    branchId: z.uuid("Pilih cabang yang valid").nullable(),
+    startDate: dateKey,
+    /** `null` = cabang tetap sampai diganti. */
+    endDate: dateKey.nullable(),
+    isTraining: z.boolean().default(false),
+    note: handoverNote,
+  })
+  .refine((value) => Boolean(value.staffId) !== Boolean(value.personName), {
+    message: "Pilih akun atau ketik namanya, salah satu saja",
+    path: ["staffId"],
+  })
+  .refine((value) => !value.endDate || value.endDate >= value.startDate, {
+    message: "Tanggal selesai tidak boleh sebelum tanggal mulai",
+    path: ["endDate"],
+  })
+  .refine((value) => value.branchId || value.endDate, {
+    message: "Libur harus punya tanggal selesai",
+    path: ["endDate"],
+  });
+
+export const scheduleLinkSchema = z.object({
+  personName: z.string().trim().min(1).max(60),
+  staffId: z.uuid("Pilih akun yang valid"),
+});
+
+/** Jam operasional dan toleransi terlambat, diatur dari Jadwal cabang. */
+export const branchHoursSchema = z.object({
+  hours: branchHours.nullable(),
+  lateToleranceMin: z.literal(LATE_TOLERANCE_OPTIONS, "Pilih batas toleransi"),
+  /** Pakai toleransi yang sama untuk semua cabang aktif. */
+  toleranceForAll: z.boolean().default(false),
+});

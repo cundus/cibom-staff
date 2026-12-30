@@ -10,6 +10,7 @@ import {
   type StockHandoverItem,
 } from "@/db/schema";
 import { jakartaDateKey } from "@/lib/format";
+import { scheduleDateKey } from "@/lib/schedule";
 import { activeHandover } from "@/queries/handovers";
 import { hasPermission, type Permission, type Role } from "@/lib/permissions";
 import type {
@@ -29,6 +30,7 @@ import {
   type AuditAction,
 } from "./audit";
 import { isUniqueViolation, ServiceError } from "./errors";
+import { followActualBranchTx } from "./schedules";
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type CreateInput = z.infer<typeof handoverCreateSchema>;
@@ -265,7 +267,17 @@ export async function createHandover(input: CreateInput, actor: HandoverActor) {
         {},
         { branchId: handover.branchId, recipientId, items, note: handover.note },
       );
-      return handover;
+      const move = await followActualBranchTx(
+        tx,
+        {
+          staffId: recipientId,
+          branchId: handover.branchId,
+          dateKey: scheduleDateKey(),
+          reason: input.moveReason,
+        },
+        actor.id,
+      );
+      return { ...handover, move };
     });
   } catch (error) {
     if (isUniqueViolation(error, "stock_handovers_one_waiting_per_recipient")) {
@@ -324,7 +336,20 @@ export async function reviseHandover(
       { branchId: current.branchId, items: current.items, note: current.note },
       { branchId: handover.branchId, items, note: handover.note },
     );
-    return handover;
+    const move =
+      current.branchId === handover.branchId
+        ? null
+        : await followActualBranchTx(
+            tx,
+            {
+              staffId: current.recipientId,
+              branchId: handover.branchId,
+              dateKey: scheduleDateKey(),
+              reason: input.moveReason,
+            },
+            actor.id,
+          );
+    return { ...handover, move };
   });
 }
 

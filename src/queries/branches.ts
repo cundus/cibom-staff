@@ -18,6 +18,9 @@ export async function getBranchOptions() {
       businessUnitId: branches.businessUnitId,
       businessUnitName: businessUnits.name,
       businessUnitCode: businessUnits.code,
+      openTime: branches.openTime,
+      closeTime: branches.closeTime,
+      lateToleranceMin: branches.lateToleranceMin,
     })
     .from(branches)
     .innerJoin(businessUnits, eq(businessUnits.id, branches.businessUnitId))

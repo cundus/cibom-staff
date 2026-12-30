@@ -1,8 +1,12 @@
-import { eq, inArray, sql } from "drizzle-orm";
+import { eq, inArray, or, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { db, type DbExecutor } from "@/db";
 import { branches, branchJoinStaff, businessUnits, users } from "@/db/schema";
-import type { branchSchema, branchUpdateSchema } from "@/lib/validation";
+import type {
+  branchHoursSchema,
+  branchSchema,
+  branchUpdateSchema,
+} from "@/lib/validation";
 import { isBranchNameTaken } from "@/queries/branches";
 import { hasOpenShift } from "@/queries/shifts";
 import { AUDIT_ACTIONS, AUDIT_ENTITY_TYPES, recordAudit } from "./audit";
@@ -142,6 +146,65 @@ async function saveJoinStaff(
       .values(ids.map((staffId) => ({ branchId, staffId })));
   }
   return { before, after: await listNames() };
+}
+
+/** Atur jam operasional satu cabang dan toleransi terlambatnya. */
+export async function updateBranchHours(
+  id: string,
+  input: z.infer<typeof branchHoursSchema>,
+  actorId: string,
+) {
+  return db.transaction(async (tx) => {
+    const columns = {
+      id: branches.id,
+      name: branches.name,
+      openTime: branches.openTime,
+      closeTime: branches.closeTime,
+      lateToleranceMin: branches.lateToleranceMin,
+    };
+    const rows = await tx
+      .select(columns)
+      .from(branches)
+      .where(
+        input.toleranceForAll
+          ? or(eq(branches.id, id), eq(branches.isActive, true))
+          : eq(branches.id, id),
+      )
+      .orderBy(branches.id)
+      .for("update");
+    if (!rows.some((row) => row.id === id)) {
+      throw new ServiceError("Cabang tidak ditemukan.", 404);
+    }
+    for (const { id: branchId, ...before } of rows) {
+      const after = {
+        ...before,
+        ...(branchId === id
+          ? {
+              openTime: input.hours?.openTime ?? null,
+              closeTime: input.hours?.closeTime ?? null,
+            }
+          : {}),
+        lateToleranceMin: input.lateToleranceMin,
+      };
+      if (JSON.stringify(after) === JSON.stringify(before)) continue;
+      await tx
+        .update(branches)
+        .set({ ...after, updatedAt: new Date() })
+        .where(eq(branches.id, branchId));
+      await recordAudit(
+        {
+          actorId,
+          action: AUDIT_ACTIONS.BRANCH_UPDATE,
+          entityType: AUDIT_ENTITY_TYPES.BRANCH,
+          entityId: branchId,
+          reason: "Atur jam operasional dan toleransi terlambat",
+          before,
+          after,
+        },
+        tx,
+      );
+    }
+  });
 }
 
 /** Ubah cabang. Cabang yang masih dipakai shift berjalan tidak boleh dinonaktifkan. */

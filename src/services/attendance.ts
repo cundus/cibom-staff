@@ -56,6 +56,7 @@ export async function recordAttendance(
       longitude: branches.longitude,
       openTime: branches.openTime,
       closeTime: branches.closeTime,
+      lateToleranceMin: branches.lateToleranceMin,
     })
     .from(shiftMembers)
     .innerJoin(shifts, eq(shifts.id, shiftMembers.shiftId))
@@ -122,6 +123,12 @@ export async function recordAttendance(
       ? { openTime: row.openTime, closeTime: row.closeTime }
       : null;
 
+  const offMinutes = hours
+    ? attendanceOffMinutes(input.kind, recordedAt, row.openedAt, hours)
+    : 0;
+  const tolerated =
+    input.kind === "IN" && offMinutes <= row.lateToleranceMin;
+
   const [created] = await db
     .insert(shiftAttendances)
     .values({
@@ -147,9 +154,7 @@ export async function recordAttendance(
           ? hours.openTime
           : hours.closeTime
         : null,
-      offMinutes: hours
-        ? attendanceOffMinutes(input.kind, recordedAt, row.openedAt, hours)
-        : 0,
+      offMinutes: tolerated ? 0 : offMinutes,
     })
     .onConflictDoNothing()
     .returning({

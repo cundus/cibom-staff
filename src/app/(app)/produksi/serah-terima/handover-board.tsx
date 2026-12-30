@@ -16,6 +16,7 @@ import {
   HandoverItems,
   type HandoverBranchOption,
   type HandoverProductOption,
+  type HandoverSchedule,
 } from "@/components/handover-editor";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -37,6 +38,7 @@ type Props = {
   branches: HandoverBranchOption[];
   products: HandoverProductOption[];
   recipients: { id: string; name: string }[];
+  schedules: HandoverSchedule[];
   kitchenStock: Record<
     string,
     { qtyRemaining: number; oldestBatchDate: string }
@@ -85,6 +87,7 @@ export function HandoverBoard({
   branches,
   products,
   recipients,
+  schedules,
   kitchenStock,
   userId,
   canApproveForStaff,
@@ -383,6 +386,7 @@ export function HandoverBoard({
             branches={branches}
             products={products}
             recipients={recipients}
+            schedules={schedules}
             kitchenStock={kitchenStock}
             handover={dialog.kind === "revise" ? dialog.handover : undefined}
             initial={dialog.kind === "create" ? dialog.request : undefined}

@@ -1,0 +1,2 @@
+ALTER TABLE "branches" ADD COLUMN "late_tolerance_min" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
+ALTER TABLE "branches" ADD CONSTRAINT "branches_late_tolerance_range" CHECK ("branches"."late_tolerance_min" between 0 and 120);

@@ -417,6 +417,8 @@ export const branches = pgTable(
     /** Jam buka dan tutup `HH:MM` WIB; `null` = tidak dicek. */
     openTime: text("open_time"),
     closeTime: text("close_time"),
+    /** Absen masuk baru ditandai terlambat bila lewat sekian menit dari jam buka. */
+    lateToleranceMin: integer("late_tolerance_min").notNull().default(0),
     createdById: uuid("created_by_id").references(() => users.id, {
       onDelete: "set null",
     }),
@@ -437,6 +439,10 @@ export const branches = pgTable(
     check(
       "branches_hours_complete",
       sql`(${table.openTime} is null) = (${table.closeTime} is null)`,
+    ),
+    check(
+      "branches_late_tolerance_range",
+      sql`${table.lateToleranceMin} between 0 and 120`,
     ),
   ],
 );
@@ -462,6 +468,56 @@ export const branchJoinStaff = pgTable(
   (table) => [
     primaryKey({ columns: [table.branchId, table.staffId] }),
     index("branch_join_staff_staff_idx").on(table.staffId),
+  ],
+);
+
+/**
+ * Jadwal penempatan orang di cabang. `endDate` kosong berarti cabang tetap
+ * sejak `startDate`; terisi berarti perubahan sementara yang menang atas cabang
+ * tetap (`branchId` kosong = libur). Orangnya akun aplikasi atau nama yang
+ * diketik. Jadwal hanya membantu mengisi layar, tidak pernah menahan shift.
+ */
+export const branchSchedules = pgTable(
+  "branch_schedules",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    branchId: uuid("branch_id").references(() => branches.id, {
+      onDelete: "cascade",
+    }),
+    staffId: uuid("staff_id").references(() => users.id, {
+      onDelete: "cascade",
+    }),
+    /** Karyawan yang belum memakai aplikasi. */
+    personName: text("person_name"),
+    isTraining: boolean("is_training").notNull().default(false),
+    /** `YYYY-MM-DD` (Asia/Jakarta), kedua ujungnya ikut dihitung. */
+    startDate: text("start_date").notNull(),
+    endDate: text("end_date"),
+    note: text("note"),
+    /** Tercatat sendiri saat barang dicatat untuk cabang lain dari jadwal. */
+    isSudden: boolean("is_sudden").notNull().default(false),
+    createdById: uuid("created_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("branch_schedules_staff_idx").on(table.staffId),
+    index("branch_schedules_end_date_idx").on(table.endDate),
+    check(
+      "branch_schedules_one_person",
+      sql`num_nonnulls(${table.staffId}, ${table.personName}) = 1`,
+    ),
+    check(
+      "branch_schedules_dates",
+      sql`${table.endDate} is null or ${table.endDate} >= ${table.startDate}`,
+    ),
+    check(
+      "branch_schedules_off_is_temporary",
+      sql`${table.branchId} is not null or ${table.endDate} is not null`,
+    ),
   ],
 );
 
@@ -1013,6 +1069,8 @@ export const shiftMembers = pgTable(
       .defaultNow(),
     /** Terisi bila anggota keluar sebelum shift ditutup. */
     leftAt: timestamp("left_at", { withTimezone: true }),
+    /** Dijadwalkan training: tidak ikut menanggung selisih kas. */
+    isTraining: boolean("is_training").notNull().default(false),
   },
   (table) => [
     primaryKey({ columns: [table.shiftId, table.staffId] }),

@@ -591,7 +591,11 @@ export default async function ShiftDetailPage({
                 </h2>
                 <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
                   Jumlahnya sama dengan total omzet shift. Uang di satu laci,
-                  jadi selisih kas ditanggung bersama.
+                  jadi selisih kas ditanggung bersama
+                  {shift.members.some((member) => member.isTraining)
+                    ? ", kecuali yang training"
+                    : ""}
+                  .
                 </p>
               </div>
               <div className="divide-y divide-line/70">
@@ -607,6 +611,7 @@ export default async function ShiftDetailPage({
                           {member.name}
                         </p>
                         <p className="text-xs text-muted-foreground">
+                          {member.isTraining ? "Training · " : ""}
                           {member.isOpener
                             ? "Membuka shift"
                             : `Gabung ${formatTime(member.joinedAt)}`}

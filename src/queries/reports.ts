@@ -903,8 +903,9 @@ export async function getExpenseTotalsByStaff(filters: ReportFilters) {
  */
 export async function getShiftTotalsByStaff(filters: ReportFilters) {
   const ownSales = sql<number>`(select coalesce(sum(${transactions.total}), 0) from ${transactions} where ${transactions.shiftId} = ${shifts.id} and ${transactions.staffId} = ${shiftMembers.staffId} and ${countedTransaction})`;
-  const closed = sql`${shifts.status} = 'CLOSED'`;
-  const shared = sql`(select count(*) from shift_members others where others.shift_id = ${shifts.id}) > 1`;
+  /** Yang training tidak menanggung selisih kas. */
+  const closed = sql`(${shifts.status} = 'CLOSED' and not ${shiftMembers.isTraining})`;
+  const shared = sql`(select count(*) from shift_members others where others.shift_id = ${shifts.id} and not others.is_training) > 1`;
   const clauses = shiftFilterClauses(filters);
   if (filters.staffId) clauses.push(eq(shiftMembers.staffId, filters.staffId));
   return db

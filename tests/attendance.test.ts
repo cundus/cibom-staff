@@ -6,6 +6,7 @@ import {
   distanceMeters,
   formatDistance,
   formatMinutes,
+  lateLimit,
 } from "../src/lib/attendance";
 
 const hours = { openTime: "10:00", closeTime: "21:00" };
@@ -63,4 +64,10 @@ test("tanda hanya muncul bila ada yang perlu dicek", () => {
     attendanceFlags({ ...ok, kind: "OUT", distanceM: null, locationIssue: "DENIED", offMinutes: 61 }),
     ["Pulang 1 jam 1 menit lebih awal", "Izin lokasi ditolak"],
   );
+});
+
+test("batas toleransi ditulis sebagai jam", () => {
+  assert.equal(lateLimit("09:00", 0), "09:00");
+  assert.equal(lateLimit("09:30", 45), "10:15");
+  assert.equal(lateLimit("23:50", 15), "00:05");
 });

@@ -38,6 +38,7 @@ const ADMIN_PERMISSIONS_EXPECTED: readonly Permission[] = [
   "production:view",
   "production:operate",
   "handover:manage",
+  "schedule:manage",
   "inventory:view",
   "inventory:manage",
   "inventory:master",

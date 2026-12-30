@@ -299,3 +299,25 @@ test("jam cabang: terlambat ditandai dan jam disimpan saat absen", async () => {
   );
   assert.equal(row.off_minutes, minutes);
 });
+
+test("toleransi: terlambat dalam batas tidak ditandai, lewat batas ditandai penuh", async () => {
+  const setHours = (userId: string, extra: Record<string, unknown>) =>
+    send(userId, "PATCH", `/api/admin/branches/${branchId}/hours`, extra);
+  // Jam buka dibuat 20 menit yang lalu (WIB), jadi absen sekarang telat 20 menit.
+  const { t: openTime, day } = await one(
+    "SELECT to_char((now() - interval '20 minutes') AT TIME ZONE 'Asia/Jakarta', 'HH24:MI') t, (now() AT TIME ZONE 'Asia/Jakarta')::date = ((now() - interval '20 minutes') AT TIME ZONE 'Asia/Jakarta')::date AS day",
+  );
+  if (!day) return; // Tepat setelah tengah malam: jam bukanya jatuh kemarin.
+  const hours = { openTime, closeTime: openTime === "23:59" ? "23:58" : "23:59" };
+  assert.equal((await setHours(ani, { hours, lateToleranceMin: 30 })).status, 403);
+  assert.equal((await setHours(admin, { hours, lateToleranceMin: 7 })).status, 400);
+  assert.equal((await setHours(admin, { hours, lateToleranceMin: 30 })).status, 200);
+  const shiftId = await openTogether();
+  assert.equal((await attend(ani, shiftId, "IN")).status, 201);
+  assert.equal((await record(shiftId, ani, "IN")).off_minutes, 0);
+
+  assert.equal((await setHours(admin, { hours, lateToleranceMin: 10 })).status, 200);
+  assert.equal((await attend(budi, shiftId, "IN")).status, 201);
+  assert.ok((await record(shiftId, budi, "IN")).off_minutes >= 20);
+  assert.equal((await setHours(admin, { hours: null, lateToleranceMin: 0 })).status, 200);
+});

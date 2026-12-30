@@ -65,6 +65,21 @@ export function attendanceOffMinutes(
   return Math.max(0, Math.ceil((close - recordedAt.getTime()) / 60_000));
 }
 
+/** Pilihan batas toleransi terlambat, dalam menit. */
+export const LATE_TOLERANCE_OPTIONS = [0, 5, 10, 15, 20, 30, 45, 60] as const;
+
+/** Jam absen masuk paling lambat yang belum ditandai, mis. `09:10`. */
+export function lateLimit(openTime: string, toleranceMin: number) {
+  const [hour, minute] = openTime.split(":").map(Number);
+  const total = (hour * 60 + minute + toleranceMin) % 1440;
+  return [Math.floor(total / 60), total % 60]
+    .map((part) => String(part).padStart(2, "0"))
+    .join(":");
+}
+
+/** `09:10` ditulis `09.10` seperti jam lain di aplikasi. */
+export const formatClock = (clock: string) => clock.replace(":", ".");
+
 export function formatMinutes(minutes: number) {
   if (minutes < 60) return `${minutes} menit`;
   const rest = minutes % 60;

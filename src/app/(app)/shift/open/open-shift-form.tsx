@@ -20,7 +20,10 @@ import {
   readDeliveryCheck,
   type DeliveryCheck,
 } from "@/components/outlet-delivery-check";
-import { HandoverEditor } from "@/components/handover-editor";
+import {
+  HandoverEditor,
+  type HandoverSchedule,
+} from "@/components/handover-editor";
 import { QtyStepper } from "@/components/product-qty-editor";
 import { useLiveRefresh } from "@/components/use-live-refresh";
 import { Badge } from "@/components/ui/badge";
@@ -75,6 +78,8 @@ type OpenShiftFormProps = {
   deliveries: IncomingOutletDelivery[];
   /** Shift yang sedang berjalan; cabangnya tidak bisa dibuka lagi. */
   runningShifts: RunningShift[];
+  /** Cabang staff ini menurut jadwal; hanya isian awal, bisa diganti. */
+  schedule: HandoverSchedule | null;
   /** Admin/Owner boleh menambah master langsung; staff memakai pengajuan. */
   canManageMaster: boolean;
 };
@@ -89,6 +94,7 @@ export function OpenShiftForm({
   businessUnits,
   deliveries,
   runningShifts,
+  schedule,
   canManageMaster,
 }: OpenShiftFormProps) {
   const router = useRouter();
@@ -96,7 +102,8 @@ export function OpenShiftForm({
   const [view, setView] = useState<"allocation" | "write" | null>(null);
   const [selectedId, setSelectedId] = useState("");
   const [chosenBranchId, setChosenBranchId] = useState(
-    branches.length === 1 ? branches[0].id : "",
+    branches.find((branch) => branch.id === schedule?.branchId)?.id ??
+      (branches.length === 1 ? branches[0].id : ""),
   );
   const [physicalEnabled, setPhysicalEnabled] = useState(false);
   const [reportedQty, setReportedQty] = useState<Record<string, number>>({});
@@ -616,6 +623,7 @@ export function OpenShiftForm({
                 initial={ownPackage}
                 activeHandovers={activeHandovers}
                 userId={userId}
+                schedules={schedule ? [schedule] : undefined}
                 submitLabel="Kirim ke dapur"
                 onBranchChange={setChosenBranchId}
                 onSaved={() => {

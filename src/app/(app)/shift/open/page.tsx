@@ -3,9 +3,11 @@ import { redirect } from "next/navigation";
 import { requirePermission } from "@/lib/auth";
 import { jakartaDateKey } from "@/lib/format";
 import { hasPermission } from "@/lib/permissions";
+import { scheduleDateKey } from "@/lib/schedule";
 import {
   getActiveShiftId,
   getAvailableAllocationsForStaff,
+  getStaffSchedule,
   getWaitingHandover,
   listActiveHandovers,
   listRunningShiftsForStaff,
@@ -37,6 +39,7 @@ export default async function OpenShiftPage() {
     businessUnits,
     deliveries,
     runningShifts,
+    schedule,
   ] = await Promise.all([
     getCachedBranchOptions(),
     getCachedProductOptions(),
@@ -46,6 +49,7 @@ export default async function OpenShiftPage() {
     getCachedBusinessUnits(),
     listIncomingOutletDeliveries(),
     listRunningShiftsForStaff(user.id),
+    getStaffSchedule(user.id, scheduleDateKey()),
   ]);
 
   return (
@@ -59,6 +63,15 @@ export default async function OpenShiftPage() {
       businessUnits={businessUnits}
       deliveries={deliveries}
       runningShifts={runningShifts}
+      schedule={
+        schedule?.branchId
+          ? {
+              staffId: user.id,
+              branchId: schedule.branchId,
+              isTraining: schedule.isTraining,
+            }
+          : null
+      }
       canManageMaster={hasPermission(
         user.role,
         "master:manage",

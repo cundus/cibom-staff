@@ -3,6 +3,7 @@ import {
   Activity,
   BellRing,
   Building2,
+  CalendarCheck,
   CalendarDays,
   CalendarRange,
   ChartNoAxesColumnIncreasing,
@@ -257,6 +258,12 @@ export const navGroups: NavGroup[] = [
         label: "Shift berjalan",
         icon: Activity,
         permission: "admin:dashboard",
+      },
+      {
+        href: "/admin/jadwal",
+        label: "Jadwal cabang",
+        icon: CalendarCheck,
+        permission: "schedule:manage",
       },
       {
         href: "/admin/absen",
