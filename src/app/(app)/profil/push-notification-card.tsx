@@ -94,7 +94,7 @@ export function PushNotificationCard({
       </div>
       <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
         {isAdmin
-          ? "Kabar langsung saat gerobak atau dapur meminta barang, barang yang diterima tidak sesuai, dan ada pengajuan produk atau cabang baru."
+          ? "Kabar langsung saat gerobak meminta barang, barang yang diterima tidak sesuai, dan ada pengajuan produk atau cabang baru."
           : "Kabar langsung saat admin mengirim restock ke shift cabang kamu."}
       </p>
 

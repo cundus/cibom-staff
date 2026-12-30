@@ -265,6 +265,14 @@ export function formatPackQty(
   return `${usageQty < 0 ? "-" : ""}${packs > 0 ? `${formatNumber(packs)} ${purchaseUnit} ` : ""}${loose}`;
 }
 
+/** Harga per satuan beli dalam rupiah utuh, mis. Rp 23.000 per kg. */
+export function packPriceRupiah(
+  avgUnitCostCents: number,
+  conversionFactor: number,
+): number {
+  return Math.round((avgUnitCostCents * conversionFactor) / 100);
+}
+
 /** Isi awal stock opname: satuan beli utuh dan sisanya, mis. 200 → 2 pak + 32. */
 export function countedStockText(usageQty: number, conversionFactor: number) {
   // Stok minus dikosongkan supaya dihitung dulu.
@@ -320,20 +328,10 @@ export const MOVEMENT_TYPE_LABELS: Record<RawMaterialMovementType, string> = {
   PRODUCTION_USE: "Pakai produksi",
   PRODUCTION_VOID: "Batal produksi",
   ADJUSTMENT: "Stock opname",
-  TRANSFER: "Gudang ke dapur",
-  TRANSFER_VOID: "Batal kirim ke dapur",
+  TRANSFER: "Dipakai dapur",
+  TRANSFER_VOID: "Batal dipakai dapur",
   OUTLET_SEND: "Gudang ke gerobak",
   OUTLET_VOID: "Kembali dari gerobak",
-};
-
-/** Tempat stok barang disimpan. */
-export const STOCK_LOCATIONS = ["WAREHOUSE", "KITCHEN"] as const;
-
-export type StockLocation = (typeof STOCK_LOCATIONS)[number];
-
-export const STOCK_LOCATION_LABELS: Record<StockLocation, string> = {
-  WAREHOUSE: "Gudang",
-  KITCHEN: "Dapur",
 };
 
 /** Label tipe mutasi yang ramah dibaca; nilai tak dikenal dikembalikan apa adanya. */

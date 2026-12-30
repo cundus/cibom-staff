@@ -68,7 +68,6 @@ type RawMaterialApiRow = {
   usageUnit: string;
   conversionFactor: number;
   stockQty: number;
-  kitchenStockQty: number;
   minStockQty: number;
   avgUnitCostCents: number;
   isActive: boolean;

@@ -2,7 +2,6 @@ import { cache } from "react";
 import { sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import {
-  kitchenRequests,
   masterRequests,
   outletRequests,
   restockRequests,
@@ -21,7 +20,7 @@ import { shiftIncomplete } from "./shared";
 
 /**
  * Jumlah item yang menunggu aksi Admin/Owner untuk setiap menu persetujuan,
- * alokasi stok, permintaan dapur dan gerobak, dan verifikasi pendaftaran staff.
+ * alokasi stok, permintaan gerobak, dan verifikasi pendaftaran staff.
  * Semua kelompok permission yang aktif dihitung dalam satu query SELECT
  * dengan scalar subquery, sehingga tidak ada round-trip paralel ke database.
  * Role tanpa permission terkait langsung mendapat `{}` tanpa menyentuh DB.
@@ -88,7 +87,6 @@ export const getPendingNavBadges = cache(async (
 
   if (canManageInventory) {
     selects.push(
-      sql`(SELECT count(*)::int FROM ${kitchenRequests} WHERE ${kitchenRequests.status} = 'PENDING') AS pending_kitchen_requests`,
       sql`(SELECT count(*)::int FROM ${outletRequests} WHERE ${outletRequests.status} = 'DISCREPANCY' OR (${outletRequests.status} = 'PENDING' AND ${outletRequestHasMaterial})) AS open_outlet_requests`,
     );
   }
@@ -132,7 +130,6 @@ export const getPendingNavBadges = cache(async (
   }
 
   if (canManageInventory) {
-    put(NAV_BADGE_HREFS.kitchenRequests, count("pending_kitchen_requests"));
     put(NAV_BADGE_HREFS.outletRequests, count("open_outlet_requests"));
   }
 

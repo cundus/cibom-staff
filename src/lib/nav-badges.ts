@@ -13,7 +13,6 @@ export const NAV_BADGE_HREFS = {
   masterRequests: "/admin/persetujuan/master",
   allocations: "/admin/alokasi-stok",
   handovers: "/produksi/serah-terima",
-  kitchenRequests: "/admin/produksi/permintaan",
   outletRequests: "/admin/produksi/permintaan-gerobak",
   staffRegistrations: "/admin/staff",
 } as const;
@@ -65,11 +64,6 @@ export const FOLLOW_UP_ACTIONS = [
     href: NAV_BADGE_HREFS.outletRequests,
     label: "Permintaan gerobak",
     description: "Permintaan barang gerobak & selisih kiriman",
-  },
-  {
-    href: NAV_BADGE_HREFS.kitchenRequests,
-    label: "Permintaan dapur",
-    description: "Permintaan bahan baku dari dapur ke gudang",
   },
   {
     href: NAV_BADGE_HREFS.expenses,

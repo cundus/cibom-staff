@@ -336,9 +336,7 @@ test("getNavForRole & getMobileNavForRole expose the right menus and mobile nav 
     "/produksi/serah-terima",
     "/admin/produksi/adonan",
   ]);
-  assert.ok(!productionHrefs.includes("/admin/produksi/permintaan"));
   assert.deepEqual(groupHrefs("stok"), [
-    "/admin/produksi/permintaan",
     "/admin/produksi/permintaan-gerobak",
     "/admin/produksi/stok",
     "/admin/produksi/stok-barang",

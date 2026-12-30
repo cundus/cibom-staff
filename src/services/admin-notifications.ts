@@ -2,8 +2,6 @@ import { and, eq, isNotNull } from "drizzle-orm";
 import { db } from "@/db";
 import {
   branches,
-  kitchenRequestItems,
-  kitchenRequests,
   masterRequests,
   outletRequestItems,
   outletRequests,
@@ -16,7 +14,7 @@ import {
   users,
 } from "@/db/schema";
 import { formatDate, formatNumber } from "@/lib/format";
-import { formatOutletQty, formatStockQty } from "@/lib/inventory";
+import { formatOutletQty } from "@/lib/inventory";
 import { NAV_BADGE_HREFS } from "@/lib/nav-badges";
 import type { Permission } from "@/lib/permissions";
 import type { PushPayload } from "@/lib/web-push";
@@ -175,51 +173,6 @@ export async function restockRequestNotification(
     url: NAV_BADGE_HREFS.allocations,
     tag: `restock-${id}`,
     permissions: ["approvals:manage"],
-  };
-}
-
-/** Permintaan dapur ke gudang. */
-export async function kitchenRequestNotification(
-  id: string,
-): Promise<AdminNotification | null> {
-  const [request] = await db
-    .select({ note: kitchenRequests.note, requestedBy: users.name })
-    .from(kitchenRequests)
-    .leftJoin(users, eq(users.id, kitchenRequests.requestedById))
-    .where(
-      and(eq(kitchenRequests.id, id), eq(kitchenRequests.status, "PENDING")),
-    )
-    .limit(1);
-  if (!request) return null;
-  const items = await db
-    .select({
-      name: rawMaterials.name,
-      purchaseUnit: rawMaterials.purchaseUnit,
-      usageUnit: rawMaterials.usageUnit,
-      conversionFactor: rawMaterials.conversionFactor,
-      requestedQty: kitchenRequestItems.requestedQty,
-    })
-    .from(kitchenRequestItems)
-    .innerJoin(
-      rawMaterials,
-      eq(rawMaterials.id, kitchenRequestItems.rawMaterialId),
-    )
-    .where(eq(kitchenRequestItems.requestId, id));
-  return {
-    title: "Permintaan barang: Dapur",
-    body: bodyText(
-      request.requestedBy,
-      `minta dari gudang: ${summarizeItems(
-        items.map(
-          (item) =>
-            `${item.name} ${formatStockQty(item.requestedQty, item.conversionFactor, item.usageUnit, item.purchaseUnit)}`,
-        ),
-      )}`,
-      request.note,
-    ),
-    url: NAV_BADGE_HREFS.kitchenRequests,
-    tag: `kitchen-${id}`,
-    permissions: ["inventory:manage"],
   };
 }
 

@@ -436,7 +436,7 @@ export type ProductionFormMaterial = {
   usageUnit: string;
   purchaseUnit: string;
   conversionFactor: number;
-  /** Stok yang sudah ada di dapur, bukan stok gudang. */
+  /** Stok gudang; boleh minus bila barangnya belum dicatat. */
   stockQty: number;
   /** `null` bila user tidak boleh melihat biaya. */
   avgUnitCostCents: number | null;
@@ -466,7 +466,7 @@ export async function getProductionFormOptions({ includeCosts = false } = {}) {
         usageUnit: rawMaterials.usageUnit,
         purchaseUnit: rawMaterials.purchaseUnit,
         conversionFactor: rawMaterials.conversionFactor,
-        stockQty: rawMaterials.kitchenStockQty,
+        stockQty: rawMaterials.stockQty,
         avgUnitCostCents: rawMaterials.avgUnitCostCents,
       })
       .from(rawMaterials)
@@ -474,7 +474,7 @@ export async function getProductionFormOptions({ includeCosts = false } = {}) {
         and(
           eq(rawMaterials.isActive, true),
           eq(rawMaterials.isComplete, true),
-          // Barang khusus gerobak tidak pernah masuk stok dapur.
+          // Barang khusus gerobak tidak dipakai produksi.
           ne(rawMaterials.usedIn, "OUTLET"),
         ),
       )

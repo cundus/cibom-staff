@@ -36,7 +36,6 @@ import {
   isConsumableExpenseCategoryName,
   type ConsumablesBenchmark,
   type RawMaterialMovementType,
-  type StockLocation,
 } from "@/lib/inventory";
 import { getSupplyExpenses } from "./finance";
 import { isChargedOutletRequest, outletItemCost } from "./outlet-requests";
@@ -51,7 +50,6 @@ export type RawMaterialMovementFilters = {
   businessUnitId?: string | null;
   type?: RawMaterialMovementType;
   /** Kosong berarti gudang dan dapur. */
-  location?: StockLocation;
   page?: number;
   pageSize?: number;
   /** Sertakan biaya per satuan pakai (sen rupiah) — butuh izin HPP. */
@@ -68,7 +66,6 @@ export type RawMaterialMovementRow = {
   conversionFactor: number;
   businessUnitName: string | null;
   type: RawMaterialMovementType;
-  location: StockLocation;
   qtyDelta: number;
   balanceAfter: number;
   unitCostCents: number | null;
@@ -124,9 +121,6 @@ export async function listRawMaterialMovements(
   }
   if (filters.type) {
     clauses.push(eq(rawMaterialMovements.type, filters.type));
-  }
-  if (filters.location) {
-    clauses.push(eq(rawMaterialMovements.location, filters.location));
   }
   const where = clauses.length > 0 ? and(...clauses) : undefined;
 
@@ -243,7 +237,7 @@ export type ConsumableExpenseCategory = {
 export type ConsumablesReport = {
   /** Belanja pusat; hanya informasi karena menjadi biaya saat dikirim. */
   centralConsumablesCost: number;
-  /** Barang pendukung yang dikirim ke dapur. */
+  /** Barang pendukung yang dipakai dapur. */
   kitchenConsumablesCost: number;
   /** Pengeluaran shift ditambah kiriman gudang ke cabang. */
   branchConsumablesCost: number;

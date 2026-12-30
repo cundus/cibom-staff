@@ -362,22 +362,7 @@ test("penerima dan isi notifikasi", async (t) => {
     );
   });
 
-  await t.test("isi notifikasi dapur dan pengajuan baru", async () => {
-    const [aci] = await db
-      .insert(s.rawMaterials)
-      .values({
-        name: `${tag} aci`,
-        category: "MAIN",
-        purchaseUnit: "kg",
-        usageUnit: "gram",
-        conversionFactor: 1000,
-        usedIn: "KITCHEN",
-      })
-      .returning();
-    const [kitchen] = await db
-      .insert(s.kitchenRequests)
-      .values({ requestedById: staff.id })
-      .returning();
+  await t.test("isi notifikasi pengajuan baru", async () => {
     const [master] = await db
       .insert(s.masterRequests)
       .values({
@@ -388,20 +373,7 @@ test("penerima dan isi notifikasi", async (t) => {
       .returning();
     cleanups.push(async () => {
       await db.delete(s.masterRequests).where(eq(s.masterRequests.id, master.id));
-      await db
-        .delete(s.kitchenRequests)
-        .where(eq(s.kitchenRequests.id, kitchen.id));
-      await db.delete(s.rawMaterials).where(eq(s.rawMaterials.id, aci.id));
     });
-    await db.insert(s.kitchenRequestItems).values({
-      requestId: kitchen.id,
-      rawMaterialId: aci.id,
-      requestedQty: 2500,
-    });
-    assert.match(
-      (await notif.kitchenRequestNotification(kitchen.id))!.body,
-      /aci 2\.500 gram \(2,5 kg\)$/,
-    );
     const pengajuan = await notif.masterRequestNotification(master.id);
     assert.equal(pengajuan?.title, "Pengajuan cabang baru");
     assert.match(pengajuan!.body, /mengajukan cabang: Cabang Baru$/);

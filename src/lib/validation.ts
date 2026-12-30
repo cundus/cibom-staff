@@ -10,7 +10,6 @@ import { jakartaDateKey, PRODUCT_CATEGORIES } from "@/lib/format";
 import {
   RAW_MATERIAL_CATEGORIES,
   RAW_MATERIAL_USED_IN,
-  STOCK_LOCATIONS,
 } from "@/lib/inventory";
 import { normalizePhone } from "@/lib/normalize";
 import { DEFAULT_INITIAL_PASSWORD } from "@/lib/password";
@@ -1375,9 +1374,6 @@ export const rawMaterialStockSettingsSchema = z.object({
 });
 
 export const rawMaterialAdjustSchema = z.object({
-  location: z
-    .enum(STOCK_LOCATIONS, "Pilih tempat stok yang valid")
-    .default("WAREHOUSE"),
   newStockQty: z
     .number()
     .int("Stok fisik harus bilangan bulat")
@@ -1396,14 +1392,14 @@ const kitchenRequestNote = z.preprocess(
   z.string().trim().max(300, "Catatan maksimal 300 karakter").optional(),
 );
 
-/** Permintaan barang dapur ke gudang; jumlah dalam satuan pakai. */
-export const kitchenRequestCreateSchema = z.object({
+/** Barang gudang yang dipakai dapur di luar adonan; jumlah dalam satuan pakai. */
+export const kitchenUsageSchema = z.object({
   note: kitchenRequestNote,
   items: z
     .array(
       z.object({
         rawMaterialId: z.uuid("Barang tidak valid"),
-        requestedQty: z
+        qty: z
           .number()
           .int("Jumlah harus pas dalam satuan hitung")
           .min(1, "Jumlah minimal 1")
@@ -1411,28 +1407,10 @@ export const kitchenRequestCreateSchema = z.object({
       }),
     )
     .min(1, "Pilih minimal satu barang")
-    .max(50, "Maksimal 50 barang per permintaan"),
+    .max(50, "Maksimal 50 barang per catatan"),
 });
 
-/** Admin mengirim barang; jumlah boleh dikurangi, 0 berarti tidak dikirim. */
-export const kitchenRequestSendSchema = z.object({
-  note: kitchenRequestNote,
-  items: z
-    .array(
-      z.object({
-        rawMaterialId: z.uuid("Barang tidak valid"),
-        sentQty: z
-          .number()
-          .int("Jumlah harus pas dalam satuan hitung")
-          .min(0, "Jumlah tidak boleh negatif")
-          .max(1_000_000_000, "Jumlah terlalu besar"),
-      }),
-    )
-    .min(1, "Pilih minimal satu barang")
-    .max(50, "Maksimal 50 barang per permintaan"),
-});
-
-export const kitchenRequestReasonSchema = z.object({ reason: reversalReason });
+export const stockReversalSchema = z.object({ reason: reversalReason });
 
 /** Permintaan yang dibuat admin untuk satu cabang. */
 export const outletRequestCreateSchema = outletRequestInputSchema.extend({

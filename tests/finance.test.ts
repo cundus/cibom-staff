@@ -24,6 +24,10 @@ import {
   createRawMaterialPurchase,
   voidRawMaterialPurchase,
 } from "../src/services/raw-material-purchases";
+import {
+  recordKitchenUsage,
+  voidKitchenUsage,
+} from "../src/services/kitchen-requests";
 
 const base = process.env.TEST_BASE_URL ?? "http://localhost:3000";
 
@@ -515,53 +519,31 @@ test("belanja bahan produksi tidak mengurangi laba dua kali", async (t) => {
     assert.equal(summary.netProfit, 0);
     assert.deepEqual(summary.expenseCategories, []);
 
-    // Kiriman ke dapur: kemasan & minyak jadi biaya, bahan produksi lewat HPP.
+    // Barang yang dipakai dapur jadi biaya; bahan produksi ditolak (lewat HPP).
     await pool.query(
-      "UPDATE raw_materials SET business_unit_id = $1 WHERE id = ANY($2::uuid[])",
+      "UPDATE raw_materials SET business_unit_id = $1, used_in = 'BOTH' WHERE id = ANY($2::uuid[])",
       [unitId, Object.values(ids)],
     );
-    for (const id of Object.values(ids)) {
-      await pool.query(
-        `INSERT INTO raw_material_movements
-           (raw_material_id, type, location, qty_delta, balance_after, unit_cost_cents)
-         SELECT id, 'TRANSFER', 'KITCHEN', 500, 500, avg_unit_cost_cents
-         FROM raw_materials WHERE id = $1`,
-        [id],
-      );
-    }
-    const delivered = await getProfitLossSummary(filters);
-    assert.equal(delivered.supplyExpenses, 25_000);
-    assert.equal(delivered.netProfit, -25_000);
-    assert.deepEqual(delivered.expenseCategories, [
+    const pakai = (rawMaterialId: string) => ({ rawMaterialId, qty: 500 });
+    await assert.rejects(
+      recordKitchenUsage({ items: [pakai(ids.main)] }, actorId),
+      /Catat produksi/,
+    );
+    const usage = await recordKitchenUsage(
+      { items: [pakai(ids.pack), pakai(ids.oil)] },
+      actorId,
+    );
+    const used = await getProfitLossSummary(filters);
+    assert.equal(used.supplyExpenses, 25_000);
+    assert.equal(used.netProfit, -25_000);
+    assert.deepEqual(used.expenseCategories, [
       { categoryName: KITCHEN_SUPPLY_LABEL, amount: 25_000, source: "GENERAL" },
     ]);
 
     // Uang keluar tetap utuh di arus kas.
     assert.equal((await getCashflowSummary(filters)).generalExpenses, 150_000);
 
-    // Minyak yang dipakai resep ikut HPP, jadi bukan biaya lagi.
-    await pool.query(
-      `INSERT INTO products (id, name, category, sell_price, hpp)
-       VALUES ($1, $2, 'Gorengan', 5000, 3000)`,
-      [productId, `Produk Laba ${suffix}`],
-    );
-    await pool.query(
-      "INSERT INTO product_recipes (id, product_id, batch_yield) VALUES ($1, $2, 10)",
-      [recipeId, productId],
-    );
-    await pool.query(
-      `INSERT INTO product_recipe_items (recipe_id, raw_material_id, qty_required)
-       VALUES ($1, $2, 5)`,
-      [recipeId, ids.oil],
-    );
-    const withRecipe = await getProfitLossSummary(filters);
-    assert.equal(withRecipe.supplyExpenses, 10_000);
-
-    // Sama halnya bila minyak masuk adonan, tanpa resep lama.
-    await pool.query("DELETE FROM product_recipe_items WHERE recipe_id = $1", [
-      recipeId,
-    ]);
-    assert.equal((await getProfitLossSummary(filters)).supplyExpenses, 25_000);
+    // Setelah masuk adonan, minyak hanya boleh lewat produksi; biaya lama tetap.
     const dough = await pool.query(
       "INSERT INTO doughs (name) VALUES ($1) RETURNING id",
       [`Adonan Laba ${suffix}`],
@@ -570,8 +552,16 @@ test("belanja bahan produksi tidak mengurangi laba dua kali", async (t) => {
       "INSERT INTO dough_materials (dough_id, raw_material_id) VALUES ($1, $2)",
       [dough.rows[0].id, ids.oil],
     );
-    assert.equal((await getProfitLossSummary(filters)).supplyExpenses, 10_000);
+    await assert.rejects(
+      recordKitchenUsage({ items: [pakai(ids.oil)] }, actorId),
+      /Catat produksi/,
+    );
+    assert.equal((await getProfitLossSummary(filters)).supplyExpenses, 25_000);
     await pool.query("DELETE FROM doughs WHERE id = $1", [dough.rows[0].id]);
+
+    // Dibatalkan: biaya hilang seluruhnya.
+    await voidKitchenUsage(usage.id, "Salah mengisi jumlah", actorId);
+    assert.equal((await getProfitLossSummary(filters)).supplyExpenses, 0);
 
     // Nota dibatalkan: tidak tersisa di laba maupun arus kas.
     await voidRawMaterialPurchase(
@@ -590,6 +580,9 @@ test("belanja bahan produksi tidak mengurangi laba dua kali", async (t) => {
       "DELETE FROM raw_material_movements WHERE raw_material_id = ANY($1::uuid[])",
       [materialIds],
     );
+    await pool.query("DELETE FROM kitchen_requests WHERE requested_by_id = $1", [
+      actorId,
+    ]);
     if (purchaseId) {
       await pool.query("DELETE FROM raw_material_purchases WHERE id = $1", [
         purchaseId,

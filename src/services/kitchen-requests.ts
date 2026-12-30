@@ -1,16 +1,14 @@
-import { asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import type { z } from "zod";
 import { db } from "@/db";
 import {
+  doughMaterials,
   kitchenRequestItems,
   kitchenRequests,
   rawMaterialMovements,
   rawMaterials,
 } from "@/db/schema";
-import type {
-  kitchenRequestCreateSchema,
-  kitchenRequestSendSchema,
-} from "@/lib/validation";
+import type { kitchenUsageSchema } from "@/lib/validation";
 import {
   AUDIT_ACTIONS,
   AUDIT_ENTITY_TYPES,
@@ -18,130 +16,63 @@ import {
   requireReversalReason,
 } from "./audit";
 import { ServiceError } from "./errors";
+import { lockWarehouseMaterials } from "./warehouse-stock";
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
-type CreateInput = z.infer<typeof kitchenRequestCreateSchema>;
-type SendInput = z.infer<typeof kitchenRequestSendSchema>;
+type UsageInput = z.infer<typeof kitchenUsageSchema>;
 
-const PG_INT_MAX = 2_147_483_647;
-
-/** Kunci permintaan agar tidak diproses dua admin sekaligus. */
-async function lockRequest(
-  tx: Transaction,
-  id: string,
-  expected: "PENDING" | "SENT",
-) {
-  const [request] = await tx
-    .select()
-    .from(kitchenRequests)
-    .where(eq(kitchenRequests.id, id))
-    .for("update")
-    .limit(1);
-  if (!request) throw new ServiceError("Permintaan tidak ditemukan.", 404);
-  if (request.status !== expected) {
-    throw new ServiceError(
-      expected === "PENDING"
-        ? "Permintaan ini sudah diproses. Muat ulang halaman."
-        : "Hanya kiriman yang sudah dikirim yang bisa dibatalkan.",
-      409,
-    );
-  }
-  return request;
-}
-
-/** Kunci barang dengan urutan id yang sama di semua alur agar tidak deadlock. */
-async function lockMaterials(tx: Transaction, ids: string[]) {
-  const rows = await tx
-    .select({
-      id: rawMaterials.id,
-      name: rawMaterials.name,
-      usageUnit: rawMaterials.usageUnit,
-      usedIn: rawMaterials.usedIn,
-      stockQty: rawMaterials.stockQty,
-      kitchenStockQty: rawMaterials.kitchenStockQty,
-      avgUnitCostCents: rawMaterials.avgUnitCostCents,
-      isActive: rawMaterials.isActive,
-      isComplete: rawMaterials.isComplete,
-    })
-    .from(rawMaterials)
-    .where(inArray(rawMaterials.id, [...new Set(ids)].sort()))
-    .orderBy(asc(rawMaterials.id))
-    .for("update");
-  return new Map(rows.map((row) => [row.id, row]));
-}
-
-function listItems(tx: Transaction, requestId: string) {
-  return tx
-    .select()
-    .from(kitchenRequestItems)
-    .where(eq(kitchenRequestItems.requestId, requestId))
-    .orderBy(asc(kitchenRequestItems.rawMaterialId));
-}
-
-/**
- * Pindahkan stok antara gudang dan dapur beserta dua baris kartu stoknya.
- * `qty` positif berarti gudang → dapur, negatif berarti dikembalikan.
- */
+/** Ubah stok gudang dan tulis satu baris kartu stok. */
 async function moveStock(
   tx: Transaction,
   input: {
-    material: {
-      id: string;
-      stockQty: number;
-      kitchenStockQty: number;
-      avgUnitCostCents: number;
-    };
-    qty: number;
+    material: { id: string; stockQty: number };
+    qtyDelta: number;
+    unitCostCents: number;
     type: "TRANSFER" | "TRANSFER_VOID";
-    requestId: string;
+    usageId: string;
     note: string;
     actorId: string;
   },
 ) {
-  const { material, qty } = input;
-  const stockQty = material.stockQty - qty;
-  const kitchenStockQty = material.kitchenStockQty + qty;
-
+  const balanceAfter = input.material.stockQty + input.qtyDelta;
   await tx
     .update(rawMaterials)
-    .set({ stockQty, kitchenStockQty, updatedAt: new Date() })
-    .where(eq(rawMaterials.id, material.id));
-
-  const shared = {
-    rawMaterialId: material.id,
+    .set({ stockQty: balanceAfter, updatedAt: new Date() })
+    .where(eq(rawMaterials.id, input.material.id));
+  await tx.insert(rawMaterialMovements).values({
+    rawMaterialId: input.material.id,
     type: input.type,
-    unitCostCents: material.avgUnitCostCents,
+    location: "WAREHOUSE",
+    qtyDelta: input.qtyDelta,
+    balanceAfter,
+    unitCostCents: input.unitCostCents,
     referenceType: "KITCHEN_REQUEST",
-    referenceId: input.requestId,
+    referenceId: input.usageId,
     note: input.note,
     createdById: input.actorId,
-  };
-  await tx.insert(rawMaterialMovements).values([
-    { ...shared, location: "WAREHOUSE", qtyDelta: -qty, balanceAfter: stockQty },
-    {
-      ...shared,
-      location: "KITCHEN",
-      qtyDelta: qty,
-      balanceAfter: kitchenStockQty,
-    },
-  ]);
+  });
 }
 
-/** Dapur meminta barang; stok belum berubah sampai admin mengirim. */
-export async function createKitchenRequest(
-  input: CreateInput,
-  actorId: string,
-) {
+/**
+ * Catat barang gudang yang dipakai dapur di luar adonan (gas, minyak,
+ * plastik). Stok langsung berkurang, boleh minus, dan nilainya menjadi biaya.
+ * Bahan adonan ditolak karena stok dan biayanya sudah lewat Catat produksi.
+ */
+export async function recordKitchenUsage(input: UsageInput, actorId: string) {
   const ids = input.items.map((item) => item.rawMaterialId);
   if (new Set(ids).size !== ids.length) {
-    throw new ServiceError(
-      "Barang yang sama tidak boleh diminta dua kali dalam satu permintaan.",
-      400,
-    );
+    throw new ServiceError("Barang yang sama tidak boleh dipilih dua kali.", 400);
   }
 
   return db.transaction(async (tx) => {
-    const byId = await lockMaterials(tx, ids);
+    const byId = await lockWarehouseMaterials(tx, ids);
+    const inDough = new Set(
+      (
+        await tx
+          .selectDistinct({ id: doughMaterials.rawMaterialId })
+          .from(doughMaterials)
+      ).map((row) => row.id),
+    );
     for (const id of ids) {
       const material = byId.get(id);
       if (!material || !material.isActive || !material.isComplete) {
@@ -151,226 +82,121 @@ export async function createKitchenRequest(
         );
       }
       if (material.usedIn === "OUTLET") {
+        throw new ServiceError(`${material.name} hanya untuk gerobak.`, 400);
+      }
+      if (material.category === "MAIN" || inDough.has(id)) {
         throw new ServiceError(
-          `${material.name} hanya untuk gerobak dan tidak bisa diminta dapur.`,
+          `${material.name} adalah bahan produksi. Catat lewat Catat produksi supaya masuk HPP dan tidak terpotong dua kali.`,
           400,
         );
       }
     }
 
-    const [request] = await tx
+    const now = new Date();
+    const [usage] = await tx
       .insert(kitchenRequests)
-      .values({ note: input.note ?? null, requestedById: actorId })
+      .values({
+        status: "SENT",
+        note: input.note ?? null,
+        requestedById: actorId,
+        handledById: actorId,
+        handledAt: now,
+      })
       .returning();
     await tx.insert(kitchenRequestItems).values(
       input.items.map((item) => ({
-        requestId: request.id,
+        requestId: usage.id,
         rawMaterialId: item.rawMaterialId,
-        requestedQty: item.requestedQty,
+        requestedQty: item.qty,
+        sentQty: item.qty,
       })),
     );
-    await recordAudit(
-      {
-        actorId,
-        action: AUDIT_ACTIONS.KITCHEN_REQUEST_CREATE,
-        entityType: AUDIT_ENTITY_TYPES.KITCHEN_REQUEST,
-        entityId: request.id,
-        reason: "Dapur minta barang ke gudang",
-        before: {},
-        after: {
-          status: request.status,
-          note: request.note,
-          items: input.items.map((item) => ({
-            name: byId.get(item.rawMaterialId)!.name,
-            requestedQty: item.requestedQty,
-          })),
-        },
-      },
-      tx,
-    );
-    return request;
-  });
-}
-
-/**
- * Admin mengirim barang: stok gudang turun dan stok dapur naik. Stok gudang
- * boleh menjadi minus bila barangnya ada tetapi belum dicatat.
- */
-export async function sendKitchenRequest(
-  id: string,
-  input: SendInput,
-  actorId: string,
-) {
-  return db.transaction(async (tx) => {
-    await lockRequest(tx, id, "PENDING");
-    const items = await listItems(tx, id);
-
-    const sentById = new Map(
-      input.items.map((item) => [item.rawMaterialId, item.sentQty]),
-    );
-    if (
-      input.items.length !== items.length ||
-      items.some((item) => !sentById.has(item.rawMaterialId))
-    ) {
-      throw new ServiceError(
-        "Daftar barang tidak sama dengan permintaan. Muat ulang halaman.",
-        409,
-      );
-    }
-    if (!input.items.some((item) => item.sentQty > 0)) {
-      throw new ServiceError(
-        "Semua jumlahnya 0. Tolak permintaan bila tidak ada yang dikirim.",
-        400,
-      );
-    }
-
-    const byId = await lockMaterials(
-      tx,
-      items.map((item) => item.rawMaterialId),
-    );
-    const sentItems: { name: string; requestedQty: number; sentQty: number }[] =
-      [];
-    for (const item of items) {
+    for (const item of input.items) {
       const material = byId.get(item.rawMaterialId)!;
-      const sentQty = sentById.get(item.rawMaterialId)!;
-      if (material.kitchenStockQty + sentQty > PG_INT_MAX) {
-        throw new ServiceError(
-          `Stok dapur ${material.name} akan melebihi batas sistem.`,
-          400,
-        );
-      }
-      await tx
-        .update(kitchenRequestItems)
-        .set({ sentQty })
-        .where(eq(kitchenRequestItems.id, item.id));
-      if (sentQty > 0) {
-        await moveStock(tx, {
-          material,
-          qty: sentQty,
-          type: "TRANSFER",
-          requestId: id,
-          note: "Kirim ke dapur",
-          actorId,
-        });
-      }
-      sentItems.push({
-        name: material.name,
-        requestedQty: item.requestedQty,
-        sentQty,
+      await moveStock(tx, {
+        material,
+        qtyDelta: -item.qty,
+        unitCostCents: material.avgUnitCostCents,
+        type: "TRANSFER",
+        usageId: usage.id,
+        note: input.note ?? "Dipakai dapur",
+        actorId,
       });
     }
-
-    const [request] = await tx
-      .update(kitchenRequests)
-      .set({
-        status: "SENT",
-        handledById: actorId,
-        handledAt: new Date(),
-        handleNote: input.note ?? null,
-      })
-      .where(eq(kitchenRequests.id, id))
-      .returning();
     await recordAudit(
       {
         actorId,
         action: AUDIT_ACTIONS.KITCHEN_REQUEST_SEND,
         entityType: AUDIT_ENTITY_TYPES.KITCHEN_REQUEST,
-        entityId: id,
-        reason: "Kirim barang gudang ke dapur",
-        before: { status: "PENDING" },
-        after: { status: "SENT", note: request.handleNote, items: sentItems },
+        entityId: usage.id,
+        reason: "Barang gudang dipakai dapur",
+        before: {},
+        after: {
+          status: usage.status,
+          note: usage.note,
+          items: input.items.map((item) => ({
+            name: byId.get(item.rawMaterialId)!.name,
+            qty: item.qty,
+          })),
+        },
       },
       tx,
     );
-    return request;
+    return usage;
   });
 }
 
-/** Tutup permintaan yang belum dikirim; stok tidak berubah. */
-async function closePendingRequest(
+/** Batalkan catatan yang salah: stok kembali dan biayanya terhapus. */
+export async function voidKitchenUsage(
   id: string,
   reason: string,
   actorId: string,
-  status: "REJECTED" | "CANCELLED",
 ) {
   const handleNote = requireReversalReason(reason);
   return db.transaction(async (tx) => {
-    await lockRequest(tx, id, "PENDING");
-    const [request] = await tx
-      .update(kitchenRequests)
-      .set({ status, handledById: actorId, handledAt: new Date(), handleNote })
+    const [existing] = await tx
+      .select()
+      .from(kitchenRequests)
       .where(eq(kitchenRequests.id, id))
-      .returning();
-    await recordAudit(
-      {
-        actorId,
-        action:
-          status === "REJECTED"
-            ? AUDIT_ACTIONS.KITCHEN_REQUEST_REJECT
-            : AUDIT_ACTIONS.KITCHEN_REQUEST_CANCEL,
-        entityType: AUDIT_ENTITY_TYPES.KITCHEN_REQUEST,
-        entityId: id,
-        reason: handleNote,
-        before: { status: "PENDING" },
-        after: { status },
-      },
+      .for("update")
+      .limit(1);
+    if (!existing) throw new ServiceError("Catatan tidak ditemukan.", 404);
+    if (existing.status !== "SENT") {
+      throw new ServiceError("Catatan ini sudah dibatalkan.", 409);
+    }
+
+    // Harga saat dicatat, supaya biaya yang dibatalkan persis sama.
+    const used = await tx
+      .select({
+        rawMaterialId: rawMaterialMovements.rawMaterialId,
+        qtyDelta: rawMaterialMovements.qtyDelta,
+        unitCostCents: rawMaterialMovements.unitCostCents,
+      })
+      .from(rawMaterialMovements)
+      .where(
+        and(
+          eq(rawMaterialMovements.referenceType, "KITCHEN_REQUEST"),
+          eq(rawMaterialMovements.referenceId, id),
+          eq(rawMaterialMovements.type, "TRANSFER"),
+        ),
+      )
+      .orderBy(asc(rawMaterialMovements.rawMaterialId));
+    const byId = await lockWarehouseMaterials(
       tx,
+      used.map((row) => row.rawMaterialId),
     );
-    return request;
-  });
-}
-
-export function rejectKitchenRequest(
-  id: string,
-  reason: string,
-  actorId: string,
-) {
-  return closePendingRequest(id, reason, actorId, "REJECTED");
-}
-
-export function cancelKitchenRequest(
-  id: string,
-  reason: string,
-  actorId: string,
-) {
-  return closePendingRequest(id, reason, actorId, "CANCELLED");
-}
-
-/** Batalkan kiriman yang salah selama barangnya masih utuh di dapur. */
-export async function voidKitchenRequest(
-  id: string,
-  reason: string,
-  actorId: string,
-) {
-  const handleNote = requireReversalReason(reason);
-  return db.transaction(async (tx) => {
-    await lockRequest(tx, id, "SENT");
-    const items = (await listItems(tx, id)).filter(
-      (item) => (item.sentQty ?? 0) > 0,
-    );
-    const byId = await lockMaterials(
-      tx,
-      items.map((item) => item.rawMaterialId),
-    );
-    for (const item of items) {
-      const material = byId.get(item.rawMaterialId)!;
-      const qty = item.sentQty!;
-      if (material.kitchenStockQty < qty) {
-        throw new ServiceError(
-          `Stok dapur ${material.name} tinggal ${material.kitchenStockQty} ${material.usageUnit}, jadi kiriman ini tidak bisa dibatalkan.`,
-          409,
-        );
-      }
+    for (const row of used) {
       await moveStock(tx, {
-        material,
-        qty: -qty,
+        material: byId.get(row.rawMaterialId)!,
+        qtyDelta: -row.qtyDelta,
+        unitCostCents: row.unitCostCents,
         type: "TRANSFER_VOID",
-        requestId: id,
+        usageId: id,
         note: handleNote,
         actorId,
       });
     }
-    const [request] = await tx
+    const [usage] = await tx
       .update(kitchenRequests)
       .set({
         status: "VOID",
@@ -392,6 +218,6 @@ export async function voidKitchenRequest(
       },
       tx,
     );
-    return request;
+    return usage;
   });
 }

@@ -79,8 +79,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   KITCHEN_REQUEST_CREATE: "Dapur minta barang",
   KITCHEN_REQUEST_CANCEL: "Batalkan permintaan dapur",
   KITCHEN_REQUEST_REJECT: "Tolak permintaan dapur",
-  KITCHEN_REQUEST_SEND: "Kirim barang ke dapur",
-  KITCHEN_REQUEST_VOID: "Batalkan kiriman ke dapur",
+  KITCHEN_REQUEST_SEND: "Barang dipakai dapur",
+  KITCHEN_REQUEST_VOID: "Batalkan barang dipakai dapur",
   OUTLET_REQUEST_CREATE: "Gerobak minta barang",
   OUTLET_REQUEST_CANCEL: "Ganti permintaan gerobak",
   OUTLET_REQUEST_REJECT: "Tolak permintaan gerobak",
@@ -116,7 +116,7 @@ export const AUDIT_ENTITY_LABELS: Record<string, string> = {
   PRODUCT_RECIPE: "Resep produk",
   DOUGH: "Adonan",
   PRODUCTION_BATCH: "Batch produksi",
-  KITCHEN_REQUEST: "Permintaan dapur",
+  KITCHEN_REQUEST: "Barang dipakai dapur",
   OUTLET_REQUEST: "Permintaan gerobak",
 };
 

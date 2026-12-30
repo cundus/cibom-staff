@@ -128,7 +128,6 @@ async function validateBusinessUnit(
 type CostedMaterial = {
   id: string;
   stockQty: number;
-  kitchenStockQty: number;
   avgUnitCostCents: number;
 };
 
@@ -327,7 +326,7 @@ function averageCostWithoutPurchase(
     return total;
   }, 0);
   const start = {
-    stockQty: material.stockQty + material.kitchenStockQty - recordedQty,
+    stockQty: material.stockQty - recordedQty,
     avgUnitCostCents: startAvg,
   };
 
@@ -370,7 +369,6 @@ export async function createRawMaterialPurchase(
         usageUnit: rawMaterials.usageUnit,
         conversionFactor: rawMaterials.conversionFactor,
         stockQty: rawMaterials.stockQty,
-        kitchenStockQty: rawMaterials.kitchenStockQty,
         avgUnitCostCents: rawMaterials.avgUnitCostCents,
         isActive: rawMaterials.isActive,
         isComplete: rawMaterials.isComplete,
@@ -443,9 +441,8 @@ export async function createRawMaterialPurchase(
         unitCostCents,
         newStockQty,
         previousAvgUnitCostCents: material.avgUnitCostCents,
-        // Satu harga rata-rata berlaku untuk stok gudang dan dapur.
         newAvgUnitCostCents: computeMovingAverageCostCents(
-          material.stockQty + material.kitchenStockQty,
+          material.stockQty,
           material.avgUnitCostCents,
           usageQty,
           totalCostCents,
@@ -621,7 +618,6 @@ export async function voidRawMaterialPurchase(
               id: rawMaterials.id,
               name: rawMaterials.name,
               stockQty: rawMaterials.stockQty,
-              kitchenStockQty: rawMaterials.kitchenStockQty,
               avgUnitCostCents: rawMaterials.avgUnitCostCents,
             })
             .from(rawMaterials)
@@ -646,7 +642,7 @@ export async function voidRawMaterialPurchase(
         409,
         {
           reason:
-            "Batalkan dulu kiriman ke dapur atau gerobak, atau koreksi lewat stock opname.",
+            "Batalkan dulu produksi atau kiriman ke gerobak, atau koreksi lewat stock opname.",
         },
       );
     }

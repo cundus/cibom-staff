@@ -164,8 +164,8 @@ export const navGroups: NavGroup[] = [
       },
       {
         href: "/produksi/permintaan",
-        label: "Minta barang",
-        shortLabel: "Minta",
+        label: "Barang dipakai dapur",
+        shortLabel: "Pakai",
         icon: HandPlatter,
         permission: "production:view",
         mobile: true,
@@ -195,12 +195,6 @@ export const navGroups: NavGroup[] = [
     id: "stok",
     label: "Gudang",
     items: [
-      {
-        href: "/admin/produksi/permintaan",
-        label: "Permintaan dapur",
-        icon: ClipboardCheck,
-        permission: "inventory:manage",
-      },
       {
         href: "/admin/produksi/permintaan-gerobak",
         label: "Permintaan gerobak",

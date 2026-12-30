@@ -8,9 +8,6 @@ import {
   financeEntries,
   outletRequestItems,
   outletRequests,
-  doughMaterials,
-  productionBatchMaterials,
-  productRecipeItems,
   products,
   rawMaterialMovements,
   rawMaterialPurchaseItems,
@@ -145,27 +142,6 @@ function shiftExpenseConditions(
   return clauses;
 }
 
-/**
- * Barang yang biayanya masuk HPP produk: kategori Bahan Produksi, atau barang
- * lain yang masuk adonan, pernah dipakai produksi, atau ada di resep lama. Kirimannya ke dapur tidak boleh dihitung sebagai
- * biaya karena sudah mengurangi laba saat produknya terjual.
- */
-const costedInHpp = sql`(
-  ${rawMaterials.category} = 'MAIN'
-  or exists (
-    select 1 from ${productRecipeItems}
-    where ${productRecipeItems.rawMaterialId} = ${rawMaterials.id}
-  )
-  or exists (
-    select 1 from ${doughMaterials}
-    where ${doughMaterials.rawMaterialId} = ${rawMaterials.id}
-  )
-  or exists (
-    select 1 from ${productionBatchMaterials}
-    where ${productionBatchMaterials.rawMaterialId} = ${rawMaterials.id}
-  )
-)`;
-
 /** Nama baris biaya barang pendukung yang keluar dari gudang. */
 export const OUTLET_SUPPLY_LABEL = "Barang pendukung gerobak";
 export const KITCHEN_SUPPLY_LABEL = "Barang pendukung dapur";
@@ -173,7 +149,8 @@ export const KITCHEN_SUPPLY_LABEL = "Barang pendukung dapur";
 /**
  * Biaya barang pendukung, dihitung saat keluar dari gudang (bukan saat dibeli)
  * supaya tidak terhitung dua kali. Kiriman ke gerobak menjadi biaya cabangnya;
- * kiriman ke dapur tidak punya cabang, jadi hanya tampil di total.
+ * pemakaian dapur tidak punya cabang, jadi hanya tampil di total. Bahan
+ * adonan tidak ikut karena biayanya sudah lewat HPP (ditolak saat dicatat).
  */
 export async function getSupplyExpenses(
   filters: FinanceFilters,
@@ -214,11 +191,9 @@ export async function getSupplyExpenses(
     );
   }
   const kitchenClauses: SQL[] = [
-    eq(rawMaterialMovements.location, "KITCHEN"),
     inArray(rawMaterialMovements.type, ["TRANSFER", "TRANSFER_VOID"]),
     gte(rawMaterialMovements.createdAt, from),
     lte(rawMaterialMovements.createdAt, to),
-    sql`not ${costedInHpp}`,
   ];
   if (filters.businessUnitId) {
     kitchenClauses.push(
@@ -255,7 +230,7 @@ export async function getSupplyExpenses(
       : db
           .select({
             amount:
-              sql<number>`coalesce(sum(round(${rawMaterialMovements.qtyDelta}::numeric * ${rawMaterialMovements.unitCostCents} / 100)), 0)`.mapWith(
+              sql<number>`coalesce(sum(round(-${rawMaterialMovements.qtyDelta}::numeric * ${rawMaterialMovements.unitCostCents} / 100)), 0)`.mapWith(
                 Number,
               ),
           })

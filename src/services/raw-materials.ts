@@ -46,7 +46,6 @@ async function assertUnitsChangeAllowed(
     usageUnit: string;
     conversionFactor: number;
     stockQty: number;
-    kitchenStockQty: number;
   },
   next: { purchaseUnit: string; usageUnit: string; conversionFactor: number },
 ) {
@@ -64,7 +63,7 @@ async function assertUnitsChangeAllowed(
     .from(rawMaterialMovements)
     .where(eq(rawMaterialMovements.rawMaterialId, id))
     .limit(1);
-  if (movement || existing.stockQty > 0 || existing.kitchenStockQty > 0) {
+  if (movement || existing.stockQty > 0) {
     throw new ServiceError(UNIT_LOCKED, 409, { conversionFactor: UNIT_LOCKED });
   }
 
@@ -111,7 +110,6 @@ const RETURNING = {
   usageUnit: rawMaterials.usageUnit,
   conversionFactor: rawMaterials.conversionFactor,
   stockQty: rawMaterials.stockQty,
-  kitchenStockQty: rawMaterials.kitchenStockQty,
   minStockQty: rawMaterials.minStockQty,
   avgUnitCostCents: rawMaterials.avgUnitCostCents,
   isActive: rawMaterials.isActive,
@@ -203,7 +201,6 @@ export async function updateRawMaterial(
         usageUnit: rawMaterials.usageUnit,
         conversionFactor: rawMaterials.conversionFactor,
         stockQty: rawMaterials.stockQty,
-        kitchenStockQty: rawMaterials.kitchenStockQty,
         minStockQty: rawMaterials.minStockQty,
         avgUnitCostCents: rawMaterials.avgUnitCostCents,
         isActive: rawMaterials.isActive,
@@ -368,7 +365,6 @@ export async function adjustRawMaterialStock(
         id: rawMaterials.id,
         name: rawMaterials.name,
         stockQty: rawMaterials.stockQty,
-        kitchenStockQty: rawMaterials.kitchenStockQty,
         avgUnitCostCents: rawMaterials.avgUnitCostCents,
         isComplete: rawMaterials.isComplete,
       })
@@ -387,11 +383,7 @@ export async function adjustRawMaterialStock(
       );
     }
 
-    const inKitchen = input.location === "KITCHEN";
-    const previousQty = inKitchen
-      ? existing.kitchenStockQty
-      : existing.stockQty;
-    const qtyDelta = input.newStockQty - previousQty;
+    const qtyDelta = input.newStockQty - existing.stockQty;
     if (qtyDelta === 0) {
       throw new ServiceError(
         "Stok fisik sama dengan stok sistem, tidak ada yang disesuaikan.",
@@ -403,9 +395,7 @@ export async function adjustRawMaterialStock(
     const [material] = await tx
       .update(rawMaterials)
       .set({
-        ...(inKitchen
-          ? { kitchenStockQty: input.newStockQty }
-          : { stockQty: input.newStockQty }),
+        stockQty: input.newStockQty,
         updatedAt: new Date(),
       })
       .where(eq(rawMaterials.id, id))
@@ -414,7 +404,6 @@ export async function adjustRawMaterialStock(
     await tx.insert(rawMaterialMovements).values({
       rawMaterialId: id,
       type: "ADJUSTMENT",
-      location: input.location,
       qtyDelta,
       balanceAfter: input.newStockQty,
       unitCostCents: existing.avgUnitCostCents,
@@ -432,14 +421,10 @@ export async function adjustRawMaterialStock(
         entityId: id,
         reason,
         before: {
-          location: input.location,
-          stockQty: existing.stockQty,
-          kitchenStockQty: existing.kitchenStockQty,
+              stockQty: existing.stockQty,
         },
         after: {
-          location: input.location,
-          stockQty: material.stockQty,
-          kitchenStockQty: material.kitchenStockQty,
+              stockQty: material.stockQty,
           qtyDelta,
         },
       },

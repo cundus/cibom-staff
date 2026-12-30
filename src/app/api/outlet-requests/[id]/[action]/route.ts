@@ -10,7 +10,7 @@ import { requireApiPermission, requireApiPermissions } from "@/lib/auth";
 import { notifyAdmins } from "@/lib/notify-admins";
 import {
   isUuid,
-  kitchenRequestReasonSchema,
+  stockReversalSchema,
   outletDeliveryReceiveSchema,
   outletRequestResolveSchema,
   outletRequestSendSchema,
@@ -80,7 +80,7 @@ export const POST = withRouteErrors(async function POST(
       return NextResponse.json({ request: received });
     }
 
-    const parsed = kitchenRequestReasonSchema.safeParse(body);
+    const parsed = stockReversalSchema.safeParse(body);
     if (!parsed.success) {
       return validationError(parsed.error, "Periksa kembali alasannya.");
     }

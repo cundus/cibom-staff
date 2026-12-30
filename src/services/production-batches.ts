@@ -91,7 +91,7 @@ function batchSnapshot(
 
 /**
  * Catat batch produksi harian dalam satu transaksi atomik: validasi produk,
- * potong stok bahan di dapur, tulis kartu stok, simpan batch + rincian bahan, lalu
+ * potong stok bahan di gudang, tulis kartu stok, simpan batch + rincian bahan, lalu
  * perbarui Moving Average HPP produk bila bahan baku dipakai.
  *
  * `qtyRejected` hanya dicatat sebagai informasi kualitas; seluruh biaya bahan
@@ -168,7 +168,7 @@ async function insertProductionBatch(
             id: rawMaterials.id,
             name: rawMaterials.name,
             usageUnit: rawMaterials.usageUnit,
-            kitchenStockQty: rawMaterials.kitchenStockQty,
+            stockQty: rawMaterials.stockQty,
             avgUnitCostCents: rawMaterials.avgUnitCostCents,
             isActive: rawMaterials.isActive,
             isComplete: rawMaterials.isComplete,
@@ -195,14 +195,6 @@ async function insertProductionBatch(
 
   const lines = input.materials.map((item) => {
     const material = materialById.get(item.rawMaterialId)!;
-    if (material.kitchenStockQty < item.qtyUsed) {
-      throw new ServiceError(
-        `Stok dapur ${material.name} tidak cukup. Tersedia ${material.kitchenStockQty} ${material.usageUnit}, kebutuhan ${item.qtyUsed} ${material.usageUnit}.`,
-        400,
-        { materials: `Kurangi pemakaian ${material.name} atau minta barang ke gudang` },
-      );
-    }
-
     const totalCost = Math.round(
       (item.qtyUsed * material.avgUnitCostCents) / 100,
     );
@@ -221,7 +213,8 @@ async function insertProductionBatch(
       qtyUsed: item.qtyUsed,
       unitCostCents: material.avgUnitCostCents,
       totalCost,
-      newStockQty: material.kitchenStockQty - item.qtyUsed,
+      // Boleh minus: barangnya ada, hanya belum dicatat.
+      newStockQty: material.stockQty - item.qtyUsed,
     };
   });
 
@@ -293,13 +286,13 @@ async function insertProductionBatch(
     for (const line of lines) {
       await tx
         .update(rawMaterials)
-        .set({ kitchenStockQty: line.newStockQty, updatedAt: new Date() })
+        .set({ stockQty: line.newStockQty, updatedAt: new Date() })
         .where(eq(rawMaterials.id, line.rawMaterialId));
 
       await tx.insert(rawMaterialMovements).values({
         rawMaterialId: line.rawMaterialId,
         type: "PRODUCTION_USE",
-        location: "KITCHEN",
+        location: "WAREHOUSE",
         qtyDelta: -line.qtyUsed,
         balanceAfter: line.newStockQty,
         unitCostCents: line.unitCostCents,
@@ -406,13 +399,8 @@ export async function createDoughBatch(input: DoughBatchInput, actorId: string) 
       .where(inArray(products.id, productIds))
       .orderBy(asc(products.id))
       .for("update");
-    const materials = await tx
-      .select({
-        id: rawMaterials.id,
-        name: rawMaterials.name,
-        usageUnit: rawMaterials.usageUnit,
-        kitchenStockQty: rawMaterials.kitchenStockQty,
-      })
+    await tx
+      .select({ id: rawMaterials.id })
       .from(rawMaterials)
       .where(
         inArray(
@@ -422,20 +410,6 @@ export async function createDoughBatch(input: DoughBatchInput, actorId: string) 
       )
       .orderBy(asc(rawMaterials.id))
       .for("update");
-    // Cek stok terhadap total adonan supaya pesan menyebut jumlah sebenarnya,
-    // bukan bagian salah satu menu.
-    for (const material of materials) {
-      const used = input.materials.find(
-        (item) => item.rawMaterialId === material.id,
-      )!.qtyUsed;
-      if (used > material.kitchenStockQty) {
-        throw new ServiceError(
-          `Stok dapur ${material.name} tidak cukup. Tersedia ${material.kitchenStockQty} ${material.usageUnit}, kebutuhan ${used} ${material.usageUnit}.`,
-          400,
-          { materials: `Stok dapur ${material.name} tidak cukup` },
-        );
-      }
-    }
 
     const [doughBatch] = await tx
       .insert(doughBatches)
@@ -707,7 +681,7 @@ async function voidLockedBatch(
       ? await tx
           .select({
             id: rawMaterials.id,
-            kitchenStockQty: rawMaterials.kitchenStockQty,
+            stockQty: rawMaterials.stockQty,
           })
           .from(rawMaterials)
           .where(inArray(rawMaterials.id, materialIds))
@@ -726,17 +700,17 @@ async function voidLockedBatch(
         409,
       );
     }
-    const balanceAfter = material.kitchenStockQty + item.qtyUsed;
+    const balanceAfter = material.stockQty + item.qtyUsed;
 
     await tx
       .update(rawMaterials)
-      .set({ kitchenStockQty: balanceAfter, updatedAt: new Date() })
+      .set({ stockQty: balanceAfter, updatedAt: new Date() })
       .where(eq(rawMaterials.id, item.rawMaterialId));
 
     await tx.insert(rawMaterialMovements).values({
       rawMaterialId: item.rawMaterialId,
       type: "PRODUCTION_VOID",
-      location: "KITCHEN",
+      location: "WAREHOUSE",
       qtyDelta: item.qtyUsed,
       balanceAfter,
       unitCostCents: item.unitCostCents,

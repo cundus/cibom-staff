@@ -83,7 +83,7 @@ test("membatalkan nota mengembalikan harga rata-rata", async (t) => {
   const count = (newStockQty: number) =>
     adjustRawMaterialStock(
       item.id,
-      { newStockQty, location: "WAREHOUSE", reason: "Hitung fisik" },
+      { newStockQty, reason: "Hitung fisik" },
       actor.id,
     );
 

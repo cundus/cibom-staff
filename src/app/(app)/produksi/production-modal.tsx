@@ -8,7 +8,7 @@ import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
 import { apiRequest } from "@/lib/client-api";
 import { formatNumber, formatRupiah } from "@/lib/format";
-import { parseUsageInput } from "@/lib/inventory";
+import { formatPackQty, parseUsageInput } from "@/lib/inventory";
 import type { DoughRow } from "@/queries/doughs";
 import type {
   ProductionFormMaterial,
@@ -127,11 +127,6 @@ export function ProductionModal({
       if (qtyUsed === null) {
         return setError(`Jumlah ${material.name} belum benar.`);
       }
-      if (qtyUsed > material.stockQty) {
-        return setError(
-          `Stok dapur ${material.name} tidak cukup. Minta barang ke gudang dulu.`,
-        );
-      }
       used.push({ rawMaterialId: line.rawMaterialId, qtyUsed });
     }
     if (dough && used.length === 0) {
@@ -187,7 +182,7 @@ export function ProductionModal({
         if (!saving) onClose();
       }}
       title="Catat produksi"
-      description="Tulis berat bahan yang dipakai, lalu hasilnya."
+      description="Tulis berat bahan yang dipakai, lalu hasilnya. Stok gudang langsung berkurang."
       size="lg"
       footer={
         <div className="flex gap-2">
@@ -285,13 +280,14 @@ export function ProductionModal({
                           <span
                             className={
                               short
-                                ? "block text-xs font-semibold text-berry"
+                                ? "block text-xs font-semibold text-[#8a6107]"
                                 : "block text-xs text-muted-foreground"
                             }
                           >
-                            {short ? "Stok kurang, ada " : "Stok dapur "}
-                            {formatNumber(material.stockQty)}{" "}
-                            {material.usageUnit}
+                            Stok {formatPackQty(material.stockQty, material)}
+                            {short
+                              ? `, nanti jadi ${formatPackQty(material.stockQty - qtyUsed!, material)}. Tetap bisa disimpan.`
+                              : null}
                           </span>
                         </label>
                         <Input

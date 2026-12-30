@@ -147,12 +147,15 @@ export const rawMaterialMovementTypeEnum = pgEnum("raw_material_movement_type", 
   "OUTLET_SEND",
   "OUTLET_VOID",
 ]);
-/** Tempat stok barang disimpan. Belanja masuk gudang, produksi memakai stok dapur. */
+/** Tempat stok barang disimpan. Semua mutasi memakai gudang; `KITCHEN` tidak dipakai lagi. */
 export const stockLocationEnum = pgEnum("stock_location", [
   "WAREHOUSE",
   "KITCHEN",
 ]);
-/** Permintaan dapur ke gudang. `VOID` berarti kiriman dibatalkan dan stok dikembalikan. */
+/**
+ * Barang gudang yang dipakai dapur. Hanya `SENT` (tercatat) dan `VOID` (batal,
+ * stok dikembalikan) yang masih dipakai.
+ */
 export const kitchenRequestStatusEnum = pgEnum("kitchen_request_status", [
   "PENDING",
   "SENT",
@@ -611,7 +614,7 @@ export const rawMaterials = pgTable(
     /** Stok gudang dalam satuan pakai. */
     /** Boleh minus: gudang tetap bisa mengirim sebelum stoknya dicatat. */
     stockQty: integer("stock_qty").notNull().default(0),
-    /** Stok yang sudah diserahkan ke dapur, dalam satuan pakai. */
+    /** Tidak dipakai lagi sejak stok gudang dan dapur jadi satu; selalu 0. */
     kitchenStockQty: integer("kitchen_stock_qty").notNull().default(0),
     /** Ambang peringatan stok menipis dalam satuan pakai. */
     minStockQty: integer("min_stock_qty").notNull().default(0),

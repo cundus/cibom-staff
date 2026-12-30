@@ -109,13 +109,13 @@ test("satu adonan menjadi stok beberapa menu dan bisa dibatalkan utuh", async (t
       purchaseUnit: "kg",
       usageUnit: "gram",
       conversionFactor: 1000,
-      kitchenStockQty: 10_000,
+      stockQty: 10_000,
       avgUnitCostCents: id === aci ? 2_000 : 1_000,
     })),
   );
   const stock = async () => {
     const rows = await db
-      .select({ id: s.rawMaterials.id, qty: s.rawMaterials.kitchenStockQty })
+      .select({ id: s.rawMaterials.id, qty: s.rawMaterials.stockQty })
       .from(s.rawMaterials)
       .where(inArray(s.rawMaterials.id, materialIds));
     const byId = new Map(rows.map((row) => [row.id, row.qty]));
@@ -180,10 +180,6 @@ test("satu adonan menjadi stok beberapa menu dan bisa dibatalkan utuh", async (t
     );
 
   await assert.rejects(
-    record({ materials: [{ rawMaterialId: aci, qtyUsed: 10_001 }] }),
-    /kebutuhan 10001 gram/,
-  );
-  await assert.rejects(
     record({ outputs: [{ productId: lain, qtyProduced: 1, qtyRejected: 0 }] }),
     /bukan hasil/,
   );
@@ -234,6 +230,20 @@ test("satu adonan menjadi stok beberapa menu dan bisa dibatalkan utuh", async (t
       actor,
     ),
     /sudah dikirim ke cabang/,
+  );
+  assert.deepEqual(await stock(), [6_000, 8_000]);
+
+  // Stok tercatat kurang: tetap bisa dicatat, stok minus, HPP tetap benar.
+  // 7 kg x Rp20/g = Rp140.000 untuk 100 porsi.
+  const minus = await record({
+    materials: [{ rawMaterialId: aci, qtyUsed: 7_000 }],
+  });
+  assert.deepEqual(await stock(), [-1_000, 8_000]);
+  assert.deepEqual(minus.batches.map((batch) => batch.unitHpp), [1_400, 1_400]);
+  await voidProductionBatch(
+    minus.batches[0].id,
+    { reason: "Salah catat adonan" },
+    actor,
   );
   assert.deepEqual(await stock(), [6_000, 8_000]);
 
