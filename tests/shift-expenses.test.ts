@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { SignJWT } from "jose";
 import { calculateExpectedCash } from "../src/lib/shift-cash";
+import { listExpenseApprovals } from "../src/queries/expenses";
 import { expenseReviewSchema, shiftExpenseSchema } from "../src/lib/validation";
 
 test("cash subtracts expenses while preserving sales and cash differences", () => {
@@ -133,6 +134,11 @@ test("expenses persist, enforce ownership and update the final shift cash", asyn
     assert.ok(html.includes("Beli es batu"));
     assert.ok(html.includes("Pengeluaran tunai"));
     assert.ok(html.includes("Ada pengeluaran yang ditolak"));
+    // Laporan tutup shift terkunci: tetap selisih -5.000 seperti saat ditutup.
+    const report = (await (await fetch(`${base}/shift/selesai/${shiftId}`, { headers: { Cookie: owner } })).text()).replaceAll("&nbsp;", " ").replaceAll("\u00a0", " ").replaceAll("<!-- -->", "");
+    assert.ok(report.includes("125.000"), "uang yang harus ada tidak berubah");
+    assert.ok(!report.includes("130.000"));
+    assert.ok(report.includes("ditolak admin setelah shift ditutup"));
     assert.equal((await fetch(`${base}/api/admin/shifts/${shiftId}/settlement`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json", Cookie: admin },
@@ -145,6 +151,38 @@ test("expenses persist, enforce ownership and update the final shift cash", asyn
     await pool.query("DELETE FROM shifts WHERE id = $1", [shiftId]);
     await pool.query("DELETE FROM branches WHERE id = $1", [branchId]);
     await pool.query("DELETE FROM users WHERE id = ANY($1::uuid[])", [[staffId, otherId, adminId]]);
+    await pool.end();
+  }
+});
+
+test("persetujuan menandai bahan yang juga dikirim gudang", async () => {
+  const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+  const [staffId, branchId, shiftId, categoryId, materialId, requestId] = Array.from({ length: 6 }, () => randomUUID());
+  // Kata unik supaya tidak cocok dengan bahan contoh.
+  const word = `plastik${randomUUID().slice(0, 6)}`;
+  try {
+    await pool.query("INSERT INTO users (id, name, username, password_hash, role) VALUES ($1::uuid, 'Expense test', $1::text, 'unused', 'STAFF_PENJUALAN')", [staffId]);
+    await pool.query("INSERT INTO branches (id, name) VALUES ($1::uuid, $1::text)", [branchId]);
+    await pool.query("INSERT INTO shifts (id, staff_id, branch_id, opening_cash) VALUES ($1, $2, $3, 0)", [shiftId, staffId, branchId]);
+    await pool.query("INSERT INTO expense_categories (id, name) VALUES ($1::uuid, $1::text)", [categoryId]);
+    await pool.query("INSERT INTO raw_materials (id, name, category, purchase_unit, usage_unit, conversion_factor) VALUES ($1, $2, 'PACKAGING', 'pack', 'pcs', 50)", [materialId, `${word} besar`]);
+    await pool.query("INSERT INTO outlet_requests (id, branch_id, needed_date, status, handled_at) VALUES ($1, $2, current_date, 'SENT', now() - interval '3 hours')", [requestId, branchId]);
+    await pool.query("INSERT INTO outlet_request_items (request_id, raw_material_id, requested_qty, sent_qty) VALUES ($1, $2, 50, 50)", [requestId, materialId]);
+    for (const description of [`Beli ${word} 1 pack`, "Parkir motor"]) {
+      await pool.query("INSERT INTO shift_expenses (shift_id, created_by_id, category_id, description, amount) VALUES ($1, $2, $3, $4, 5000)", [shiftId, staffId, categoryId, description]);
+    }
+    const { rows } = await listExpenseApprovals("PENDING", { q: categoryId, sort: "createdAt", dir: "asc", pageSize: 10, offset: 0 });
+    const flags = Object.fromEntries(rows.map((row) => [row.description, row.alsoDelivered]));
+    assert.deepEqual(flags, { [`Beli ${word} 1 pack`]: `${word} besar`, "Parkir motor": null });
+  } finally {
+    await pool.query("DELETE FROM shift_expenses WHERE shift_id = $1", [shiftId]);
+    await pool.query("DELETE FROM outlet_request_items WHERE request_id = $1", [requestId]);
+    await pool.query("DELETE FROM outlet_requests WHERE id = $1", [requestId]);
+    await pool.query("DELETE FROM raw_materials WHERE id = $1", [materialId]);
+    await pool.query("DELETE FROM shifts WHERE id = $1", [shiftId]);
+    await pool.query("DELETE FROM branches WHERE id = $1", [branchId]);
+    await pool.query("DELETE FROM expense_categories WHERE id = $1", [categoryId]);
+    await pool.query("DELETE FROM users WHERE id = $1", [staffId]);
     await pool.end();
   }
 });

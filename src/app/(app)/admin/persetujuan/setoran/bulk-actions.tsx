@@ -26,8 +26,8 @@ type SettlementItem = {
 
 /**
  * Aksi massal verifikasi setoran shift: terima kas aktual beberapa shift
- * sekaligus. Bila kas dihitung berbeda dari kewajiban setor, catatan wajib
- * diisi agar selisih terjelaskan.
+ * sekaligus, khusus yang pas. Setoran yang ada selisih harus diterima satu per
+ * satu supaya admin mengetik sendiri uang yang diterima.
  */
 export function SettlementBulkActions({
   items,
@@ -43,7 +43,11 @@ export function SettlementBulkActions({
   const [saving, setSaving] = useState(false);
 
   const selectedItems = useMemo(
-    () => items.filter((item) => selectedSet.has(item.id)),
+    () =>
+      items.filter(
+        (item) =>
+          selectedSet.has(item.id) && item.closingCash === item.finalObligation,
+      ),
     [items, selectedSet],
   );
 
@@ -52,18 +56,8 @@ export function SettlementBulkActions({
     [selectedItems],
   );
 
-  const totalObligation = useMemo(
-    () => selectedItems.reduce((sum, item) => sum + item.finalObligation, 0),
-    [selectedItems],
-  );
-
-  const diffCount = useMemo(
-    () =>
-      selectedItems.filter(
-        (item) => item.closingCash !== item.finalObligation,
-      ).length,
-    [selectedItems],
-  );
+  const exactCount = selectedItems.length;
+  const diffCount = selectedCount - exactCount;
 
   function openModal() {
     setReceivedDate(jakartaDateKey());
@@ -77,12 +71,8 @@ export function SettlementBulkActions({
   }
 
   async function submit() {
-    if (saving) return;
+    if (saving || exactCount === 0) return;
     const trimmedNote = note.trim();
-    if (diffCount > 0 && !trimmedNote) {
-      setError("Tulis catatan untuk menjelaskan selisih setoran.");
-      return;
-    }
 
     setSaving(true);
     setError(null);
@@ -136,18 +126,23 @@ export function SettlementBulkActions({
     <>
       <div className="flex flex-col gap-3 rounded-2xl border border-brand/30 bg-[#fff8ef] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-sm font-semibold text-ink">
-          {selectedCount} shift dipilih · Total kas{" "}
+          {selectedCount} shift dipilih · {exactCount} pas{" "}
           <span className="font-display font-extrabold">
             {formatRupiah(totalClosingCash)}
           </span>
+          {diffCount > 0 ? (
+            <span className="mt-0.5 block text-xs font-medium text-[#81631b]">
+              {diffCount} setoran ada selisih. Terima satu per satu.
+            </span>
+          ) : null}
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="ghost" size="sm" onClick={clear} disabled={saving}>
             Batal pilih
           </Button>
-          <Button size="sm" onClick={openModal} disabled={saving}>
+          <Button size="sm" onClick={openModal} disabled={saving || exactCount === 0}>
             <Check className="size-3.5" />
-            Terima setoran ({selectedCount})
+            Terima setoran ({exactCount})
           </Button>
         </div>
       </div>
@@ -156,7 +151,7 @@ export function SettlementBulkActions({
         open={open}
         onClose={closeModal}
         title="Terima setoran beberapa shift"
-        description={`Verifikasi kas aktual untuk ${selectedCount} shift sekaligus menggunakan tanggal uang diterima yang sama.`}
+        description={`Verifikasi kas aktual untuk ${exactCount} shift sekaligus menggunakan tanggal uang diterima yang sama.`}
         size="sm"
         footer={
           <div className="flex gap-2">
@@ -174,7 +169,7 @@ export function SettlementBulkActions({
               loading={saving}
               disabled={saving}
             >
-              Terima {selectedCount} setoran
+              Terima {exactCount} setoran
             </Button>
           </div>
         }
@@ -183,15 +178,7 @@ export function SettlementBulkActions({
           <div className="space-y-1 rounded-xl bg-[#fff8ef] px-3.5 py-2.5 text-sm">
             <div className="flex justify-between">
               <span className="text-muted-foreground">Jumlah shift</span>
-              <span className="font-bold text-ink">{selectedCount}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">
-                Total kewajiban setor
-              </span>
-              <span className="font-semibold text-ink">
-                {formatRupiah(totalObligation)}
-              </span>
+              <span className="font-bold text-ink">{exactCount}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">Total kas diterima</span>
@@ -208,8 +195,8 @@ export function SettlementBulkActions({
             >
               <TriangleAlert className="mt-0.5 size-4 shrink-0" />
               <span>
-                {diffCount} shift memiliki selisih antara kas dihitung dan
-                kewajiban setor, sehingga catatan wajib diisi.
+                {diffCount} setoran ada selisih dan tidak ikut diterima. Terima
+                satu per satu dan ketik uang yang diterima.
               </span>
             </div>
           ) : null}
@@ -230,8 +217,7 @@ export function SettlementBulkActions({
           <Field
             label="Catatan serah-terima"
             htmlFor="settlement-bulk-note"
-            required={diffCount > 0}
-            optional={diffCount === 0}
+            optional
           >
             <Textarea
               id="settlement-bulk-note"
@@ -241,11 +227,7 @@ export function SettlementBulkActions({
                 setError(null);
               }}
               maxLength={300}
-              placeholder={
-                diffCount > 0
-                  ? "mis. Selisih dipotong dari komisi staff"
-                  : "mis. Uang sudah diterima lengkap"
-              }
+              placeholder="mis. Uang sudah diterima lengkap"
               className="min-h-[72px]"
             />
           </Field>

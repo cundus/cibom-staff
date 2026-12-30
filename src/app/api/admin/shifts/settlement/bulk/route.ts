@@ -5,7 +5,7 @@ import { runBulkOperation } from "@/lib/bulk-approval";
 import { bulkSettlementReviewSchema } from "@/lib/validation";
 import { verifyShiftSettlement } from "@/services/shifts";
 
-/** Verifikasi setoran kas aktual beberapa shift sekaligus (L13, AUDIT F04). */
+/** Verifikasi setoran kas aktual beberapa shift sekaligus, khusus yang pas (L13, AUDIT F04). */
 export const POST = withRouteErrors(async function POST(request: Request) {
   const auth = await requireApiPermission("approvals:manage");
   if (auth.error) return auth.error;
@@ -25,12 +25,17 @@ export const POST = withRouteErrors(async function POST(request: Request) {
     items,
     (item) => item.shiftId,
     async (item) => {
-      await verifyShiftSettlement(item.shiftId, admin.id, {
-        actualSettlement: item.actualSettlement,
-        receivedDate: parsed.data.receivedDate,
-        note: parsed.data.note,
-        returnToKitchen: true,
-      });
+      await verifyShiftSettlement(
+        item.shiftId,
+        admin.id,
+        {
+          actualSettlement: item.actualSettlement,
+          receivedDate: parsed.data.receivedDate,
+          note: parsed.data.note,
+          returnToKitchen: true,
+        },
+        { requireExact: true },
+      );
     },
   );
 

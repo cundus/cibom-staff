@@ -5,7 +5,6 @@ import { buttonClass } from "@/components/ui/button";
 import { requireAnyPermission } from "@/lib/auth";
 import { cn, formatDate, formatRupiah, formatTime } from "@/lib/format";
 import { hasAnyPermission } from "@/lib/permissions";
-import { calculateExpectedCash } from "@/lib/shift-cash";
 import { isUuid } from "@/lib/validation";
 import { getShiftDetail } from "@/queries";
 
@@ -66,20 +65,31 @@ export default async function ShiftReportPage({
     redirect(`/shifts/${id}`);
   }
 
-  const { totals, stock } = shift;
-  const expenses = shift.expenses
+  const { closingSales, stock } = shift;
+  const expectedCash = shift.expectedCash ?? 0;
+  const difference = shift.cashDifference ?? 0;
+  const closedAt = shift.completedAt ?? shift.closedAt ?? shift.openedAt;
+  // Terkunci seperti saat ditutup: pengeluaran yang baru ditolak admin
+  // sesudahnya tetap tampil, supaya laporan sama dengan screenshot staf.
+  const rejectedLater = shift.expenses.some(
+    (expense) =>
+      expense.status === "REJECTED" && (expense.reviewedAt ?? "") > closedAt,
+  );
+  const listed = shift.expenses
     .filter(
       (expense) =>
-        expense.status !== "REJECTED" && expense.status !== "CANCELLED",
+        expense.status === "PENDING" ||
+        expense.status === "APPROVED" ||
+        (expense.status === "REJECTED" && (expense.reviewedAt ?? "") > closedAt),
     )
     .reverse();
-  // Dihitung dari catatan yang tampil agar rinciannya selalu cocok dijumlah.
-  const expectedCash = calculateExpectedCash(
-    shift.openingCash,
-    totals.totalCashSales,
-    totals.totalExpenses,
-  );
-  const difference = shift.closingCash - expectedCash;
+  const expenseTotal = shift.openingCash + closingSales.cash - expectedCash;
+  // Rincian yang tidak lagi cocok (mis. pernah ditinjau ulang) diganti totalnya.
+  const expenses =
+    listed.reduce((total, expense) => total + expense.amount, 0) ===
+    expenseTotal
+      ? listed
+      : [{ id: "total", description: "Pengeluaran", amount: expenseTotal }];
   const sum = (pick: (item: (typeof stock)[number]) => number) =>
     stock.reduce((total, item) => total + pick(item), 0);
 
@@ -108,12 +118,12 @@ export default async function ShiftReportPage({
         </div>
         <h1 className="mt-2.5 font-semibold text-sun">Total omzet hari ini</h1>
         <p className="font-display text-[40px] leading-none font-extrabold">
-          {formatRupiah(totals.totalSales)}
+          {formatRupiah(closingSales.total)}
         </p>
         <dl className="mt-2 grid grid-cols-2 gap-3">
           {[
-            ["QRIS", totals.totalQrisSales] as const,
-            ["Tunai", totals.totalCashSales] as const,
+            ["QRIS", closingSales.qris] as const,
+            ["Tunai", closingSales.cash] as const,
           ].map(([label, amount]) => (
             <div key={label}>
               <dt className="text-white/80">{label}</dt>
@@ -134,7 +144,7 @@ export default async function ShiftReportPage({
         ) : null}
         <Line
           label="Penjualan tunai"
-          value={formatRupiah(totals.totalCashSales)}
+          value={formatRupiah(closingSales.cash)}
         />
         {expenses.map((expense) => (
           <Line
@@ -183,6 +193,12 @@ export default async function ShiftReportPage({
               : formatRupiah(Math.abs(difference))}
           </span>
         </p>
+        {rejectedLater ? (
+          <p className="mt-1.5 text-xs text-muted-foreground">
+            Ada pengeluaran yang ditolak admin setelah shift ditutup. Hasil
+            akhirnya ada di Ringkasan shift.
+          </p>
+        ) : null}
       </section>
 
       <section className="px-4 pt-3">

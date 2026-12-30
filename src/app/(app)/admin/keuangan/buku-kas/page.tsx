@@ -232,7 +232,7 @@ export default async function FinanceEntriesPage({
       <PageHeader
         eyebrow="Keuangan"
         title="Buku kas umum"
-        description="Catatan pemasukan dan pengeluaran di luar shift: bahan baku, operasional, gaji, sewa, dan pemasukan lain."
+        description="Catatan di luar shift, misalnya gaji bulanan dan sewa. Uang harian tercatat di shift, dan belanja bahan masuk otomatis dari Belanja barang."
         actions={
           <div className="flex flex-wrap gap-2">
             <FinanceEntriesManager

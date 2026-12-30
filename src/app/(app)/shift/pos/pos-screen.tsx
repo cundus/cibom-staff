@@ -43,6 +43,7 @@ import { MaterialQtyEditor } from "@/components/material-qty-editor";
 import { PaymentMethodChangeBadge } from "@/components/payment-method-change-badge";
 import { ProofUploadInput } from "@/components/proof-upload-input";
 import { ShiftExpenses } from "@/components/shift-expenses";
+import { runningCash } from "@/lib/running-cash";
 import {
   calculatePaymentFee,
   cashPartOf,
@@ -391,6 +392,13 @@ export function PosScreen({
     0,
   );
 
+  /** Uang tunai yang seharusnya ada di laci saat ini. */
+  const cashInDrawer = runningCash(
+    initialShift.openingCash,
+    totals.totalCashSales,
+    expenses,
+  );
+
   function addToCart(item: StockItem) {
     if (item.remaining <= 0) {
       toast.error(`Stok ${item.productName} sudah habis.`);
@@ -714,6 +722,8 @@ export function PosScreen({
 
     setTotals((previous) => ({
       ...previous,
+      totalSales: previous.totalSales + sale.transaction.total,
+      totalCashSales: previous.totalCashSales + cashPartOf(sale.transaction),
       totalTransactions: previous.totalTransactions + 1,
       totalItemsSold:
         previous.totalItemsSold +
@@ -749,6 +759,7 @@ export function PosScreen({
           : transaction,
       ),
     );
+    setTotals((previous) => ({ ...previous, ...result.totals }));
   }
 
   function receiveKey(allocationId: string, productId: string) {
@@ -987,6 +998,22 @@ export function PosScreen({
               <div className="mr-2 hidden items-center gap-5 border-r border-line pr-5 xl:flex">
                 <div>
                   <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                    Omzet
+                  </p>
+                  <p className="mt-0.5 text-[15px] font-bold text-ink">
+                    {formatRupiah(totals.totalSales)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                    Kas
+                  </p>
+                  <p className="mt-0.5 text-[15px] font-bold text-ink">
+                    {formatRupiah(cashInDrawer)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
                     Transaksi
                   </p>
                   <p className="mt-0.5 text-[15px] font-bold text-ink">
@@ -1047,6 +1074,8 @@ export function PosScreen({
           </div>
 
           <div className="no-scrollbar -mx-3 flex items-center gap-4 overflow-x-auto border-t border-line/60 px-3 py-2 sm:-mx-6 sm:px-6 lg:hidden">
+            <MobileStat label="Omzet" value={formatRupiah(totals.totalSales)} />
+            <MobileStat label="Kas" value={formatRupiah(cashInDrawer)} />
             <MobileStat label="Transaksi" value={`${totals.totalTransactions}×`} />
             <MobileStat label="Item terjual" value={`${totals.totalItemsSold}`} />
             <MobileStat label="Dibuka" value={formatTime(initialShift.openedAt)} />
@@ -2612,8 +2641,8 @@ export function PosScreen({
               Hitung uang tunai apa adanya
             </p>
             <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-              Tulis jumlah uang fisik yang ada di gerobak. Omzet dan hasil
-              cocok, kurang, atau lebih tampil setelah shift ditutup.
+              Tulis jumlah uang fisik yang ada di gerobak, jangan menyalin angka
+              Kas. Hasil cocok, kurang, atau lebih tampil setelah shift ditutup.
             </p>
           </div>
         </div>

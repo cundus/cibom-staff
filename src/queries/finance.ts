@@ -626,7 +626,9 @@ export async function getCashflowSummary(filters: FinanceFilters) {
   const approvedShiftExpenses = shiftExpense[0]?.amount ?? 0;
   const generalExpenses = income[0]?.generalExpenses ?? 0;
   const totalInflow = verifiedCashSettlement + verifiedQris + otherIncome;
-  const totalOutflow = approvedShiftExpenses + generalExpenses;
+  // Setoran shift sudah bersih dari pengeluaran laci, jadi pengeluaran shift
+  // hanya informasi. Menguranginya lagi membuat kas terpotong dua kali.
+  const totalOutflow = generalExpenses;
 
   return {
     fromKey: filters.fromKey,
@@ -636,6 +638,7 @@ export async function getCashflowSummary(filters: FinanceFilters) {
     verifiedCashSettlement,
     verifiedQris,
     otherIncome,
+    /** Sudah dipotong dari setoran; tidak termasuk `totalOutflow`. */
     approvedShiftExpenses,
     generalExpenses,
     totalInflow,

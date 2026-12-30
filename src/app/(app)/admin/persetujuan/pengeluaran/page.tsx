@@ -105,6 +105,12 @@ function baseColumns(): DataTableColumn<Row>[] {
                 className="mt-1.5"
               />
             ) : null}
+            {row.alsoDelivered ? (
+              <p className="mt-0.5 text-xs font-semibold text-berry">
+                Gudang juga mengirim {row.alsoDelivered} ke cabang ini. Pastikan
+                ini dibeli sendiri, bukan kiriman gudang.
+              </p>
+            ) : null}
             {row.limitReason ? (
               <p className="mt-0.5 text-xs text-[#8a6107]">
                 Alasan nominal besar: “{row.limitReason}”

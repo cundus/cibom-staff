@@ -16,6 +16,7 @@ import {
   REPEAT_EXPENSE_SHIFT_THRESHOLD,
 } from "@/lib/expense-rules";
 import { formatRupiah, formatTime } from "@/lib/format";
+import { isConsumableExpenseCategoryName } from "@/lib/inventory";
 import { cn } from "@/lib/utils";
 import type { ExpenseCategoryOption, ShiftExpense } from "@/queries";
 
@@ -53,6 +54,7 @@ export function ShiftExpenses({
   const [description, setDescription] = useState("");
   const [amount, setAmount] = useState(0);
   const [limitReason, setLimitReason] = useState("");
+  const [confirmedTwin, setConfirmedTwin] = useState(false);
   const [receiptPhotoKey, setReceiptPhotoKey] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -81,6 +83,14 @@ export function ShiftExpenses({
   const aboveLimit = Boolean(categoryId && amount > limit);
   const receiptRequired = Boolean(selectedCategory?.requireReceiptPhoto);
 
+  /** Kategori dan nominal yang sama sudah ada: bisa jadi tercatat dua kali. */
+  const twin = amount > 0
+    ? countedExpenses.find(
+        (expense) =>
+          expense.categoryId === categoryId && expense.amount === amount,
+      )
+    : undefined;
+
   const hasDraft = description.trim() !== "" || amount > 0;
   useEffect(() => {
     onDraftChange?.(hasDraft);
@@ -100,6 +110,12 @@ export function ShiftExpenses({
     if (aboveLimit && limitReason.trim().length < 5) {
       setError(
         `Pengeluaran di atas batas wajar (${formatRupiah(limit)}) wajib disertai alasan tambahan minimal 5 karakter.`,
+      );
+      return;
+    }
+    if (twin && !confirmedTwin) {
+      setError(
+        "Pengeluaran yang sama sudah ada. Centang dulu bila ini memang pengeluaran lain.",
       );
       return;
     }
@@ -148,6 +164,7 @@ export function ShiftExpenses({
     setDescription("");
     setAmount(0);
     setLimitReason("");
+    setConfirmedTwin(false);
     setReceiptPhotoKey(null);
     toast.success("Pengeluaran tersimpan dan menunggu persetujuan admin.");
   }
@@ -278,6 +295,7 @@ export function ShiftExpenses({
                 resetIdempotencyKey();
                 setCategoryId(event.target.value);
                 setReceiptPhotoKey(null);
+                setConfirmedTwin(false);
                 setError(null);
               }}
               required
@@ -295,6 +313,13 @@ export function ShiftExpenses({
                 </option>
               ))}
             </select>
+            {selectedCategory &&
+            isConsumableExpenseCategoryName(selectedCategory.name) ? (
+              <p className="mt-1.5 rounded-xl bg-sun-soft px-3 py-2 text-sm text-[#8a6107]">
+                Hanya untuk yang dibeli sendiri pakai uang laci. Kiriman gudang
+                jangan ditulis di sini.
+              </p>
+            ) : null}
           </Field>
           <Field
             label="Untuk apa?"
@@ -330,6 +355,7 @@ export function ShiftExpenses({
               onValueChange={(value) => {
                 resetIdempotencyKey();
                 setAmount(value);
+                setConfirmedTwin(false);
                 setError(null);
               }}
               required
@@ -357,6 +383,25 @@ export function ShiftExpenses({
             required={receiptRequired}
             disabled={saving}
           />
+          {twin ? (
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-sun/40 bg-sun-soft p-3 text-sm text-[#8a6107]">
+              <input
+                type="checkbox"
+                checked={confirmedTwin}
+                onChange={(event) => {
+                  setConfirmedTwin(event.target.checked);
+                  setError(null);
+                }}
+                disabled={saving}
+                className="mt-0.5 size-5 shrink-0 accent-[#c05621]"
+              />
+              <span>
+                Sudah ada &ldquo;{twin.description}&rdquo;{" "}
+                {formatRupiah(twin.amount)}. Centang bila ini memang pengeluaran
+                lain.
+              </span>
+            </label>
+          ) : null}
           {aboveLimit ? (
             <div className="rounded-xl border border-sun/40 bg-sun-soft p-3 space-y-2">
               <p className="flex items-center gap-1.5 text-sm font-semibold text-[#8a6107]">

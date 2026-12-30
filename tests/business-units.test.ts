@@ -266,10 +266,10 @@ test("financeEntrySchema: string kosong jadi null, UUID harus valid", () => {
   const base = {
     entryDate: "2026-12-07",
     type: "EXPENSE" as const,
-    category: "Bahan Baku",
+    category: "Lainnya",
     paymentMethod: "CASH" as const,
     amount: 25_000,
-    description: "Beli bahan baku Jasuke",
+    description: "Kebutuhan Jasuke",
   };
 
   const empty = financeEntrySchema.safeParse({ ...base, businessUnitId: "" });

@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { clearHandovers, seedHandover } from "./handover-fixture";
 import { SignJWT } from "jose";
+import { recordedElsewhere } from "../src/lib/finance-categories";
 import { jakartaDateKey } from "../src/lib/format";
 import {
   financeEntrySchema,
@@ -29,7 +30,7 @@ const base = process.env.TEST_BASE_URL ?? "http://localhost:3000";
 test("financeEntrySchema validation accepts valid entries and rejects bad input", () => {
   const valid = {
     type: "EXPENSE",
-    category: "Bahan Baku",
+    category: "Sewa",
     paymentMethod: "CASH",
     amount: 25_000,
     description: "Beli minyak goreng",
@@ -102,6 +103,7 @@ test("financeEntrySchema validation accepts valid entries and rejects bad input"
       note: "",
       branchId: null,
       type: "INCOME",
+      category: "Pemasukan lain",
       paymentMethod: "TRANSFER",
     }).success,
     true,
@@ -332,16 +334,16 @@ test("profit-loss integration: sale, approved expense, finance entry then void",
     const generalExpense = await createEntry({
       entryDate: today,
       type: "EXPENSE",
-      category: "Operasional",
+      category: "Peralatan",
       branchId,
       paymentMethod: "TRANSFER",
       amount: 7_000,
-      description: "Beli gas elpiji",
+      description: "Beli kompor",
     });
     await createEntry({
       entryDate: today,
       type: "INCOME",
-      category: "Pemasukan Lain",
+      category: "Pemasukan lain",
       branchId,
       paymentMethod: "CASH",
       amount: 2_000,
@@ -366,7 +368,7 @@ test("profit-loss integration: sale, approved expense, finance entry then void",
     assert.equal(summary.products[0].totalHpp, 6_000);
 
     const operational = summary.expenseCategories.find(
-      (row) => row.categoryName === "Operasional",
+      (row) => row.categoryName === "Peralatan",
     );
     assert.equal(operational?.source, "GENERAL");
     assert.equal(operational?.amount, 7_000);
@@ -411,6 +413,9 @@ test("profit-loss integration: sale, approved expense, finance entry then void",
     assert.equal(cashflow.otherIncome, 2_000);
     assert.equal(cashflow.approvedShiftExpenses, 5_000);
     assert.equal(cashflow.generalExpenses, 0);
+    // Pengeluaran shift sudah dipotong dari setoran, jadi tidak keluar lagi.
+    assert.equal(cashflow.totalOutflow, 0);
+    assert.equal(cashflow.netCashflow, cashflow.totalInflow);
   } finally {
     const entityIds = [...financeEntryIds];
     if (entityIds.length > 0) {
@@ -602,4 +607,24 @@ test("belanja bahan produksi tidak mengurangi laba dua kali", async (t) => {
     await pool.query("DELETE FROM business_units WHERE id = $1", [unitId]);
     await pool.end();
   }
+});
+
+test("financeEntrySchema validation keeps daily pay and materials out of the cash book", () => {
+  const entry = {
+    entryDate: "2026-12-30",
+    type: "EXPENSE",
+    paymentMethod: "CASH",
+    amount: 50_000,
+    description: "Catatan uji",
+  };
+  for (const category of ["Uang harian", "Bahan Baku", "Pemasukan lain"]) {
+    assert.equal(financeEntrySchema.safeParse({ ...entry, category }).success, false);
+  }
+  assert.equal(
+    financeEntrySchema.safeParse({ ...entry, category: "Gaji bulanan" }).success,
+    true,
+  );
+  assert.ok(recordedElsewhere("Uang harian Budi"));
+  assert.ok(recordedElsewhere("Beli gas 3 kg"));
+  assert.equal(recordedElsewhere("Gaji Desember"), null);
 });

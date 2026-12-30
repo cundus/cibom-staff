@@ -88,11 +88,6 @@ const EMPTY_STATE_COPY: Record<
 
 type RequestItem = OutletRequestRow["items"][number];
 type BranchOption = { id: string; name: string; businessUnitId: string };
-type ProductOption = {
-  id: string;
-  name: string;
-  businessUnitId: string | null;
-};
 
 function dateLabel(dateKey: string) {
   return formatDate(`${dateKey}T12:00:00+07:00`);
@@ -146,13 +141,11 @@ function ModalActions({
 /** Admin membuat permintaan, mis. cabang baru atau shift yang ditutup paksa. */
 function CreateModal({
   branches,
-  products,
   materials,
   onClose,
   onSaved,
 }: {
   branches: BranchOption[];
-  products: ProductOption[];
   materials: OutletMaterial[];
   onClose: () => void;
   onSaved: () => void;
@@ -164,18 +157,17 @@ function CreateModal({
 
   const unitId = branches.find((branch) => branch.id === branchId)
     ?.businessUnitId;
-  const unitProducts = filterProductsForBusinessUnit(products, unitId);
   const unitMaterials = filterProductsForBusinessUnit(materials, unitId);
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (saving) return;
-    const input = toOutletRequestInput(value, unitProducts, unitMaterials);
+    const input = toOutletRequestInput(value, unitMaterials);
     if (!branchId) {
       setError("Pilih cabang.");
       return;
     }
-    if (input.products.length + input.materials.length === 0) {
+    if (input.materials.length === 0) {
       setError("Isi jumlah minimal satu barang.");
       return;
     }
@@ -201,7 +193,7 @@ function CreateModal({
         if (!saving) onClose();
       }}
       title="Buat permintaan cabang"
-      description="Untuk cabang yang belum sempat meminta lewat tutup shift."
+      description="Bahan pendukung untuk cabang yang belum sempat meminta lewat tutup shift. Dagangan dicatat di Serah terima."
       footer={
         <ModalActions
           form="outlet-create-form"
@@ -228,7 +220,6 @@ function CreateModal({
         </Field>
         {branchId ? (
           <OutletRequestFields
-            products={unitProducts}
             materials={unitMaterials}
             value={value}
             onChange={setValue}
@@ -606,7 +597,6 @@ export function OutletRequestBoard({
   activeTab,
   tabHrefs,
   branches,
-  products,
   materials,
   today,
   canSend,
@@ -617,7 +607,6 @@ export function OutletRequestBoard({
   activeTab: BoardTab;
   tabHrefs: Record<BoardTab, string>;
   branches: BranchOption[];
-  products: ProductOption[];
   materials: OutletMaterial[];
   today: string;
   /** Kirim menjadi biaya cabang, jadi butuh izin persetujuan. */
@@ -842,7 +831,6 @@ export function OutletRequestBoard({
       {dialog?.kind === "create" ? (
         <CreateModal
           branches={branches}
-          products={products}
           materials={materials}
           onClose={close}
           onSaved={saved}

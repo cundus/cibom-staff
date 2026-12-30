@@ -6,9 +6,7 @@ import { cn } from "@/lib/format";
 import { outletUnit, rawMaterialCategoryLabel } from "@/lib/inventory";
 import type { OutletMaterial } from "@/queries/outlet-requests";
 
-export type OutletRequestProduct = { id: string; name: string };
-
-/** Jumlah per id dagangan (pcs) atau barang pendukung (satuan kirim). */
+/** Jumlah per id barang pendukung dalam satuan kirim. */
 export type OutletRequestValue = { qty: Record<string, number>; note: string };
 
 export const EMPTY_OUTLET_REQUEST: OutletRequestValue = { qty: {}, note: "" };
@@ -16,17 +14,12 @@ export const EMPTY_OUTLET_REQUEST: OutletRequestValue = { qty: {}, note: "" };
 /** Isian form menjadi payload API; barang pendukung dalam satuan hitung. */
 export function toOutletRequestInput(
   value: OutletRequestValue,
-  products: OutletRequestProduct[],
   materials: OutletMaterial[],
 ) {
   const qtyOf = (id: string) => value.qty[id] ?? 0;
   return {
-    products: products
-      .filter((product) => qtyOf(product.id) > 0)
-      .map((product) => ({
-        productId: product.id,
-        requestedQty: qtyOf(product.id),
-      })),
+    // Dagangan tidak diminta di sini; jumlahnya ditulis di Serah terima.
+    products: [],
     materials: materials
       .filter((material) => qtyOf(material.id) > 0)
       .map((material) => ({
@@ -37,14 +30,12 @@ export function toOutletRequestInput(
   };
 }
 
-/** Daftar barang gerobak dengan tombol tambah/kurang, dikelompokkan. */
+/** Daftar barang pendukung dengan tombol tambah/kurang, dikelompokkan. */
 export function OutletRequestFields({
-  products,
   materials,
   value,
   onChange,
 }: {
-  products: OutletRequestProduct[];
   materials: OutletMaterial[];
   value: OutletRequestValue;
   onChange: (value: OutletRequestValue) => void;
@@ -53,12 +44,6 @@ export function OutletRequestFields({
     label: string;
     items: { id: string; name: string; unit: string }[];
   }[] = [];
-  if (products.length > 0) {
-    groups.push({
-      label: "Dagangan",
-      items: products.map((product) => ({ ...product, unit: "pcs" })),
-    });
-  }
   for (const material of materials) {
     const label = rawMaterialCategoryLabel(material.category);
     const item = {

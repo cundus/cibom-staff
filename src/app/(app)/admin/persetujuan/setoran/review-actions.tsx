@@ -52,18 +52,22 @@ export function SettlementReviewActions({
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [actualSettlement, setActualSettlement] = useState(closingCash);
+  const [actualSettlement, setActualSettlement] = useState<number | null>(
+    null,
+  );
   const [receivedDate, setReceivedDate] = useState(jakartaDateKey());
   const [note, setNote] = useState("");
   const [returnToKitchen, setReturnToKitchen] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const blocked = pendingExpenses > 0 || pendingQrisSales > 0;
-  const difference = actualSettlement - finalObligation;
+  /** `null` = belum diketik; sengaja tidak diisi otomatis dari angka staff. */
+  const difference =
+    actualSettlement === null ? null : actualSettlement - finalObligation;
   const returnableQty = stockSummary?.physicalStockQty ?? 0;
 
   function openModal() {
-    setActualSettlement(closingCash);
+    setActualSettlement(null);
     setReceivedDate(jakartaDateKey());
     setNote("");
     setReturnToKitchen(true);
@@ -73,6 +77,12 @@ export function SettlementReviewActions({
 
   async function submit() {
     if (saving) return;
+    if (actualSettlement === null) {
+      setError(
+        "Hitung lalu ketik uang yang diterima. Ketik 0 bila tidak ada uang.",
+      );
+      return;
+    }
     if (difference !== 0 && !note.trim()) {
       setError("Tulis catatan untuk menjelaskan selisih setoran.");
       return;
@@ -268,7 +278,10 @@ export function SettlementReviewActions({
           >
             <MoneyInput
               id={`settlement-${shiftId}`}
-              value={actualSettlement}
+              value={actualSettlement ?? 0}
+              placeholder={
+                actualSettlement === null ? "Ketik uang yang diterima" : "0"
+              }
               onValueChange={(value) => {
                 setActualSettlement(value);
                 setError(null);
@@ -280,31 +293,37 @@ export function SettlementReviewActions({
           <div
             className={cn(
               "flex items-center justify-between rounded-xl px-3 py-2 text-sm",
-              difference === 0
-                ? "bg-leaf-soft text-leaf"
-                : difference > 0
-                  ? "bg-sun-soft text-[#81631b]"
-                  : "bg-berry-soft text-berry",
+              difference === null
+                ? "bg-[#fff8ef] text-muted-foreground"
+                : difference === 0
+                  ? "bg-leaf-soft text-leaf"
+                  : difference > 0
+                    ? "bg-sun-soft text-[#81631b]"
+                    : "bg-berry-soft text-berry",
             )}
           >
             <span className="font-semibold">
-              {difference === 0
-                ? "Setoran pas sesuai kewajiban"
-                : difference > 0
-                  ? "Setoran lebih"
-                  : "Setoran kurang"}
+              {difference === null
+                ? "Selisih tampil setelah uang diketik"
+                : difference === 0
+                  ? "Setoran pas sesuai kewajiban"
+                  : difference > 0
+                    ? "Setoran lebih"
+                    : "Setoran kurang"}
             </span>
-            <span className="font-display font-extrabold">
-              {difference > 0 ? "+" : ""}
-              {formatRupiah(difference)}
-            </span>
+            {difference !== null ? (
+              <span className="font-display font-extrabold">
+                {difference > 0 ? "+" : ""}
+                {formatRupiah(difference)}
+              </span>
+            ) : null}
           </div>
 
           <Field
             label="Catatan serah-terima"
             htmlFor={`settlement-note-${shiftId}`}
-            required={difference !== 0}
-            optional={difference === 0}
+            required={Boolean(difference)}
+            optional={!difference}
           >
             <Textarea
               id={`settlement-note-${shiftId}`}
@@ -312,7 +331,7 @@ export function SettlementReviewActions({
               onChange={(event) => setNote(event.target.value)}
               maxLength={300}
               placeholder={
-                difference !== 0
+                difference
                   ? "mis. Kekurangan Rp 5.000 dipotong dari komisi"
                   : "mis. Uang dan sisa stok sudah diterima lengkap"
               }

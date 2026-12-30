@@ -921,6 +921,13 @@ export async function completeShift(
         closingCash: input.closingCash,
         expectedCash,
         cashDifference,
+        // Samakan dengan dasar hitung uangnya; penjualan bisa dikoreksi sejak
+        // shift ditutup otomatis.
+        totalSales: totals.totalSales,
+        totalCashSales: totals.totalCashSales,
+        totalQrisSales: totals.totalQrisSales,
+        totalTransactions: totals.totalTransactions,
+        totalItemsSold: totals.totalItemsSold,
         notes,
         completedAt: new Date(),
         completedById: adminId,
@@ -1263,6 +1270,8 @@ export async function verifyShiftSettlement(
   shiftId: string,
   adminId: string,
   input: SettlementReviewInput,
+  /** Terima massal: angka staff belum diketik ulang admin, jadi harus pas. */
+  { requireExact = false }: { requireExact?: boolean } = {},
 ) {
   return db.transaction(async (tx) => {
     const [shift] = await tx
@@ -1322,6 +1331,12 @@ export async function verifyShiftSettlement(
         totals.approvedExpenses,
       ) + totals.disputedQrisSales;
 
+    if (requireExact && input.actualSettlement !== finalObligation) {
+      throw new ServiceError(
+        "Setoran ini ada selisih. Terima satu per satu dan ketik uang yang diterima.",
+        409,
+      );
+    }
     if (input.actualSettlement !== finalObligation && !input.note?.trim()) {
       throw new ServiceError(
         "Tulis catatan untuk menjelaskan selisih antara setoran aktual dan kewajiban setor.",

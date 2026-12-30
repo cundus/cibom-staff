@@ -171,7 +171,6 @@ export function CloseShiftForm({
     return outletMaterials
       ? toOutletRequestInput(
           needsGoods ? goods : EMPTY_OUTLET_REQUEST,
-          [],
           outletMaterials,
         )
       : undefined;
@@ -481,7 +480,6 @@ export function CloseShiftForm({
                 {needsGoods ? (
                   <div className="mt-3">
                     <OutletRequestFields
-                      products={[]}
                       materials={outletMaterials}
                       value={goods}
                       onChange={(next) => {

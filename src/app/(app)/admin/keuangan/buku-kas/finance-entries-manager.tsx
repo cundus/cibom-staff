@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CircleAlert, CirclePlus } from "lucide-react";
 import { toast } from "sonner";
@@ -9,6 +10,10 @@ import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
 import { MoneyInput } from "@/components/ui/money-input";
 import { apiRequest } from "@/lib/client-api";
+import {
+  FINANCE_CATEGORIES,
+  recordedElsewhere,
+} from "@/lib/finance-categories";
 import { cn } from "@/lib/format";
 
 type BranchOption = { id: string; name: string; businessUnitId: string };
@@ -25,16 +30,6 @@ type EntryForm = {
   description: string;
   note: string;
 };
-
-const CATEGORY_PRESETS = [
-  "Bahan Baku",
-  "Operasional",
-  "Gaji",
-  "Sewa",
-  "Perlengkapan",
-  "Transportasi",
-  "Pemasukan Lain",
-] as const;
 
 const PAYMENT_LABELS = {
   CASH: "Tunai",
@@ -203,7 +198,15 @@ export function FinanceEntriesManager({
               <button
                 key={option.value}
                 type="button"
-                onClick={() => patch({ type: option.value })}
+                onClick={() =>
+                  patch({
+                    type: option.value,
+                    category:
+                      option.value === "INCOME"
+                        ? FINANCE_CATEGORIES.INCOME[0]
+                        : "",
+                  })
+                }
                 className={cn(
                   "rounded-xl border px-3 py-2.5 text-sm font-semibold transition",
                   form.type === option.value
@@ -252,30 +255,32 @@ export function FinanceEntriesManager({
           </div>
 
           <Field label="Kategori" htmlFor="finance-category" required error={fields.category}>
-            <Input
+            <Select
               id="finance-category"
               value={form.category}
               onChange={(event) => patch({ category: event.target.value })}
-              placeholder="mis. Bahan Baku"
-              maxLength={60}
-            />
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {CATEGORY_PRESETS.map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  onClick={() => patch({ category: preset })}
-                  className={cn(
-                    "inline-flex min-h-9 items-center rounded-full border px-3 py-1.5 text-xs font-semibold transition",
-                    form.category === preset
-                      ? "border-espresso bg-espresso text-white"
-                      : "border-line bg-white text-muted-foreground hover:text-ink",
-                  )}
-                >
-                  {preset}
-                </button>
+            >
+              <option value="" disabled>
+                Pilih kategori
+              </option>
+              {FINANCE_CATEGORIES[form.type].map((category) => (
+                <option key={category} value={category}>
+                  {category}
+                </option>
               ))}
-            </div>
+            </Select>
+            {form.type === "EXPENSE" ? (
+              <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+                Uang harian sudah tercatat di shift. Belanja bahan dicatat di{" "}
+                <Link
+                  href="/admin/produksi/pembelian"
+                  className="font-semibold underline underline-offset-2 hover:text-ink"
+                >
+                  Belanja barang
+                </Link>
+                .
+              </p>
+            ) : null}
           </Field>
 
           <div className="grid gap-3 sm:grid-cols-3">
@@ -331,9 +336,14 @@ export function FinanceEntriesManager({
               id="finance-description"
               value={form.description}
               onChange={(event) => patch({ description: event.target.value })}
-              placeholder="mis. Beli minyak goreng 5 liter"
+              placeholder="mis. Gaji Desember"
               maxLength={200}
             />
+            {form.type === "EXPENSE" && recordedElsewhere(form.description) ? (
+              <p role="alert" className="mt-1.5 rounded-xl bg-sun-soft px-3 py-2 text-sm text-[#8a6107]">
+                {recordedElsewhere(form.description)}
+              </p>
+            ) : null}
           </Field>
 
           <Field label="Catatan" htmlFor="finance-note" optional error={fields.note}>

@@ -30,6 +30,6 @@ export function shiftActivityKey(
     stock.reduce((sum, item) => sum + item.restockedQty, 0),
     stock.reduce((sum, item) => sum + item.soldQty, 0),
   ].join("-");
-  // Diacak karena ikut terkirim ke HP staff: kas seharusnya tidak boleh terbaca.
+  // Diacak karena ikut terkirim ke layar tutup shift, yang tidak menampilkan angka kas.
   return createHash("sha256").update(content).digest("hex");
 }

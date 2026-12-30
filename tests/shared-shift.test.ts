@@ -142,6 +142,7 @@ async function clearShifts() {
   await pool.query("DELETE FROM stock_allocation_items WHERE allocation_id IN (SELECT id FROM stock_allocations WHERE branch_id = ANY($1::uuid[]))", branches);
   await pool.query("DELETE FROM stock_allocations WHERE branch_id = ANY($1::uuid[])", branches);
   await pool.query("DELETE FROM shifts WHERE branch_id = ANY($1::uuid[])", branches);
+  await pool.query("DELETE FROM production_batches WHERE product_id = $1", [productId]);
   await pool.query("DELETE FROM audit_logs WHERE actor_id = ANY($1::uuid[])", [people]);
 }
 
@@ -382,20 +383,23 @@ test("catatan baru menahan penutupan sekali, lalu tetap bisa ditutup", async () 
   assert.equal(closed.status, 200, JSON.stringify(closed.body));
 });
 
-test("pendapatan tampil di beranda, tidak di layar tutup shift; kas seharusnya tetap rahasia", async () => {
+test("omzet dan kas tampil di kasir, tidak di layar tutup shift", async () => {
   const shiftId = await openTogether();
   assert.equal((await sell(ani, shiftId, 2)).status, 201);
   assert.equal((await sell(budi, shiftId, 3)).status, 201);
   assert.equal((await spend(budi, shiftId, 2_000)).status, 201);
   // Omzet 25.000, kas seharusnya 23.000.
   const secret = /\b(25|23)\.?000\b/;
-  const paths = ["/riwayat", "/shift/pos", "/shift/close", `/shifts/${shiftId}`];
+  const paths = ["/riwayat", "/shift/close", `/shifts/${shiftId}`];
   for (const [path, view] of await Promise.all(
     paths.map(async (path) => [path, await page(ani, path)] as const),
   )) {
     assert.equal(view.status, 200, path);
     assert.doesNotMatch(view.html, secret, path);
   }
+  const cashier = (await page(ani, "/shift/pos")).html;
+  assert.match(cashier, /25\.000/, "omzet tampil di kasir");
+  assert.match(cashier, /23\.000/, "kas berjalan tampil di kasir");
   const home = (await page(ani, "/dashboard")).html;
   assert.match(home, /25\.000/, "pendapatan shift tampil di beranda");
   assert.doesNotMatch(home, /\b23\.?000\b/, "kas seharusnya tidak ikut tampil");
@@ -413,6 +417,22 @@ test("pendapatan tampil di beranda, tidak di layar tutup shift; kas seharusnya t
     (await one("SELECT closing_cash FROM shifts WHERE id=$1", [shiftId])).closing_cash,
     22_000,
   );
+});
+
+test("terima setoran massal hanya untuk yang pas", async () => {
+  const bulk = (shiftId: string, actualSettlement: number) =>
+    call(admin, "POST", "/api/admin/shifts/settlement/bulk", {
+      items: [{ shiftId, actualSettlement }],
+      note: "Selisih ZZ",
+    });
+  const shiftId = await openTogether();
+  assert.equal((await sell(ani, shiftId, 2)).status, 201);
+  assert.equal((await close(ani, shiftId, { closingCash: 9_000 })).status, 200);
+  const held = await bulk(shiftId, 9_000);
+  assert.equal(held.body.succeeded.length, 0, JSON.stringify(held.body));
+  assert.match(held.body.failed[0].error, /ada selisih/);
+  const exact = await bulk(shiftId, 10_000);
+  assert.equal(exact.body.succeeded.length, 1, JSON.stringify(exact.body));
 });
 
 test("anggota bisa keluar, pembuka tidak; catatannya tetap ada", async () => {

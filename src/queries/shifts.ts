@@ -389,23 +389,31 @@ export type OpenShiftData = {
 };
 
 /**
- * Data shift untuk layar kasir, tanpa angka uang yang bisa dipakai menebak kas
- * seharusnya: staff menulis uang tunai di akhir shift tanpa contekan.
+ * Data shift untuk layar kasir. Omzet dan kas berjalan boleh terlihat selama
+ * jualan (keputusan pemilik 30 Des 2026); layar tutup shift tetap tanpa angka kas.
  */
 export type CashierShift = Omit<
   OpenShiftData,
-  "openingCash" | "expectedCash" | "activityKey" | "totals"
-> & { totals: Pick<ShiftTotals, "totalTransactions" | "totalItemsSold"> };
+  "expectedCash" | "activityKey" | "totals"
+> & {
+  totals: Pick<
+    ShiftTotals,
+    "totalSales" | "totalCashSales" | "totalTransactions" | "totalItemsSold"
+  >;
+};
 
 export function toCashierShift(shift: OpenShiftData): CashierShift {
   return {
     id: shift.id,
     status: shift.status,
+    openingCash: shift.openingCash,
     openedAt: shift.openedAt,
     branch: shift.branch,
     staff: shift.staff,
     members: shift.members,
     totals: {
+      totalSales: shift.totals.totalSales,
+      totalCashSales: shift.totals.totalCashSales,
       totalTransactions: shift.totals.totalTransactions,
       totalItemsSold: shift.totals.totalItemsSold,
     },
@@ -595,6 +603,8 @@ export type ShiftDetail = {
   /** Nama semua orang di shift ini, pembuka lebih dulu. */
   staffNames: string;
   closedByName: string | null;
+  /** Angka penjualan saat shift ditutup; tidak ikut berubah oleh koreksi admin. */
+  closingSales: { total: number; cash: number; qris: number };
   totals: ShiftTotals;
   stock: {
     id: string;
@@ -760,6 +770,11 @@ export async function getShiftDetail(
     members,
     staffNames: members.map((member) => member.name).join(" & "),
     closedByName: row.closedByName,
+    closingSales: {
+      total: row.shift.totalSales,
+      cash: row.shift.totalCashSales,
+      qris: row.shift.totalQrisSales,
+    },
     totals,
     stock: stock.map((item) => {
       const totalStock = item.openingStock + item.restockedQty;

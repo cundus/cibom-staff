@@ -4,6 +4,7 @@ import {
   LATE_TOLERANCE_OPTIONS,
   LOCATION_ISSUES,
 } from "@/lib/attendance";
+import { isFinanceCategory } from "@/lib/finance-categories";
 import { isAllowedPushEndpoint } from "@/lib/push-endpoint";
 import { jakartaDateKey, PRODUCT_CATEGORIES } from "@/lib/format";
 import {
@@ -913,6 +914,10 @@ export const financeEntrySchema = z.object({
       typeof value === "string" && value.trim() === "" ? null : value,
     z.string().trim().max(500, "Catatan maksimal 500 karakter").nullable().optional(),
   ),
+}).refine((entry) => isFinanceCategory(entry.type, entry.category), {
+  path: ["category"],
+  message:
+    "Pilih kategori dari daftar. Uang harian dicatat di shift, bahan di Belanja barang.",
 });
 
 /** Alasan wajib saat admin membatalkan (void) catatan keuangan. */

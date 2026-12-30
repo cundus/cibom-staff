@@ -133,6 +133,29 @@ export async function listExpenseApprovals(
 ) {
   const reviewer = sql<string | null>`(select ${users.name} from ${users} where ${users.id} = ${shiftExpenses.reviewedById})`;
   const shiftExpenseCount = sql<number>`(select count(*) from ${shiftExpenses} se2 where se2.shift_id = ${shiftExpenses.shiftId} and se2.status <> 'REJECTED')`;
+  // Bahan yang disebut di keterangan dan juga dikirim gudang ke cabang itu dalam
+  // 24 jam sebelumnya: bisa jadi biaya yang sama tercatat dua kali.
+  const alsoDelivered = sql<string | null>`(
+    select string_agg(distinct rm.name, ', ') from raw_materials rm
+    where lower(${shiftExpenses.description}) ~ ('\\m' || regexp_replace(split_part(lower(rm.name), ' ', 1), '[^a-z0-9]', '', 'g') || '\\M')
+      and length(regexp_replace(split_part(lower(rm.name), ' ', 1), '[^a-z0-9]', '', 'g')) >= 3
+      and (
+        exists (
+          select 1 from outlet_request_items i
+          join outlet_requests r on r.id = i.request_id
+          where i.raw_material_id = rm.id and r.branch_id = ${shifts.branchId}
+            and r.status not in ('PENDING', 'CANCELLED', 'REJECTED', 'NOT_NEEDED')
+            and r.handled_at between ${shiftExpenses.createdAt} - interval '24 hours' and ${shiftExpenses.createdAt}
+        )
+        or exists (
+          select 1 from restock_material_items i
+          join stock_allocations a on a.id = i.allocation_id
+          where i.raw_material_id = rm.id and a.branch_id = ${shifts.branchId}
+            and a.status <> 'CANCELLED'
+            and a.created_at between ${shiftExpenses.createdAt} - interval '24 hours' and ${shiftExpenses.createdAt}
+        )
+      )
+  )`;
   const clauses: SQL[] = [eq(shiftExpenses.status, status)];
   if (options.businessUnitId) {
     clauses.push(
@@ -178,6 +201,7 @@ export async function listExpenseApprovals(
         shiftClosedAt: shifts.closedAt,
         settlementStatus: shifts.settlementStatus,
         shiftExpenseCount: shiftExpenseCount.mapWith(Number),
+        alsoDelivered,
         staffName: users.name,
         branchName: branches.name,
         businessUnitId: branches.businessUnitId,

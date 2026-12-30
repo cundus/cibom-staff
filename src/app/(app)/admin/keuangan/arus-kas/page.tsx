@@ -126,7 +126,7 @@ export default async function CashflowPage({
           value={formatRupiah(summary.totalOutflow)}
           icon={<ArrowUpRight className="size-4" />}
           accent="sun"
-          hint="Pengeluaran shift disetujui + pengeluaran umum."
+          hint="Buku kas dan belanja barang. Pengeluaran shift sudah dipotong dari setoran."
         />
         <StatCard
           label="Arus kas bersih"
@@ -154,7 +154,7 @@ export default async function CashflowPage({
           </div>
           <div className="divide-y divide-line/70">
             <FlowRow
-              label="Setoran tunai shift (verified)"
+              label="Setoran tunai shift (sudah dipotong pengeluaran shift)"
               amount={summary.verifiedCashSettlement}
               tone="in"
             />
@@ -187,15 +187,18 @@ export default async function CashflowPage({
           </div>
           <div className="divide-y divide-line/70">
             <FlowRow
-              label="Pengeluaran shift (disetujui)"
-              amount={summary.approvedShiftExpenses}
-              tone="out"
-            />
-            <FlowRow
               label="Pengeluaran umum (buku kas)"
               amount={summary.generalExpenses}
               tone="out"
             />
+            <p className="px-4 py-3 text-sm leading-relaxed text-muted-foreground sm:px-5">
+              Pengeluaran shift{" "}
+              <strong className="text-ink">
+                {formatRupiah(summary.approvedShiftExpenses)}
+              </strong>{" "}
+              tidak dijumlahkan di sini karena uangnya sudah diambil dari laci
+              sebelum disetor.
+            </p>
           </div>
         </div>
       </section>

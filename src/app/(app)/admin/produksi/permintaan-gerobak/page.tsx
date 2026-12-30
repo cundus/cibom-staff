@@ -29,7 +29,6 @@ import {
 } from "@/queries/outlet-requests";
 import {
   getCachedBranchOptions,
-  getCachedProductOptions,
 } from "@/queries/master-cache";
 import { OutletRequestBoard, type BoardTab } from "./outlet-request-board";
 
@@ -244,7 +243,6 @@ export default async function OutletRequestPage({
     openRequests,
     history,
     branches,
-    products,
     materials,
   ] = await Promise.all([
     listOpenOutletRequests(),
@@ -252,7 +250,6 @@ export default async function OutletRequestPage({
       status: activeHistoryFilter.value ?? undefined,
     }),
     getCachedBranchOptions(),
-    getCachedProductOptions(),
     listOutletMaterials(),
   ]);
 
@@ -340,7 +337,6 @@ export default async function OutletRequestPage({
       activeTab={activeTab}
       tabHrefs={tabHrefs}
       branches={branches}
-      products={products}
       materials={materials}
       today={today}
       canSend={hasPermission(user.role, "approvals:manage", user.permissions)}
