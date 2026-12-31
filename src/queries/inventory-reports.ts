@@ -5,6 +5,7 @@ import {
   eq,
   gte,
   inArray,
+  isNotNull,
   isNull,
   lte,
   or,
@@ -16,7 +17,6 @@ import {
   branches,
   businessUnits,
   expenseCategories,
-  outletRequestItems,
   outletRequests,
   rawMaterialMovements,
   rawMaterialPurchaseItems,
@@ -30,16 +30,16 @@ import {
   transactions,
   users,
 } from "@/db/schema";
-import { jakartaRange } from "@/lib/format";
+import { jakartaDateKey, jakartaRange } from "@/lib/format";
 import {
-  computeConsumablesBenchmark,
+  compareSupplyUsage,
   isConsumableExpenseCategoryName,
-  type ConsumablesBenchmark,
+  supplyUsagePhase,
   type RawMaterialMovementType,
 } from "@/lib/inventory";
-import { getSupplyExpenses } from "./finance";
-import { isChargedOutletRequest, outletItemCost } from "./outlet-requests";
-import { branchUnitCondition } from "./shared";
+import { getSupplyExpensesByBranch } from "./finance";
+import { isChargedOutletRequest } from "./outlet-requests";
+import { branchUnitCondition, countedTransaction } from "./shared";
 
 export type RawMaterialMovementFilters = {
   /** Tanggal mutasi (`YYYY-MM-DD`, WIB). Kosong berarti tanpa batas. */
@@ -227,50 +227,67 @@ export type CentralConsumableItem = {
   totalCost: number;
 };
 
-export type ConsumableExpenseCategory = {
-  categoryId: string;
-  categoryName: string;
-  /** Total pengeluaran APPROVED kategori ini pada periode (rupiah). */
+/** Barang gudang atau belanja laci yang dipakai satu cabang. */
+export type SupplyUsageItem = {
+  name: string;
+  /** Kosong untuk belanja dari laci. */
+  qtyLabel: string | null;
   amount: number;
 };
 
-export type ConsumablesReport = {
-  /** Belanja pusat; hanya informasi karena menjadi biaya saat dikirim. */
-  centralConsumablesCost: number;
-  /** Barang pendukung yang dipakai dapur. */
-  kitchenConsumablesCost: number;
-  /** Pengeluaran shift ditambah kiriman gudang ke cabang. */
-  branchConsumablesCost: number;
-  totalConsumablesCost: number;
-  totalItemsSold: number;
-  /** Biaya consumables gabungan (dapur + cabang) per pcs (rupiah). */
-  overallCostPerItem: number;
-  /** Rata-rata tertimbang biaya consumables cabang per pcs (rupiah). */
-  branchAvgCostPerItem: number;
-  aboveBenchmarkCount: number;
-  /** Benchmark per cabang, urut biaya per pcs tertinggi. */
-  branchRows: ConsumablesBenchmark["rows"];
-  /** Rincian belanja bahan CONSUMABLE & PACKAGING dari pusat. */
-  centralItems: CentralConsumableItem[];
-  /** Kategori pengeluaran shift yang terdeteksi otomatis & nominalnya. */
-  categories: ConsumableExpenseCategory[];
-};
+/** Tanggal WIB kiriman gudang pertama yang tercatat di tiap cabang. */
+async function listFirstDeliveryDays() {
+  const [requests, restocks] = await Promise.all([
+    db
+      .select({
+        branchId: outletRequests.branchId,
+        day: sql<string>`to_char(min(${outletRequests.handledAt}) at time zone 'Asia/Jakarta', 'YYYY-MM-DD')`,
+      })
+      .from(outletRequests)
+      .where(and(isChargedOutletRequest, isNotNull(outletRequests.handledAt)))
+      .groupBy(outletRequests.branchId),
+    db
+      .select({
+        branchId: stockAllocations.branchId,
+        day: sql<string>`to_char(min(${stockAllocations.createdAt}) at time zone 'Asia/Jakarta', 'YYYY-MM-DD')`,
+      })
+      .from(restockMaterialItems)
+      .innerJoin(
+        stockAllocations,
+        eq(stockAllocations.id, restockMaterialItems.allocationId),
+      )
+      .where(
+        and(
+          eq(stockAllocations.type, "RESTOCK"),
+          inArray(stockAllocations.status, [
+            "PENDING",
+            "RECEIVED",
+            "DISCREPANCY",
+            "RESOLVED",
+          ]),
+        ),
+      )
+      .groupBy(stockAllocations.branchId),
+  ]);
+  const first = new Map<string, string>();
+  for (const { branchId, day } of [...requests, ...restocks]) {
+    if (!branchId) continue;
+    const known = first.get(branchId);
+    if (!known || day < known) first.set(branchId, day);
+  }
+  return first;
+}
 
 /**
- * Laporan biaya consumables per pcs per cabang (P07).
+ * Pemakaian barang gerobak per porsi terjual, dibandingkan antar cabang dalam
+ * unit usaha yang sama ({@link compareSupplyUsage}).
  *
- * Sisi pusat: belanja bahan kategori `CONSUMABLE` + `PACKAGING` yang masih
- * `ACTIVE`. Sisi cabang: pengeluaran shift `APPROVED` yang nama kategorinya
- * cocok {@link isConsumableExpenseCategoryName} (minyak, bumbu, plastik, gas,
- * kemasan, dst.) ditambah barang pendukung yang dikirim gudang, dibagi pcs terjual (`transaction_items` transaksi
- * `COMPLETED`). Semua angka rupiah integer.
- *
- * Belanja/bahan bersama lintas unit (`business_unit_id` kosong) tetap dihitung
- * saat filter unit dipilih karena memang dipakai bersama (mis. gas & plastik).
+ * Biaya = kiriman gudang + pengeluaran shift `APPROVED` yang kategorinya cocok
+ * {@link isConsumableExpenseCategoryName}. Porsi dan belanja laci baru dihitung
+ * sejak hari kiriman pertama cabang itu: sebelumnya barangnya tidak tercatat,
+ * sehingga biaya per porsi akan tampak terlalu murah.
  */
-export async function getConsumablesReport(
-  filters: ConsumablesReportFilters,
-): Promise<ConsumablesReport> {
+export async function getConsumablesReport(filters: ConsumablesReportFilters) {
   const { from, to } = jakartaRange(filters.fromKey, filters.toKey);
   const unitId = filters.businessUnitId;
 
@@ -293,7 +310,7 @@ export async function getConsumablesReport(
   const branchClauses: SQL[] = [eq(branches.isActive, true)];
   if (unitId) branchClauses.push(eq(branches.businessUnitId, unitId));
 
-  const [centralItems, categoryList, branchList] = await Promise.all([
+  const [centralItems, categoryList, branchList, firstDeliveryDays] = await Promise.all([
     db
       .select({
         rawMaterialId: rawMaterials.id,
@@ -347,22 +364,18 @@ export async function getConsumablesReport(
       .leftJoin(businessUnits, eq(businessUnits.id, branches.businessUnitId))
       .where(and(...branchClauses))
       .orderBy(asc(branches.name)),
+    listFirstDeliveryDays(),
   ]);
 
-  const matchedCategories = categoryList.filter((category) =>
-    isConsumableExpenseCategoryName(category.name),
-  );
-  const matchedCategoryIds = matchedCategories.map((category) => category.id);
+  const matchedCategoryIds = categoryList
+    .filter((category) => isConsumableExpenseCategoryName(category.name))
+    .map((category) => category.id);
 
   const salesWhere: SQL[] = [
-    eq(transactions.status, "COMPLETED"),
+    countedTransaction,
     gte(transactions.createdAt, from),
     lte(transactions.createdAt, to),
   ];
-  if (unitId) {
-    salesWhere.push(branchUnitCondition(transactions.branchId, unitId));
-  }
-
   const expenseWhere: SQL[] = [
     eq(shiftExpenses.status, "APPROVED"),
     gte(shiftExpenses.createdAt, from),
@@ -370,48 +383,16 @@ export async function getConsumablesReport(
     inArray(shiftExpenses.categoryId, matchedCategoryIds),
   ];
   if (unitId) {
+    salesWhere.push(branchUnitCondition(transactions.branchId, unitId));
     expenseWhere.push(branchUnitCondition(shifts.branchId, unitId));
   }
 
-  const deliveryWhere: SQL[] = [
-    isChargedOutletRequest,
-    gte(outletRequests.handledAt, from),
-    lte(outletRequests.handledAt, to),
-  ];
-  if (unitId) {
-    deliveryWhere.push(branchUnitCondition(outletRequests.branchId, unitId));
-  }
-  const restockDeliveryWhere: SQL[] = [
-    eq(stockAllocations.type, "RESTOCK"),
-    inArray(stockAllocations.status, [
-      "PENDING",
-      "RECEIVED",
-      "DISCREPANCY",
-      "RESOLVED",
-    ]),
-    gte(stockAllocations.createdAt, from),
-    lte(stockAllocations.createdAt, to),
-  ];
-  if (unitId) {
-    restockDeliveryWhere.push(
-      branchUnitCondition(stockAllocations.branchId, unitId),
-    );
-  }
-
-  const [
-    salesRows,
-    deliveryRows,
-    restockDeliveryRows,
-    supplies,
-    expenseRows,
-  ] = await Promise.all([
+  const [salesRows, supplies, expenseRows] = await Promise.all([
     db
       .select({
         branchId: transactions.branchId,
-        itemsSold:
-          sql<number>`coalesce(sum(${transactionItems.quantity}), 0)`.mapWith(
-            Number,
-          ),
+        day: sql<string>`to_char(${transactions.createdAt} at time zone 'Asia/Jakarta', 'YYYY-MM-DD')`,
+        itemsSold: sql<number>`sum(${transactionItems.quantity})`.mapWith(Number),
       })
       .from(transactionItems)
       .innerJoin(
@@ -419,140 +400,91 @@ export async function getConsumablesReport(
         eq(transactions.id, transactionItems.transactionId),
       )
       .where(and(...salesWhere))
-      .groupBy(transactions.branchId),
-    db
-      .select({
-        branchId: outletRequests.branchId,
-        amount: sql<number>`coalesce(sum(${outletItemCost}), 0)`.mapWith(Number),
-      })
-      .from(outletRequestItems)
-      .innerJoin(
-        outletRequests,
-        eq(outletRequests.id, outletRequestItems.requestId),
-      )
-      .where(and(...deliveryWhere))
-      .groupBy(outletRequests.branchId),
-    db
-      .select({
-        branchId: stockAllocations.branchId,
-        amount:
-          sql<number>`coalesce(sum(round(coalesce(${restockMaterialItems.finalQty}, ${restockMaterialItems.sentQty})::numeric * ${restockMaterialItems.unitCostCents} / 100)), 0)`.mapWith(
-            Number,
-          ),
-      })
-      .from(restockMaterialItems)
-      .innerJoin(
-        stockAllocations,
-        eq(stockAllocations.id, restockMaterialItems.allocationId),
-      )
-      .where(and(...restockDeliveryWhere))
-      .groupBy(stockAllocations.branchId),
-    getSupplyExpenses({
+      .groupBy(transactions.branchId, sql`2`),
+    getSupplyExpensesByBranch({
       fromKey: filters.fromKey,
       toKey: filters.toKey,
       businessUnitId: unitId,
     }),
-    matchedCategoryIds.length === 0
-      ? Promise.resolve(
-          [] as {
-            branchId: string;
-            categoryId: string | null;
-            categoryName: string | null;
-            amount: number;
-          }[],
-        )
-      : db
-          .select({
-            branchId: shifts.branchId,
-            categoryId: shiftExpenses.categoryId,
-            categoryName: expenseCategories.name,
-            amount:
-              sql<number>`coalesce(sum(${shiftExpenses.amount}), 0)`.mapWith(
-                Number,
-              ),
-          })
-          .from(shiftExpenses)
-          .innerJoin(shifts, eq(shifts.id, shiftExpenses.shiftId))
-          .innerJoin(
-            expenseCategories,
-            eq(expenseCategories.id, shiftExpenses.categoryId),
-          )
-          .where(and(...expenseWhere))
-          .groupBy(
-            shifts.branchId,
-            shiftExpenses.categoryId,
-            expenseCategories.name,
-          ),
+    db
+      .select({
+        branchId: shifts.branchId,
+        day: sql<string>`to_char(${shiftExpenses.createdAt} at time zone 'Asia/Jakarta', 'YYYY-MM-DD')`,
+        categoryName: expenseCategories.name,
+        amount: sql<number>`sum(${shiftExpenses.amount})`.mapWith(Number),
+      })
+      .from(shiftExpenses)
+      .innerJoin(shifts, eq(shifts.id, shiftExpenses.shiftId))
+      .innerJoin(
+        expenseCategories,
+        eq(expenseCategories.id, shiftExpenses.categoryId),
+      )
+      .where(and(...expenseWhere))
+      .groupBy(shifts.branchId, sql`2`, expenseCategories.name),
   ]);
 
-  const itemsSoldByBranch = new Map(
-    salesRows.map((row) => [row.branchId, row.itemsSold]),
-  );
+  const rows = branchList.map((branch) => {
+    const firstDay = firstDeliveryDays.get(branch.branchId);
+    const isCounted = (row: { branchId: string | null; day: string }) =>
+      row.branchId === branch.branchId &&
+      firstDay !== undefined &&
+      row.day >= firstDay;
 
-  const consumableByBranch = new Map<string, number>();
-  for (const row of [...deliveryRows, ...restockDeliveryRows]) {
-    if (!row.branchId) continue;
-    consumableByBranch.set(
-      row.branchId,
-      (consumableByBranch.get(row.branchId) ?? 0) + row.amount,
-    );
-  }
-  const byCategory = new Map<string, ConsumableExpenseCategory>();
-  for (const row of expenseRows) {
-    consumableByBranch.set(
-      row.branchId,
-      (consumableByBranch.get(row.branchId) ?? 0) + row.amount,
-    );
-    if (!row.categoryId) continue;
-    const existing = byCategory.get(row.categoryId);
-    if (existing) {
-      existing.amount += row.amount;
-    } else {
-      byCategory.set(row.categoryId, {
-        categoryId: row.categoryId,
-        categoryName: row.categoryName ?? "Tanpa kategori",
-        amount: row.amount,
-      });
+    const cashByCategory = new Map<string, number>();
+    for (const row of expenseRows.filter(isCounted)) {
+      cashByCategory.set(
+        row.categoryName,
+        (cashByCategory.get(row.categoryName) ?? 0) + row.amount,
+      );
     }
-  }
+    const items: SupplyUsageItem[] = [
+      ...(supplies.branches.get(branch.branchId) ?? []).map(
+        ({ name, qtyLabel, amount }) => ({ name, qtyLabel, amount }),
+      ),
+      ...[...cashByCategory].map(([name, amount]) => ({
+        name,
+        qtyLabel: null,
+        amount,
+      })),
+    ].sort((a, b) => b.amount - a.amount);
 
-  const benchmark = computeConsumablesBenchmark(
-    branchList.map((branch) => ({
+    return {
       branchId: branch.branchId,
       branchName: branch.branchName,
       businessUnitName: branch.businessUnitName ?? "Umum",
-      itemsSold: itemsSoldByBranch.get(branch.branchId) ?? 0,
-      shiftConsumableCost: consumableByBranch.get(branch.branchId) ?? 0,
-    })),
-  );
+      hasDelivery: firstDay !== undefined,
+      /** Terisi bila hitungannya mulai di tengah periode yang dipilih. */
+      countedFrom: firstDay && firstDay > filters.fromKey ? firstDay : null,
+      itemsSold: salesRows
+        .filter(isCounted)
+        .reduce((sum, row) => sum + row.itemsSold, 0),
+      cost: items.reduce((sum, item) => sum + item.amount, 0),
+      items,
+    };
+  });
 
-  const centralConsumablesCost = centralItems.reduce(
-    (total, item) => total + item.totalCost,
-    0,
-  );
-  const branchConsumablesCost = benchmark.totalShiftConsumableCost;
-  // Belanja pusat tidak dijumlahkan: barangnya dihitung saat dikirim.
-  const totalConsumablesCost = supplies.kitchen + branchConsumablesCost;
-  const totalItemsSold = benchmark.totalItemsSold;
-  const overallCostPerItem =
-    totalItemsSold > 0
-      ? Math.round(totalConsumablesCost / totalItemsSold)
-      : 0;
-
+  const phase = supplyUsagePhase(filters.fromKey, filters.toKey, jakartaDateKey());
+  const branchConsumablesCost = rows.reduce((sum, row) => sum + row.cost, 0);
   return {
-    centralConsumablesCost,
+    phase,
+    /** Belanja pusat; hanya informasi karena menjadi biaya saat dikirim. */
+    centralConsumablesCost: centralItems.reduce(
+      (sum, item) => sum + item.totalCost,
+      0,
+    ),
+    /** Barang pendukung yang dipakai dapur; tidak dibagi ke cabang. */
     kitchenConsumablesCost: supplies.kitchen,
+    /** Kiriman gudang ditambah belanja laci semua cabang aktif. */
     branchConsumablesCost,
-    totalConsumablesCost,
-    totalItemsSold,
-    overallCostPerItem,
-    branchAvgCostPerItem: benchmark.overallAvgCostPerItem,
-    aboveBenchmarkCount: benchmark.aboveBenchmarkCount,
-    branchRows: benchmark.rows,
+    totalConsumablesCost: supplies.kitchen + branchConsumablesCost,
+    totalItemsSold: rows.reduce((sum, row) => sum + row.itemsSold, 0),
+    groups: compareSupplyUsage(rows, phase),
+    /** Rincian belanja bahan pendukung & kemasan dari pusat. */
     centralItems: centralItems.map((item) => ({
       ...item,
       category: item.category as CentralConsumableCategory,
     })),
-    categories: [...byCategory.values()].sort((a, b) => b.amount - a.amount),
   };
 }
+
+export type ConsumablesReport = Awaited<ReturnType<typeof getConsumablesReport>>;

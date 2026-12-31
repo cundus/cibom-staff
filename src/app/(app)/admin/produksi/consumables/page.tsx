@@ -1,22 +1,17 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import {
-  ArrowDownRight,
-  ArrowUpRight,
   Building2,
+  ChevronDown,
   CircleAlert,
   Coins,
   Package,
   ReceiptText,
   ShoppingBasket,
-  SlidersHorizontal,
-  TriangleAlert,
   Wallet,
 } from "lucide-react";
+import { FinancePeriodPicker } from "@/components/finance-period-picker";
 import { Badge } from "@/components/ui/badge";
-import { buttonClass } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
-import { Input, Select } from "@/components/ui/field";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatCard } from "@/components/ui/stat-card";
 import {
@@ -28,18 +23,29 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { requireAnyPermission } from "@/lib/auth";
-import { formatNumber, formatRupiah, jakartaDateKey } from "@/lib/format";
 import {
-  CONSUMABLE_EXPENSE_CATEGORY_KEYWORDS,
+  formatDate,
+  formatNumber,
+  formatRupiah,
+  jakartaDateKey,
+} from "@/lib/format";
+import {
   rawMaterialCategoryLabel,
+  SUPPLY_USAGE_MIN_PORTIONS,
+  SUPPLY_USAGE_START_DAY,
+  type SupplyUsagePhase,
+  type SupplyUsageStatus,
 } from "@/lib/inventory";
-import { addDays, parseReportFilters } from "@/lib/report-filters";
+import { addMonths, monthLabel, monthRange, periodMode } from "@/lib/period";
+import { parseReportFilters } from "@/lib/report-filters";
 import { cn } from "@/lib/utils";
-import { getConsumablesReport } from "@/queries/inventory-reports";
-import { getCachedBusinessUnits } from "@/queries/master-cache";
+import {
+  getConsumablesReport,
+  type ConsumablesReport,
+} from "@/queries/inventory-reports";
 
 export const metadata: Metadata = {
-  title: "Biaya per pcs",
+  title: "Pemakaian barang gerobak",
 };
 
 const PATHNAME = "/admin/produksi/consumables";
@@ -48,9 +54,167 @@ function firstValue(value: string | string[] | undefined) {
   return Array.isArray(value) ? value[0] : value;
 }
 
-function varianceLabel(variancePct: number) {
-  if (variancePct === 0) return "0%";
-  return `${variancePct > 0 ? "+" : ""}${formatNumber(variancePct)}%`;
+type UsageGroup = ConsumablesReport["groups"][number];
+type UsageRow = UsageGroup["rows"][number];
+
+const STATUS: Record<
+  SupplyUsageStatus,
+  { label: string; tone: "danger" | "warning" | "success" | "neutral"; note: string | null }
+> = {
+  HIGH: {
+    label: "Boros",
+    tone: "danger",
+    note: "Lebih dari 130% rata-rata. Lihat barang mana yang paling besar, dan cek apakah masih banyak sisa di gerobak.",
+  },
+  TOO_LOW: {
+    label: "Perlu dicek",
+    tone: "warning",
+    note: "Kurang dari setengah rata-rata. Kemungkinan ada barang yang diambil tanpa dicatat.",
+  },
+  NORMAL: { label: "Wajar", tone: "success", note: null },
+  NOT_ENOUGH: {
+    label: "Data belum cukup",
+    tone: "neutral",
+    note: `Baru dinilai setelah terjual ${SUPPLY_USAGE_MIN_PORTIONS} porsi pada periode ini.`,
+  },
+  NOT_JUDGED: { label: "Belum dinilai", tone: "neutral", note: null },
+  NO_DELIVERY: {
+    label: "Belum ada kiriman",
+    tone: "neutral",
+    note: "Kiriman gudang ke cabang ini belum pernah dicatat.",
+  },
+};
+
+const PHASE_NOTE: Record<SupplyUsagePhase, { title: string; text: string } | null> = {
+  TRIAL: {
+    title: "Masa percobaan",
+    text: `Pencatatan sebelum ${formatDate(SUPPLY_USAGE_START_DAY)} belum lengkap, jadi angkanya hanya gambaran. Cabang tidak dinilai dan tidak dibandingkan dengan bulan lain.`,
+  },
+  RUNNING: {
+    title: "Belum selesai",
+    text: "Barang dikirim lebih dulu daripada terjualnya, jadi biaya di awal bulan tampak mahal. Tanda boros muncul setelah bulannya selesai.",
+  },
+  PARTIAL: {
+    title: "Bukan satu bulan penuh",
+    text: "Angkanya bisa dilihat, tetapi cabang hanya dinilai untuk satu bulan penuh.",
+  },
+  FULL_MONTH: null,
+};
+
+type PreviousMonth = { label: string; report: ConsumablesReport };
+
+/** Biaya per porsi satu cabang bulan lalu, bila datanya cukup. */
+function previousCost(previous: PreviousMonth | null, branchId: string) {
+  const row = previous?.report.groups
+    .flatMap((group) => group.rows)
+    .find((item) => item.branchId === branchId);
+  return row && row.hasDelivery && row.itemsSold >= SUPPLY_USAGE_MIN_PORTIONS
+    ? row.costPerItem
+    : null;
+}
+
+function BranchUsage({
+  row,
+  previous,
+  showChange,
+}: {
+  row: UsageRow;
+  previous: PreviousMonth | null;
+  /** Hanya setelah bulannya selesai; sebelumnya kenaikannya semu. */
+  showChange: boolean;
+}) {
+  const status = STATUS[row.status];
+  const before = previousCost(previous, row.branchId);
+  const change =
+    showChange &&
+    before !== null &&
+    row.costPerItem !== null &&
+    row.status !== "NOT_ENOUGH"
+      ? row.costPerItem - before
+      : null;
+  return (
+    <details className="group border-b border-line/70 last:border-b-0">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 px-4 py-3 hover:bg-canvas/60 sm:px-5 [&::-webkit-details-marker]:hidden">
+        <span className="min-w-0 flex-1">
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="font-semibold text-ink">{row.branchName}</span>
+            <Badge tone={status.tone} className="px-1.5 py-0.5 text-xs">
+              {status.label}
+            </Badge>
+          </span>
+          <span className="mt-0.5 block text-xs text-muted-foreground">
+            {row.hasDelivery
+              ? `${formatRupiah(row.cost)} untuk ${formatNumber(row.itemsSold)} porsi`
+              : "Belum bisa dihitung"}
+          </span>
+        </span>
+        <span className="shrink-0 text-right">
+          <span className="block font-bold text-ink tabular-nums">
+            {row.costPerItem === null ? "–" : formatRupiah(row.costPerItem)}
+          </span>
+          {row.variancePct !== null ? (
+            <span className="block text-xs text-muted-foreground tabular-nums">
+              {row.variancePct > 0 ? "+" : ""}
+              {formatNumber(row.variancePct)}% dari rata-rata
+            </span>
+          ) : null}
+          {change !== null ? (
+            <span
+              className={cn(
+                "block text-xs tabular-nums",
+                change > 0 ? "text-berry" : "text-muted-foreground",
+              )}
+            >
+              {change === 0
+                ? "sama dengan bulan lalu"
+                : `${change > 0 ? "naik" : "turun"} ${formatRupiah(Math.abs(change))}`}
+            </span>
+          ) : null}
+        </span>
+        <ChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
+      </summary>
+      <div className="space-y-2 bg-canvas/60 px-4 py-3 text-sm sm:px-5">
+        {status.note ? <p className="text-ink">{status.note}</p> : null}
+        {previous && before !== null ? (
+          <p className="text-ink">
+            {previous.label}: {formatRupiah(before)} / porsi
+          </p>
+        ) : null}
+        {row.countedFrom ? (
+          <p className="text-xs text-muted-foreground">
+            Dihitung sejak {formatDate(row.countedFrom)}, saat kiriman gudang
+            pertama dicatat.
+          </p>
+        ) : null}
+        {row.items.length > 0 ? (
+          <ul>
+            {row.items.map((item, index) => (
+              <li key={index} className="flex justify-between gap-4 py-1.5">
+                <span className="min-w-0 break-words text-ink">
+                  {item.name}
+                  <span className="block text-xs text-muted-foreground">
+                    {item.qtyLabel ?? "Dibeli dari laci"}
+                  </span>
+                </span>
+                <span className="shrink-0 text-right text-ink tabular-nums">
+                  {formatRupiah(item.amount)}
+                  {row.itemsSold > 0 ? (
+                    <span className="block text-xs text-muted-foreground">
+                      {formatRupiah(Math.round(item.amount / row.itemsSold))} / porsi
+                    </span>
+                  ) : null}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-muted-foreground">
+            Tidak ada barang yang tercatat pada periode ini.
+          </p>
+        )}
+      </div>
+    </details>
+  );
 }
 
 export default async function ConsumablesReportPage({
@@ -62,315 +226,158 @@ export default async function ConsumablesReportPage({
 
   const params = await searchParams;
   const today = jakartaDateKey();
-  const defaultFrom = addDays(today, -29);
-  const { filters } = parseReportFilters({
-    from: firstValue(params.from) ?? defaultFrom,
-    to: firstValue(params.to) ?? today,
-    businessUnitId: firstValue(params.businessUnitId),
+  const thisMonth = monthRange(today.slice(0, 7));
+  const { filters, rangeWarning } = parseReportFilters({
+    from: firstValue(params.from) ?? thisMonth.from,
+    to: firstValue(params.to) ?? thisMonth.to,
   });
 
-  const [report, businessUnits] = await Promise.all([
-    getConsumablesReport({
-      fromKey: filters.fromKey,
-      toKey: filters.toKey,
-      businessUnitId: filters.businessUnitId,
-    }),
-    getCachedBusinessUnits(),
+  // Pembanding hanya bulan resmi; masa percobaan tidak ikut.
+  const previousMonth = addMonths(filters.fromKey.slice(0, 7), -1);
+  const previousRange = monthRange(previousMonth);
+  const hasPrevious =
+    periodMode(filters.fromKey, filters.toKey) === "month" &&
+    previousRange.from >= SUPPLY_USAGE_START_DAY;
+  const [report, previousReport] = await Promise.all([
+    getConsumablesReport({ fromKey: filters.fromKey, toKey: filters.toKey }),
+    hasPrevious
+      ? getConsumablesReport({
+          fromKey: previousRange.from,
+          toKey: previousRange.to,
+        })
+      : null,
   ]);
+  const previous = previousReport && {
+    label: monthLabel(previousMonth),
+    report: previousReport,
+  };
+  const previousAverage = (unitName: string) =>
+    previous?.report.groups.find((group) => group.businessUnitName === unitName)
+      ?.average ?? null;
+  const phaseNote = PHASE_NOTE[report.phase];
 
   return (
     <div className="space-y-5 animate-fade-up sm:space-y-6">
       <PageHeader
         eyebrow="Keuangan"
-        title="Biaya per pcs"
-        description="Biaya bahan pendukung & kemasan (minyak goreng, bumbu, plastik, gas, kemasan) dibandingkan pcs terjual tiap cabang, dengan benchmark rata-rata seluruh cabang untuk mendeteksi pemborosan."
+        title="Pemakaian barang gerobak"
+        description="Minyak, bumbu, plastik, gas, dan kemasan yang dipakai tiap cabang untuk satu porsi terjual. Ini bukan modal lengkap: bahan adonan, biaya dapur, dan uang harian tidak termasuk."
       />
 
       <section className="card p-3.5 sm:p-4">
-        <form
-          method="get"
-          action={PATHNAME}
-          className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4"
-        >
-          <div>
-            <label
-              htmlFor="from"
-              className="mb-1 block text-xs font-semibold text-muted-foreground"
-            >
-              Dari tanggal
-            </label>
-            <Input
-              id="from"
-              name="from"
-              type="date"
-              defaultValue={filters.fromKey}
-              className="min-h-10 rounded-lg text-xs"
-            />
-          </div>
-          <div>
-            <label
-              htmlFor="to"
-              className="mb-1 block text-xs font-semibold text-muted-foreground"
-            >
-              Sampai tanggal
-            </label>
-            <Input
-              id="to"
-              name="to"
-              type="date"
-              defaultValue={filters.toKey}
-              className="min-h-10 rounded-lg text-xs"
-            />
-          </div>
-          <div>
-            <label
-              htmlFor="businessUnitId"
-              className="mb-1 block text-xs font-semibold text-muted-foreground"
-            >
-              Unit usaha
-            </label>
-            <Select
-              id="businessUnitId"
-              name="businessUnitId"
-              defaultValue={filters.businessUnitId ?? ""}
-              className="min-h-10 rounded-lg text-xs"
-            >
-              <option value="">Semua unit</option>
-              {businessUnits.map((unit) => (
-                <option key={unit.id} value={unit.id}>
-                  {unit.name}
-                </option>
-              ))}
-            </Select>
-          </div>
-          <div className="flex items-end gap-2">
-            <button
-              type="submit"
-              className={buttonClass({ size: "md", className: "px-4" })}
-            >
-              <SlidersHorizontal className="size-4" />
-              Terapkan filter
-            </button>
-            <Link
-              href={PATHNAME}
-              className={buttonClass({ variant: "ghost", size: "md" })}
-            >
-              Reset
-            </Link>
-          </div>
-        </form>
+        <FinancePeriodPicker
+          pathname={PATHNAME}
+          query=""
+          fromKey={filters.fromKey}
+          toKey={filters.toKey}
+          today={today}
+        />
+        {rangeWarning ? (
+          <p className="mt-2 flex items-center gap-1.5 text-xs text-[#8a6107]">
+            <CircleAlert className="size-3.5 shrink-0" />
+            {rangeWarning}
+          </p>
+        ) : null}
       </section>
 
-      <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-5">
+      {phaseNote ? (
+        <div className="flex items-start gap-2.5 rounded-2xl bg-sun-soft px-4 py-3 text-sm leading-relaxed text-[#8a6107]">
+          <CircleAlert className="mt-0.5 size-4 shrink-0" />
+          <p>
+            <strong>{phaseNote.title}.</strong> {phaseNote.text}
+          </p>
+        </div>
+      ) : null}
+
+      <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
-          label="Belanja pusat"
-          value={formatRupiah(report.centralConsumablesCost)}
-          hint="Menjadi biaya saat barangnya dikirim ke gerobak atau dapur."
-          icon={<ShoppingBasket className="size-4" />}
-          accent="brand"
-        />
-        <StatCard
-          label="Consumables cabang"
+          label="Barang dipakai gerobak"
           value={formatRupiah(report.branchConsumablesCost)}
-          hint="Kiriman gudang ditambah pengeluaran shift yang disetujui."
+          hint={
+            report.kitchenConsumablesCost > 0
+              ? `Kiriman gudang + belanja dari laci. Dapur ${formatRupiah(report.kitchenConsumablesCost)} dihitung terpisah.`
+              : "Kiriman gudang + belanja dari laci yang disetujui."
+          }
           icon={<Wallet className="size-4" />}
           accent="sun"
         />
         <StatCard
-          label="Total item terjual"
-          value={`${formatNumber(report.totalItemsSold)} pcs`}
-          hint="Jumlah pcs dari transaksi COMPLETED pada periode ini."
+          label="Porsi terjual"
+          value={`${formatNumber(report.totalItemsSold)} porsi`}
+          hint="Dihitung sejak kiriman gudang pertama di tiap cabang."
           icon={<ReceiptText className="size-4" />}
           accent="leaf"
         />
-        <StatCard
-          label="Rata-rata / pcs gabungan"
-          value={formatRupiah(report.overallCostPerItem)}
-          hint={`(Dapur ${formatRupiah(report.kitchenConsumablesCost)} + cabang) ÷ total pcs terjual.`}
-          icon={<Coins className="size-4" />}
-          accent="dark"
-        />
-        <StatCard
-          label="Rata-rata / pcs cabang"
-          value={formatRupiah(report.branchAvgCostPerItem)}
-          hint="Rata-rata tertimbang biaya consumables cabang per pcs."
-          icon={<Coins className="size-4" />}
-          accent="neutral"
-        />
+        {report.groups.map((group) => {
+          const before = previousAverage(group.businessUnitName);
+          return (
+            <StatCard
+              key={group.businessUnitName}
+              label={`Rata-rata ${group.businessUnitName}`}
+              value={
+                group.average === null
+                  ? "Belum ada"
+                  : `${formatRupiah(group.average)} / porsi`
+              }
+              hint={
+                previous && before !== null
+                  ? `${previous.label}: ${formatRupiah(before)} / porsi.`
+                  : "Tanpa cabang yang datanya belum cukup atau terlalu rendah."
+              }
+              icon={<Coins className="size-4" />}
+              accent="dark"
+            />
+          );
+        })}
       </div>
 
-      <section className="card p-4 sm:p-5">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div>
-            <h2 className="font-display text-base font-bold text-ink">
-              Kategori pengeluaran shift terdeteksi otomatis
-            </h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              Kategori yang namanya mengandung kata kunci bahan pendukung/kemasan
-              ikut dihitung sebagai biaya consumables cabang.
-            </p>
-          </div>
-          <Badge tone="outline" className="px-2 py-0.5 text-xs">
-            {report.categories.length} kategori terpakai
-          </Badge>
-        </div>
-
-        {report.categories.length > 0 ? (
-          <div className="mt-3 flex flex-wrap gap-1.5">
-            {report.categories.map((category) => (
-              <span
-                key={category.categoryId}
-                className="inline-flex items-center gap-1.5 rounded-full border border-line bg-[#fffaf3] px-3 py-1.5 text-xs"
-              >
-                <span className="font-semibold text-ink">
-                  {category.categoryName}
-                </span>
-                <span className="text-muted-foreground">
-                  {formatRupiah(category.amount)}
-                </span>
-              </span>
-            ))}
-          </div>
-        ) : (
-          <div className="mt-3 flex items-start gap-2 rounded-xl bg-sun-soft px-3 py-2.5 text-xs leading-relaxed text-[#8a6107]">
-            <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
-            <span>
-              Belum ada pengeluaran shift dengan kategori yang cocok pada periode
-              ini. Catat pengeluaran shift memakai kategori seperti{" "}
-              <strong>Minyak Goreng</strong>, <strong>Bumbu</strong>,{" "}
-              <strong>Plastik</strong>, <strong>Gas</strong>, atau{" "}
-              <strong>Kemasan</strong> agar biaya consumables cabang terhitung.
-            </span>
-          </div>
-        )}
-
-        <p className="mt-2 text-xs text-muted-foreground">
-          Kata kunci: {CONSUMABLE_EXPENSE_CATEGORY_KEYWORDS.join(", ")}.
+      <div className="flex items-start gap-2.5 rounded-2xl border border-line bg-white px-4 py-3">
+        <CircleAlert className="mt-0.5 size-4 shrink-0 text-[#a98f79]" />
+        <p className="text-sm leading-relaxed text-muted-foreground">
+          Yang dihitung adalah barang yang <strong>dikirim</strong>, jadi sisa di
+          gerobak ikut dianggap terpakai. Barang yang diambil tanpa dicatat tidak
+          terlihat di sini.
         </p>
-      </section>
+      </div>
 
-      {report.aboveBenchmarkCount > 0 ? (
-        <div className="flex items-start gap-2.5 rounded-2xl bg-berry-soft px-4 py-3 text-sm text-berry">
-          <TriangleAlert className="mt-0.5 size-4 shrink-0" />
-          <span>
-            <strong>{report.aboveBenchmarkCount} cabang</strong> memiliki biaya
-            consumables per pcs di atas 130% rata-rata. Periksa pemakaian minyak,
-            bumbu, kemasan, atau kemungkinan kebocoran di cabang bertanda merah.
-          </span>
-        </div>
-      ) : null}
-
-      <section className="card overflow-hidden">
-        <div className="flex flex-col gap-1 border-b border-line/80 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-          <div>
-            <h2 className="font-display text-base font-bold text-ink">
-              Benchmark per cabang
-            </h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              Urut dari biaya per pcs tertinggi. Rata-rata keseluruhan{" "}
-              {formatRupiah(report.branchAvgCostPerItem)} / pcs.
-            </p>
-          </div>
-          <p className="text-xs text-muted-foreground">
-            {report.branchRows.length} cabang aktif
-          </p>
-        </div>
-
-        {report.branchRows.length > 0 ? (
-          <Table className="min-w-[760px]">
-            <TableHeader className="bg-[#fffaf3]">
-              <TableRow className="border-line/70 hover:bg-transparent">
-                <TableHead className="px-4 py-3">Cabang</TableHead>
-                <TableHead className="px-3 py-3 text-right">Pcs terjual</TableHead>
-                <TableHead className="px-3 py-3 text-right">
-                  Biaya barang pendukung
-                </TableHead>
-                <TableHead className="px-3 py-3 text-right">Biaya / pcs</TableHead>
-                <TableHead className="px-3 py-3 text-right">
-                  Selisih vs rata-rata
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {report.branchRows.map((branch) => (
-                <TableRow
-                  key={branch.branchId}
-                  className={cn(
-                    "border-line/70",
-                    branch.isAboveBenchmark && "bg-berry-soft/50",
-                  )}
-                >
-                  <TableCell className="px-4 py-3">
-                    <div className="flex flex-col gap-0.5">
-                      <span className="font-semibold text-ink">
-                        {branch.branchName}
-                      </span>
-                      <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                        <Building2 className="size-3" />
-                        {branch.businessUnitName}
-                      </span>
-                    </div>
-                  </TableCell>
-                  <TableCell className="px-3 py-3 text-right text-muted-foreground">
-                    {formatNumber(branch.itemsSold)}
-                  </TableCell>
-                  <TableCell className="px-3 py-3 text-right text-muted-foreground">
-                    {formatRupiah(branch.shiftConsumableCost)}
-                  </TableCell>
-                  <TableCell className="px-3 py-3 text-right font-bold text-ink">
-                    {formatRupiah(branch.costPerItem)}
-                  </TableCell>
-                  <TableCell className="px-3 py-3 text-right">
-                    {branch.itemsSold > 0 ? (
-                      <Badge
-                        tone={
-                          branch.isAboveBenchmark
-                            ? "danger"
-                            : branch.variancePct < 0
-                              ? "success"
-                              : "neutral"
-                        }
-                        className="px-1.5 py-0.5 text-xs"
-                      >
-                        {branch.isAboveBenchmark ? (
-                          <ArrowUpRight className="size-3" />
-                        ) : branch.variancePct < 0 ? (
-                          <ArrowDownRight className="size-3" />
-                        ) : null}
-                        {varianceLabel(branch.variancePct)}
-                      </Badge>
-                    ) : (
-                      <span className="text-xs text-muted-foreground">—</span>
-                    )}
-                    {branch.isAboveBenchmark ? (
-                      <p className="mt-0.5 text-xs text-berry">
-                        &gt; 130% rata-rata
-                      </p>
-                    ) : null}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        ) : (
-          <div className="p-4 sm:p-5">
-            <EmptyState
-              icon={<Building2 className="size-5" />}
-              title="Belum ada cabang"
-              description="Tambahkan cabang aktif terlebih dahulu agar benchmark consumables bisa dihitung."
-            />
-          </div>
-        )}
-      </section>
+      {report.groups.length > 0 ? (
+        report.groups.map((group) => (
+          <section key={group.businessUnitName} className="card overflow-hidden">
+            <div className="border-b border-line/80 px-4 py-3.5 sm:px-5">
+              <h2 className="font-display text-base font-bold text-ink">
+                {group.businessUnitName}
+              </h2>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Biaya per porsi, tertinggi di atas. Ketuk cabang untuk melihat
+                barangnya.
+              </p>
+            </div>
+            {group.rows.map((row) => (
+              <BranchUsage
+                key={row.branchId}
+                row={row}
+                previous={previous}
+                showChange={report.phase === "FULL_MONTH"}
+              />
+            ))}
+          </section>
+        ))
+      ) : (
+        <EmptyState
+          icon={<Building2 className="size-5" />}
+          title="Belum ada cabang"
+          description="Tambahkan cabang aktif terlebih dahulu."
+        />
+      )}
 
       <section className="card overflow-hidden">
         <div className="flex flex-col gap-1 border-b border-line/80 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5">
           <div>
             <h2 className="font-display text-base font-bold text-ink">
-              Rincian belanja consumables pusat
+              Belanja barang pendukung oleh pusat
             </h2>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Bahan kategori Bahan Pendukung & Kemasan dari nota belanja aktif.
+              Dari nota di menu Belanja barang. Hanya informasi; menjadi biaya saat barangnya dikirim.
             </p>
           </div>
           <p className="font-display text-base font-bold text-ink">
@@ -419,22 +426,13 @@ export default async function ConsumablesReportPage({
           <div className="p-4 sm:p-5">
             <EmptyState
               icon={<ShoppingBasket className="size-5" />}
-              title="Belum ada belanja consumables pusat"
+              title="Belum ada nota belanja"
               description="Catat belanja bahan kategori Bahan Pendukung atau Kemasan di menu Belanja barang pada periode ini."
             />
           </div>
         )}
       </section>
 
-      <div className="flex items-start gap-2.5 rounded-2xl border border-line bg-white px-4 py-3">
-        <CircleAlert className="mt-0.5 size-4 shrink-0 text-[#a98f79]" />
-        <p className="text-xs leading-relaxed text-muted-foreground">
-          Pendekatan <strong>data-driven</strong>: biaya consumables mengikuti arus
-          masuk aktual (belanja pusat + pengeluaran shift terkategori), lalu dibagi
-          pcs terjual. Ini bukan angka HPP final, melainkan benchmark operasional
-          untuk melihat cabang yang boros atau berpotensi bocor.
-        </p>
-      </div>
     </div>
   );
 }

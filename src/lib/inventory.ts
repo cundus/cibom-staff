@@ -7,6 +7,7 @@
  * menjadi `1250` tanpa pembulatan float.
  */
 import { formatNumber } from "@/lib/format";
+import { periodMode } from "@/lib/period";
 
 export const RAW_MATERIAL_CATEGORIES = [
   "MAIN",
@@ -716,105 +717,132 @@ export function isConsumableExpenseCategoryName(name: string): boolean {
   );
 }
 
-/** Satu baris bahan mentah untuk perhitungan benchmark consumables. */
-export type ConsumablesBenchmarkInput = {
+/** Porsi terjual minimal agar satu cabang bisa dinilai boros atau tidak. */
+export const SUPPLY_USAGE_MIN_PORTIONS = 200;
+
+/** Data pemakaian barang sebelum tanggal ini hanya masa percobaan. */
+export const SUPPLY_USAGE_START_DAY = "2027-01-01";
+
+/**
+ * - `TRIAL`: memuat masa percobaan.
+ * - `RUNNING`: periodenya belum selesai; kiriman di depan membuat biaya tampak mahal.
+ * - `PARTIAL`: bukan satu bulan penuh.
+ * - `FULL_MONTH`: satu bulan yang sudah selesai; hanya ini yang dinilai.
+ */
+export type SupplyUsagePhase = "TRIAL" | "RUNNING" | "PARTIAL" | "FULL_MONTH";
+
+export function supplyUsagePhase(
+  fromKey: string,
+  toKey: string,
+  today: string,
+): SupplyUsagePhase {
+  if (fromKey < SUPPLY_USAGE_START_DAY) return "TRIAL";
+  if (toKey >= today) return "RUNNING";
+  return periodMode(fromKey, toKey) === "month" ? "FULL_MONTH" : "PARTIAL";
+}
+
+export type SupplyUsageInput = {
   branchId: string;
   branchName: string;
   businessUnitName: string;
+  /** Kiriman gudang sudah pernah tercatat. */
+  hasDelivery: boolean;
   itemsSold: number;
-  /** Total pengeluaran shift kategori consumable (rupiah). */
-  shiftConsumableCost: number;
-};
-
-export type ConsumablesBenchmarkRow = ConsumablesBenchmarkInput & {
-  /** Biaya consumables per pcs terjual (rupiah, dibulatkan). */
-  costPerItem: number;
-  /** Selisih persentase terhadap rata-rata tertimbang; 0 bila rata-rata 0. */
-  variancePct: number;
-  /** Biaya per pcs melewati 130% rata-rata seluruh cabang. */
-  isAboveBenchmark: boolean;
-};
-
-export type ConsumablesBenchmark = {
-  /** Cabang diurutkan dari biaya per pcs tertinggi. */
-  rows: ConsumablesBenchmarkRow[];
-  totalItemsSold: number;
-  totalShiftConsumableCost: number;
-  /** Rata-rata tertimbang biaya consumables per pcs seluruh cabang. */
-  overallAvgCostPerItem: number;
-  aboveBenchmarkCount: number;
+  /** Kiriman gudang ditambah belanja dari laci (rupiah). */
+  cost: number;
 };
 
 /**
- * Benchmark biaya consumables per pcs antar cabang (P07).
- *
- * Pendekatan *data-driven*: biaya per pcs tiap cabang dihitung dari
- * pengeluaran shift kategori pendukung dibagi pcs terjual. Rata-rata keseluruhan
- * memakai bobot pcs terjual (bukan rata-rata sederhana antar cabang) agar
- * cabang besar tidak kalah pengaruh. Cabang dengan biaya > 130% rata-rata
- * ditandai `isAboveBenchmark` sebagai sinyal pemborosan/kebocoran.
- *
- * Cabang tanpa penjualan (`itemsSold <= 0`) selalu `costPerItem = 0` dan tidak
- * pernah ditandai, sehingga laporan tidak menghasilkan `NaN`/`Infinity`.
+ * - `NO_DELIVERY`: kiriman gudang belum pernah dicatat.
+ * - `NOT_ENOUGH`: porsi terjual di bawah {@link SUPPLY_USAGE_MIN_PORTIONS}.
+ * - `NOT_JUDGED`: periodenya tidak dinilai, lihat {@link SupplyUsagePhase}.
+ * - `TOO_LOW`: di bawah setengah rata-rata; kemungkinan ada yang tidak dicatat.
+ * - `HIGH`: di atas 130% rata-rata.
  */
-export function computeConsumablesBenchmark(
-  rows: readonly ConsumablesBenchmarkInput[],
-): ConsumablesBenchmark {
-  const normalized = rows.map((row) => ({
-    branchId: row.branchId,
-    branchName: row.branchName,
-    businessUnitName: row.businessUnitName,
-    itemsSold: Math.max(0, Math.round(Number(row.itemsSold) || 0)),
-    shiftConsumableCost: Math.max(
-      0,
-      Math.round(Number(row.shiftConsumableCost) || 0),
-    ),
-  }));
+export type SupplyUsageStatus =
+  | "NO_DELIVERY"
+  | "NOT_ENOUGH"
+  | "NOT_JUDGED"
+  | "TOO_LOW"
+  | "HIGH"
+  | "NORMAL";
 
-  const totalItemsSold = normalized.reduce(
-    (total, row) => total + row.itemsSold,
-    0,
-  );
-  const totalShiftConsumableCost = normalized.reduce(
-    (total, row) => total + row.shiftConsumableCost,
-    0,
-  );
-  const overallAvgCostPerItem =
-    totalItemsSold > 0
-      ? Math.round(totalShiftConsumableCost / totalItemsSold)
-      : 0;
-  const aboveThreshold = Math.round(overallAvgCostPerItem * 1.3);
+export type SupplyUsageGroup<T extends SupplyUsageInput> = {
+  businessUnitName: string;
+  /** Rata-rata tertimbang per porsi; `null` bila belum ada data yang cukup. */
+  average: number | null;
+  /** Diurutkan dari biaya per porsi tertinggi. */
+  rows: (T & {
+    costPerItem: number | null;
+    /** Selisih persen terhadap rata-rata; hanya untuk cabang yang dinilai. */
+    variancePct: number | null;
+    status: SupplyUsageStatus;
+  })[];
+};
 
-  const computed = normalized.map((row): ConsumablesBenchmarkRow => {
-    const costPerItem =
-      row.itemsSold > 0
-        ? Math.round(row.shiftConsumableCost / row.itemsSold)
-        : 0;
-    const isAboveBenchmark =
-      overallAvgCostPerItem > 0 &&
-      row.itemsSold > 0 &&
-      costPerItem > aboveThreshold;
-    const variancePct =
-      overallAvgCostPerItem > 0
-        ? Math.round(
-            ((costPerItem - overallAvgCostPerItem) / overallAvgCostPerItem) *
-              100,
-          )
-        : 0;
-    return { ...row, costPerItem, variancePct, isAboveBenchmark };
+/**
+ * Bandingkan pemakaian barang per porsi antar cabang dalam unit usaha yang
+ * sama. Cabang yang datanya belum cukup atau terlalu rendah tidak ikut
+ * menentukan rata-rata, supaya cabang lain tidak salah ditandai boros.
+ */
+export function compareSupplyUsage<T extends SupplyUsageInput>(
+  rows: readonly T[],
+  phase: SupplyUsagePhase,
+): SupplyUsageGroup<T>[] {
+  const units = [...new Set(rows.map((row) => row.businessUnitName))].sort(
+    (a, b) => a.localeCompare(b, "id"),
+  );
+  return units.map((businessUnitName) => {
+    const own = rows.filter((row) => row.businessUnitName === businessUnitName);
+    const judged = own.filter(
+      (row) => row.hasDelivery && row.itemsSold >= SUPPLY_USAGE_MIN_PORTIONS,
+    );
+    const averageOf = (list: T[]) => {
+      const sold = list.reduce((sum, row) => sum + row.itemsSold, 0);
+      return sold > 0 ? list.reduce((sum, row) => sum + row.cost, 0) / sold : 0;
+    };
+    // Mengeluarkan cabang yang terlalu rendah menaikkan rata-rata, jadi
+    // diulang sampai tidak ada lagi yang keluar.
+    let fair = judged;
+    let average = averageOf(fair);
+    for (;;) {
+      const next = fair.filter((row) => row.cost / row.itemsSold >= average / 2);
+      if (next.length === fair.length) break;
+      fair = next;
+      average = averageOf(fair);
+    }
+
+    const compared = own.map((row) => {
+      const cost = row.itemsSold > 0 ? row.cost / row.itemsSold : null;
+      const isJudged =
+        phase === "FULL_MONTH" &&
+        judged.includes(row) &&
+        cost !== null &&
+        average > 0;
+      let status: SupplyUsageStatus = "NORMAL";
+      if (!row.hasDelivery) status = "NO_DELIVERY";
+      else if (row.itemsSold < SUPPLY_USAGE_MIN_PORTIONS) status = "NOT_ENOUGH";
+      else if (phase !== "FULL_MONTH") status = "NOT_JUDGED";
+      else if (isJudged && cost < average / 2) status = "TOO_LOW";
+      else if (isJudged && cost > average * 1.3) status = "HIGH";
+      return {
+        ...row,
+        costPerItem: cost === null ? null : Math.round(cost),
+        variancePct: isJudged
+          ? Math.round(((cost - average) / average) * 100)
+          : null,
+        status,
+      };
+    });
+    compared.sort(
+      (a, b) =>
+        (b.costPerItem ?? -1) - (a.costPerItem ?? -1) ||
+        a.branchName.localeCompare(b.branchName, "id"),
+    );
+    return {
+      businessUnitName,
+      average: judged.length > 0 ? Math.round(average) : null,
+      rows: compared,
+    };
   });
-
-  computed.sort(
-    (a, b) =>
-      b.costPerItem - a.costPerItem ||
-      a.branchName.localeCompare(b.branchName, "id"),
-  );
-
-  return {
-    rows: computed,
-    totalItemsSold,
-    totalShiftConsumableCost,
-    overallAvgCostPerItem,
-    aboveBenchmarkCount: computed.filter((row) => row.isAboveBenchmark).length,
-  };
 }

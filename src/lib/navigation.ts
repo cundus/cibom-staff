@@ -413,7 +413,7 @@ export const navGroups: NavGroup[] = [
       },
       {
         href: "/admin/produksi/consumables",
-        label: "Biaya per pcs",
+        label: "Pemakaian barang gerobak",
         icon: Coins,
         permissions: ["reports:view", "finance:view"],
       },

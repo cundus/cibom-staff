@@ -561,6 +561,27 @@ export async function getSupplyExpenses(filters: FinanceFilters) {
   };
 }
 
+/** Barang pendukung per cabang beserta rinciannya, plus total dapur. */
+export async function getSupplyExpensesByBranch(filters: FinanceFilters) {
+  const items = await getSupplyItems(filters);
+  const byBranch = new Map<string, SupplyRow[]>();
+  for (const item of items) {
+    if (item.branchId === null) continue;
+    const own = byBranch.get(item.branchId) ?? [];
+    own.push(item);
+    byBranch.set(item.branchId, own);
+  }
+  return {
+    kitchen: total(
+      items.filter((item) => item.branchId === null),
+      (item) => item.amount,
+    ),
+    branches: new Map(
+      [...byBranch].map(([branchId, rows]) => [branchId, summarizeSupplies(rows)]),
+    ),
+  };
+}
+
 /** Nota belanja menjadi stok, bukan biaya. */
 const notStockPurchase = sql`not exists (
   select 1 from ${rawMaterialPurchases}

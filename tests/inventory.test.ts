@@ -5,7 +5,8 @@ import test from "node:test";
 import {
   MOVEMENT_TYPE_LABELS,
   RAW_MATERIAL_CATEGORY_LABELS,
-  computeConsumablesBenchmark,
+  compareSupplyUsage,
+  supplyUsagePhase,
   computeMovingAverageCostCents,
   computeProductMovingAverageHpp,
   countedStockText,
@@ -840,143 +841,101 @@ test("isConsumableExpenseCategoryName mendeteksi bahan pendukung & kemasan", () 
   }
 });
 
-test("computeConsumablesBenchmark memakai rata-rata tertimbang pcs", () => {
-  // Rata-rata sederhana antar cabang = (1.000 + 5.000) / 2 = 3.000,
-  // tetapi bobot pcs menghasilkan 1.050.000 / 1.010 ≈ 1.040.
-  const result = computeConsumablesBenchmark([
-    {
-      branchId: "branch-a",
-      branchName: "Cabang A",
-      businessUnitName: "Cimol",
-      itemsSold: 1_000,
-      shiftConsumableCost: 1_000_000,
-    },
-    {
-      branchId: "branch-b",
-      branchName: "Cabang B",
-      businessUnitName: "Jasuke",
-      itemsSold: 10,
-      shiftConsumableCost: 50_000,
-    },
-  ]);
+const usage = (
+  branchName: string,
+  itemsSold: number,
+  perItem: number,
+  extra: { businessUnitName?: string; hasDelivery?: boolean } = {},
+) => ({
+  branchId: branchName,
+  branchName,
+  businessUnitName: "Cimol",
+  hasDelivery: true,
+  itemsSold,
+  cost: itemsSold * perItem,
+  ...extra,
+});
+const statusOf = (rows: { branchName: string; status: string }[]) =>
+  Object.fromEntries(rows.map((row) => [row.branchName, row.status]));
 
-  assert.equal(result.totalItemsSold, 1_010);
-  assert.equal(result.totalShiftConsumableCost, 1_050_000);
-  assert.equal(result.overallAvgCostPerItem, 1_040);
-
-  // Terurut dari biaya per pcs tertinggi.
+test("compareSupplyUsage: cabang janggal tidak ikut menentukan rata-rata", () => {
+  const [group] = compareSupplyUsage([
+    usage("Tak dicatat", 3_000, 100),
+    usage("Wajar", 1_000, 700),
+    usage("Ramai", 1_000, 800),
+    usage("Boros", 200, 1_200),
+    usage("Sepi", 199, 2_000),
+    usage("Tanpa kiriman", 500, 0, { hasDelivery: false }),
+  ], "FULL_MONTH");
+  // (700.000 + 800.000 + 240.000) / 2.200 porsi.
+  assert.equal(group.average, 791);
+  assert.deepEqual(statusOf(group.rows), {
+    Sepi: "NOT_ENOUGH",
+    Boros: "HIGH",
+    Ramai: "NORMAL",
+    Wajar: "NORMAL",
+    "Tak dicatat": "TOO_LOW",
+    "Tanpa kiriman": "NO_DELIVERY",
+  });
   assert.deepEqual(
-    result.rows.map((row) => row.branchId),
-    ["branch-b", "branch-a"],
+    group.rows.map((row) => row.costPerItem),
+    [2_000, 1_200, 800, 700, 100, 0],
   );
-
-  const branchA = result.rows[1];
-  assert.equal(branchA.costPerItem, 1_000);
-  assert.equal(branchA.variancePct, -4);
-  assert.equal(branchA.isAboveBenchmark, false);
-
-  const branchB = result.rows[0];
-  assert.equal(branchB.costPerItem, 5_000);
-  assert.equal(branchB.variancePct, 381);
-  assert.equal(branchB.isAboveBenchmark, true);
-  assert.equal(result.aboveBenchmarkCount, 1);
+  assert.equal(group.rows[0].variancePct, null);
+  assert.equal(group.rows[1].variancePct, 52);
 });
 
-test("computeConsumablesBenchmark menandai cabang > 130% rata-rata", () => {
-  const result = computeConsumablesBenchmark([
-    {
-      branchId: "hemat",
-      branchName: "Cabang Hemat",
-      businessUnitName: "Cimol",
-      itemsSold: 100,
-      shiftConsumableCost: 50_000, // 500 / pcs
-    },
-    {
-      branchId: "wajar",
-      branchName: "Cabang Wajar",
-      businessUnitName: "Cimol",
-      itemsSold: 100,
-      shiftConsumableCost: 70_000, // 700 / pcs
-    },
-    {
-      branchId: "boros",
-      branchName: "Cabang Boros",
-      businessUnitName: "Cimol",
-      itemsSold: 100,
-      shiftConsumableCost: 120_000, // 1.200 / pcs
-    },
-  ]);
-
-  // Rata-rata = 240.000 / 300 = 800; ambang 130% = 1.040.
-  assert.equal(result.overallAvgCostPerItem, 800);
+test("compareSupplyUsage: unit usaha dibandingkan terpisah", () => {
+  const groups = compareSupplyUsage([
+    usage("J1", 300, 250, { businessUnitName: "Jasuke" }),
+    usage("C1", 300, 750),
+  ], "FULL_MONTH");
   assert.deepEqual(
-    result.rows.map((row) => [row.branchId, row.costPerItem, row.isAboveBenchmark]),
+    groups.map((group) => [group.businessUnitName, group.average, group.rows[0].status]),
     [
-      ["boros", 1_200, true],
-      ["wajar", 700, false],
-      ["hemat", 500, false],
+      ["Cimol", 750, "NORMAL"],
+      ["Jasuke", 250, "NORMAL"],
     ],
   );
-  assert.equal(result.aboveBenchmarkCount, 1);
 });
 
-test("computeConsumablesBenchmark aman untuk cabang tanpa penjualan", () => {
-  const result = computeConsumablesBenchmark([
-    {
-      branchId: "sepi",
-      branchName: "Cabang Sepi",
-      businessUnitName: "Jasuke",
-      itemsSold: 0,
-      shiftConsumableCost: 7_500,
-    },
-    {
-      branchId: "aktif",
-      branchName: "Cabang Aktif",
-      businessUnitName: "Jasuke",
-      itemsSold: 50,
-      shiftConsumableCost: 25_000,
-    },
-  ]);
-
-  assert.equal(result.totalItemsSold, 50);
-  // Biaya cabang sepi tetap masuk total (7.500 + 25.000) / 50 = 650.
-  assert.equal(result.overallAvgCostPerItem, 650);
-
-  const sepi = result.rows.find((row) => row.branchId === "sepi")!;
-  assert.equal(sepi.costPerItem, 0);
-  assert.equal(sepi.variancePct, -100);
-  assert.equal(sepi.isAboveBenchmark, false);
-  assert.equal(Number.isNaN(sepi.costPerItem), false);
-
-  const aktif = result.rows.find((row) => row.branchId === "aktif")!;
-  assert.equal(aktif.costPerItem, 500);
-  assert.equal(aktif.variancePct, -23);
-  assert.equal(aktif.isAboveBenchmark, false);
+test("compareSupplyUsage aman untuk data kosong, tanpa penjualan, dan biaya nol", () => {
+  assert.deepEqual(compareSupplyUsage([], "FULL_MONTH"), []);
+  const [empty] = compareSupplyUsage(
+    [{ ...usage("Sepi", 0, 0), cost: 7_500 }],
+    "FULL_MONTH",
+  );
+  assert.equal(empty.average, null);
+  assert.equal(empty.rows[0].costPerItem, null);
+  assert.equal(empty.rows[0].status, "NOT_ENOUGH");
+  const [free] = compareSupplyUsage([usage("Gratis", 300, 0)], "FULL_MONTH");
+  assert.equal(free.average, 0);
+  assert.equal(free.rows[0].variancePct, null);
+  assert.equal(free.rows[0].status, "NORMAL");
 });
 
-test("computeConsumablesBenchmark menangani data kosong & biaya nol", () => {
-  const empty = computeConsumablesBenchmark([]);
-  assert.deepEqual(empty, {
-    rows: [],
-    totalItemsSold: 0,
-    totalShiftConsumableCost: 0,
-    overallAvgCostPerItem: 0,
-    aboveBenchmarkCount: 0,
+test("pemakaian barang hanya dinilai untuk bulan resmi yang sudah selesai", () => {
+  const phase = (from: string, to: string) =>
+    supplyUsagePhase(from, to, "2027-02-10");
+  assert.equal(phase("2026-12-01", "2026-12-31"), "TRIAL");
+  assert.equal(phase("2026-12-31", "2027-01-31"), "TRIAL");
+  assert.equal(phase("2027-01-01", "2027-01-31"), "FULL_MONTH");
+  assert.equal(phase("2027-01-05", "2027-01-20"), "PARTIAL");
+  assert.equal(phase("2027-02-01", "2027-02-28"), "RUNNING");
+  assert.equal(phase("2027-02-01", "2027-02-10"), "RUNNING");
+  // Hari terakhir bulan masih berjalan sampai harinya lewat.
+  assert.equal(supplyUsagePhase("2027-01-01", "2027-01-31", "2027-01-31"), "RUNNING");
+
+  const [group] = compareSupplyUsage(
+    [usage("Boros", 200, 1_200), usage("Wajar", 1_000, 700), usage("Sepi", 10, 900)],
+    "TRIAL",
+  );
+  assert.deepEqual(statusOf(group.rows), {
+    Boros: "NOT_JUDGED",
+    Wajar: "NOT_JUDGED",
+    Sepi: "NOT_ENOUGH",
   });
-
-  const free = computeConsumablesBenchmark([
-    {
-      branchId: "gratis",
-      branchName: "Cabang Gratis",
-      businessUnitName: "Cimol",
-      itemsSold: 20,
-      shiftConsumableCost: 0,
-    },
-  ]);
-  assert.equal(free.overallAvgCostPerItem, 0);
-  assert.equal(free.rows[0].costPerItem, 0);
-  assert.equal(free.rows[0].variancePct, 0);
-  assert.equal(free.rows[0].isAboveBenchmark, false);
+  assert.equal(group.rows[0].variancePct, null);
 });
 
 test("parsePurchaseQty menerima koma dan titik, menolak selain itu", () => {

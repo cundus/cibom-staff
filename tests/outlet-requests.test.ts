@@ -297,6 +297,17 @@ test("permintaan gerobak dari tutup shift sampai barang diterima", async (t) => 
       businessUnitId: unit.id,
     });
     assert.equal(report.totalConsumablesCost, 59_800);
+    const usage = report.groups[0].rows;
+    const receiver = usage.find((row) => row.branchId === branch.id)!;
+    assert.equal(receiver.cost, 59_800);
+    assert.deepEqual(
+      receiver.items.map((item) => item.amount),
+      [44_800, 15_000],
+    );
+    assert.equal(
+      usage.find((row) => row.branchId === otherBranch.id)!.status,
+      "NO_DELIVERY",
+    );
 
     // Batal kirim mengembalikan stok, biaya, dan paket dagangan.
     await service.voidOutletRequest(request.id, "Salah jumlah kirim", admin.id);
