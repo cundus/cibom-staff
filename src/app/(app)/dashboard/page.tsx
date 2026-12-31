@@ -18,6 +18,7 @@ import {
 import { AttendanceReminder } from "@/components/attendance-reminder";
 import { IncomingDeliveryCard } from "@/components/outlet-delivery-check";
 import { paymentLabel } from "@/components/payment-kind-badge";
+import { ShiftStockCard } from "@/components/shift-stock-card";
 import { Badge } from "@/components/ui/badge";
 import { buttonClass } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -32,7 +33,7 @@ import {
   shiftDuration,
 } from "@/lib/format";
 import { OUTLET_REQUEST_STATUS } from "@/lib/outlet-requests";
-import { getStaffDashboardData } from "@/queries";
+import { getPendingRestocksForShift, getStaffDashboardData } from "@/queries";
 import {
   getLatestOutletRequest,
   listIncomingOutletDeliveries,
@@ -49,9 +50,12 @@ export default async function DashboardPage() {
     getLatestOutletRequest(user.id),
   ]);
   const activeShift = data.activeShift;
-  const deliveries = activeShift
-    ? await listIncomingOutletDeliveries(activeShift.branch.id)
-    : [];
+  const [deliveries, pendingRestocks] = activeShift
+    ? await Promise.all([
+        listIncomingOutletDeliveries(activeShift.branch.id),
+        getPendingRestocksForShift(activeShift.id, user.id),
+      ])
+    : [[], []];
   const requestStatus = latestRequest
     ? OUTLET_REQUEST_STATUS[latestRequest.status]
     : null;
@@ -315,6 +319,13 @@ export default async function DashboardPage() {
       {deliveries.map((delivery) => (
         <IncomingDeliveryCard key={delivery.id} delivery={delivery} />
       ))}
+
+      {activeShift && activeShift.stock.length > 0 ? (
+        <ShiftStockCard
+          stock={activeShift.stock}
+          pendingRestockCount={pendingRestocks.length}
+        />
+      ) : null}
 
       {latestRequest && requestStatus && latestRequest.status !== "RECEIVED" ? (
         <section className="card flex items-center justify-between gap-3 px-4 py-3.5 sm:px-5">
