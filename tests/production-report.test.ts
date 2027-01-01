@@ -125,7 +125,7 @@ test("modal tiap hari berbeda, tersimpan, dan batal mengembalikan HPP", async ()
       [day1, 200, 3, 100_000, 500],
     ],
   );
-  assert.deepEqual(result.days[0].materials.map((item) => item.qtyUsed), [7_000]);
+  assert.deepEqual(result.days[0].records[0].materials.map((item) => item.qtyUsed), [7_000]);
   assert.equal(result.days[0].records.length, 1);
   assert.equal(result.days[0].records[0].outputs.length, 2);
   assert.equal(result.totals.materialCost, 310_000);
@@ -184,7 +184,15 @@ test("menu tanpa bahan dan biaya dapur dihitung terpisah", async () => {
   assert.equal(days[0].produced, 240);
   assert.equal(days[0].uncostedPortions, 40);
   assert.equal(days[0].materialPerPortion, 1_050);
-  assert.equal(days[0].fullPerPortion, null);
+  // Bahan dari porsi yang tercatat, dapur dibagi semua porsi.
+  assert.equal(
+    days[0].fullPerPortion,
+    1_050 + Math.round(days[0].kitchenCost! / 240),
+  );
+  const menu = days[0].menus.find((item) => item.id === lain);
+  assert.equal(menu?.produced, 40);
+  assert.equal(menu?.materialPerPortion, null);
+  assert.equal(menu?.fullPerPortion, null);
   assert.equal(days[0].kitchenCost, Math.round(3_000_000 / productionDays));
 });
 

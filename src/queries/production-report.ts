@@ -29,6 +29,7 @@ type MaterialUse = {
 type ReportOutput = {
   batchId: string;
   batchCode: string;
+  productId: string;
   productName: string;
   produced: number;
   rejected: number;
@@ -88,12 +89,64 @@ function materialPerPortion(totals: Totals) {
   return costed > 0 ? Math.round(totals.materialCost / costed) : null;
 }
 
-/** Bahan ditambah biaya dapur per porsi; `null` bila salah satunya belum ada. */
-function fullPerPortion(totals: Totals) {
-  if (totals.kitchenCost === null || totals.uncostedPortions > 0) return null;
-  return totals.produced > 0
-    ? Math.round((totals.materialCost + totals.kitchenCost) / totals.produced)
+/** Biaya dapur dibagi semua porsi, termasuk yang bahannya tidak dicatat. */
+function kitchenPerPortion(totals: Totals) {
+  return totals.kitchenCost !== null && totals.produced > 0
+    ? Math.round(totals.kitchenCost / totals.produced)
     : null;
+}
+
+/**
+ * Bahan ditambah biaya dapur per porsi; `null` bila salah satunya belum ada.
+ * Dijumlah dari dua angka yang sudah dibulatkan supaya cocok dengan layar.
+ */
+function fullPerPortion(totals: Totals) {
+  const material = materialPerPortion(totals);
+  const kitchen = kitchenPerPortion(totals);
+  return material === null || kitchen === null ? null : material + kitchen;
+}
+
+/** Jumlahkan hasil per menu; biaya dapur dibagi menurut porsi hari itu. */
+function summarizeMenus(
+  days: (Totals & { records: ReportRecord[] })[],
+) {
+  const menus = new Map<string, Totals & { id: string; name: string }>();
+  for (const day of days) {
+    for (const record of day.records) {
+      if (record.voided) continue;
+      for (const output of record.outputs) {
+        const menu = menus.get(output.productId) ?? {
+          id: output.productId,
+          name: output.productName,
+          produced: 0,
+          rejected: 0,
+          materialCost: 0,
+          uncostedPortions: 0,
+          kitchenCost: day.kitchenCost === null ? null : 0,
+        };
+        menu.produced += output.produced;
+        menu.rejected += output.rejected;
+        menu.materialCost += output.materialCost;
+        if (record.materials.length === 0) {
+          menu.uncostedPortions += output.produced;
+        }
+        if (menu.kitchenCost !== null && day.kitchenCost && day.produced > 0) {
+          menu.kitchenCost += (day.kitchenCost * output.produced) / day.produced;
+        }
+        menus.set(output.productId, menu);
+      }
+    }
+  }
+  return [...menus.values()]
+    .map((menu) => ({
+      ...menu,
+      materialPerPortion: materialPerPortion(menu),
+      kitchenPerPortion: kitchenPerPortion(menu),
+      fullPerPortion: fullPerPortion(menu),
+    }))
+    .sort(
+      (a, b) => b.produced - a.produced || a.name.localeCompare(b.name, "id"),
+    );
 }
 
 /**
@@ -118,6 +171,7 @@ export async function getProductionReport({
     .select({
       id: productionBatches.id,
       batchCode: productionBatches.batchCode,
+      productId: products.id,
       productName: products.name,
       productionDate: productionBatches.productionDate,
       produced: productionBatches.qtyProduced,
@@ -220,6 +274,7 @@ export async function getProductionReport({
           outputs: batches.map((batch) => ({
             batchId: batch.id,
             batchCode: batch.batchCode,
+            productId: batch.productId,
             productName: batch.productName,
             produced: batch.produced,
             rejected: batch.rejected,
@@ -252,8 +307,12 @@ export async function getProductionReport({
         day,
         ...totals,
         materialPerPortion: materialPerPortion(totals),
+        kitchenPerPortion: kitchenPerPortion(totals),
         fullPerPortion: fullPerPortion(totals),
-        materials: mergeMaterials(active.map((record) => record.materials)),
+        unpricedNames: mergeMaterials(active.map((record) => record.materials))
+          .filter((item) => item.unpriced)
+          .map((item) => item.name),
+        menus: summarizeMenus([{ ...totals, records }]),
         records,
       };
     });
@@ -280,14 +339,17 @@ export async function getProductionReport({
 
   return {
     days: reportDays,
+    menus: summarizeMenus(reportDays),
     productionDayCount: activeDays.length,
     totals: {
       ...totals,
       materialPerPortion: materialPerPortion(totals),
+      kitchenPerPortion: kitchenPerPortion(totals),
       fullPerPortion: fullPerPortion(totals),
     },
   };
 }
 
 export type ProductionReport = Awaited<ReturnType<typeof getProductionReport>>;
+export type ProductionReportMenu = ProductionReport["menus"][number];
 export type ProductionReportDay = ProductionReport["days"][number];

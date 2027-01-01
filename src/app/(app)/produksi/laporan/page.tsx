@@ -4,7 +4,6 @@ import {
   ChevronDown,
   CircleAlert,
   Coins,
-  CookingPot,
   Factory,
   Wheat,
 } from "lucide-react";
@@ -27,6 +26,7 @@ import { parseReportFilters } from "@/lib/report-filters";
 import {
   getProductionReport,
   type ProductionReportDay,
+  type ProductionReportMenu,
 } from "@/queries/production-report";
 
 export const metadata: Metadata = {
@@ -34,6 +34,9 @@ export const metadata: Metadata = {
 };
 
 const PATHNAME = "/produksi/laporan";
+
+const money = (value: number | null) =>
+  value === null ? "Belum ada" : formatRupiah(value);
 
 const perPortion = (value: number | null) =>
   value === null ? "Belum ada" : `${formatRupiah(value)}/porsi`;
@@ -56,6 +59,8 @@ export default async function ProductionReportPage({
     includeKitchenCost: user.role === "OWNER",
   });
   const { totals } = report;
+  const withKitchen = totals.kitchenCost !== null;
+  const unpriced = [...new Set(report.days.flatMap((day) => day.unpricedNames))];
 
   return (
     <div className="space-y-5 animate-fade-up sm:space-y-6">
@@ -68,8 +73,7 @@ export default async function ProductionReportPage({
           Laporan produksi
         </h1>
         <p className="mt-1.5 max-w-lg text-sm text-muted-foreground">
-          Bahan yang dipakai, porsi yang jadi, dan modalnya setiap hari. Ketuk
-          tanggalnya untuk melihat rincian.
+          Berapa porsi yang jadi dan berapa modalnya.
         </p>
       </div>
 
@@ -89,9 +93,7 @@ export default async function ProductionReportPage({
         ) : null}
       </section>
 
-      <section
-        className={`grid gap-3 sm:grid-cols-2 ${totals.kitchenCost === null ? "lg:grid-cols-3" : "lg:grid-cols-4"}`}
-      >
+      <section className="grid gap-3 sm:grid-cols-3">
         <StatCard
           label="Porsi jadi"
           value={formatNumber(totals.produced)}
@@ -100,50 +102,74 @@ export default async function ProductionReportPage({
           hint={`${formatNumber(report.productionDayCount)} hari produksi, gagal ${formatNumber(totals.rejected)} porsi.`}
         />
         <StatCard
-          label="Modal bahan"
-          value={formatRupiah(totals.materialCost)}
+          label={withKitchen ? "Total modal" : "Modal bahan"}
+          value={formatRupiah(totals.materialCost + (totals.kitchenCost ?? 0))}
           icon={<Wheat className="size-4" />}
           accent="leaf"
-          hint="Memakai harga bahan saat produksi dicatat."
-        />
-        <StatCard
-          label="Modal bahan per porsi"
-          value={
-            totals.materialPerPortion === null
-              ? "Belum ada"
-              : formatRupiah(totals.materialPerPortion)
-          }
-          icon={<Coins className="size-4" />}
-          accent="sun"
-          hint="Rata-rata dari produksi pada periode ini."
-        />
-        {totals.kitchenCost === null ? null : (
-          <StatCard
-            label="Biaya dapur"
-            value={formatRupiah(totals.kitchenCost)}
-            icon={<CookingPot className="size-4" />}
-            accent="brand"
-            hint={
+          hint={
+            totals.kitchenCost === null ? (
+              "Memakai harga bahan saat produksi dicatat."
+            ) : (
               <>
-                Gaji, listrik, sewa, dan lain-lain untuk hari yang ada
-                produksinya.{" "}
+                Bahan {formatRupiah(totals.materialCost)} + dapur{" "}
+                {formatRupiah(totals.kitchenCost)}.{" "}
                 <Link
                   href="/admin/biaya-dapur"
                   className="font-semibold text-brand hover:underline"
                 >
-                  Lihat biaya
+                  Lihat biaya dapur
                 </Link>
               </>
-            }
-          />
-        )}
+            )
+          }
+        />
+        <StatCard
+          label={withKitchen ? "Modal per porsi" : "Modal bahan per porsi"}
+          value={money(
+            withKitchen ? totals.fullPerPortion : totals.materialPerPortion,
+          )}
+          icon={<Coins className="size-4" />}
+          accent="sun"
+          hint={
+            totals.fullPerPortion === null
+              ? "Rata-rata dari produksi pada periode ini."
+              : `Bahan ${money(totals.materialPerPortion)} + dapur ${money(totals.kitchenPerPortion)}.`
+          }
+        />
       </section>
+
+      {totals.uncostedPortions > 0 ? (
+        <Warning>
+          {formatNumber(totals.uncostedPortions)} porsi (
+          {report.menus
+            .filter((menu) => menu.uncostedPortions > 0)
+            .map((menu) => menu.name)
+            .join(", ")}
+          ) belum ada catatan bahannya. Total modal sebenarnya lebih besar, dan
+          bahan per porsi dihitung dari{" "}
+          {formatNumber(totals.produced - totals.uncostedPortions)} porsi
+          lainnya.
+        </Warning>
+      ) : null}
+      {unpriced.length > 0 ? (
+        <Warning>
+          Belum ada harga saat dicatat: {unpriced.join(", ")}. Modal sebenarnya
+          lebih besar.
+        </Warning>
+      ) : null}
+
+      {report.menus.length > 0 ? (
+        <MenuSection menus={report.menus} withKitchen={withKitchen} />
+      ) : null}
 
       <section className="card overflow-hidden">
         <div className="border-b border-line/80 px-4 py-3.5 sm:px-5">
           <h2 className="font-display text-base font-bold text-ink">
-            Riwayat per hari
+            Per hari
           </h2>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            Ketuk tanggalnya untuk melihat bahan yang dipakai.
+          </p>
         </div>
         {report.days.length === 0 ? (
           <div className="p-4 sm:p-5">
@@ -154,20 +180,123 @@ export default async function ProductionReportPage({
             />
           </div>
         ) : (
-          <ul className="divide-y divide-line/70">
-            {report.days.map((day) => (
-              <li key={day.day}>
-                <DayReport
-                  day={day}
-                  isToday={day.day === today}
-                  open={report.days.length === 1}
-                />
-              </li>
-            ))}
-          </ul>
+          <>
+            <div className={`${HEADER} ${dayGrid(withKitchen)}`} aria-hidden>
+              <span>Tanggal</span>
+              <span className="text-right">Porsi</span>
+              <span className="text-right">Modal bahan</span>
+              {withKitchen ? (
+                <span className="text-right">Biaya dapur</span>
+              ) : null}
+              <span className="text-right">
+                {withKitchen ? "Modal per porsi" : "Bahan per porsi"}
+              </span>
+              <span />
+            </div>
+            <ul className="divide-y divide-line/70">
+              {report.days.map((day) => (
+                <li key={day.day}>
+                  <DayReport
+                    day={day}
+                    isToday={day.day === today}
+                    open={report.days.length === 1}
+                  />
+                </li>
+              ))}
+            </ul>
+          </>
         )}
       </section>
     </div>
+  );
+}
+
+const HEADER =
+  "hidden gap-3 border-b border-line/70 bg-[#fffaf3] px-5 py-2.5 text-xs font-semibold text-muted-foreground md:grid";
+
+const dayGrid = (withKitchen: boolean) =>
+  withKitchen
+    ? "md:grid-cols-[minmax(0,1fr)_4.5rem_7.5rem_7.5rem_8rem_1rem]"
+    : "md:grid-cols-[minmax(0,1fr)_4.5rem_7.5rem_8rem_1rem]";
+
+const menuGrid = (withKitchen: boolean) =>
+  withKitchen
+    ? "md:grid-cols-[minmax(0,1fr)_4.5rem_8rem_8rem_8rem]"
+    : "md:grid-cols-[minmax(0,1fr)_4.5rem_8rem]";
+
+function MenuSection({
+  menus,
+  withKitchen,
+}: {
+  menus: ProductionReportMenu[];
+  withKitchen: boolean;
+}) {
+  return (
+    <section className="card overflow-hidden">
+      <div className="border-b border-line/80 px-4 py-3.5 sm:px-5">
+        <h2 className="font-display text-base font-bold text-ink">Per menu</h2>
+      </div>
+      <div className={`${HEADER} ${menuGrid(withKitchen)}`} aria-hidden>
+        <span>Menu</span>
+        <span className="text-right">Porsi</span>
+        <span className="text-right">Bahan per porsi</span>
+        {withKitchen ? (
+          <>
+            <span className="text-right">Dapur per porsi</span>
+            <span className="text-right">Modal per porsi</span>
+          </>
+        ) : null}
+      </div>
+      <ul className="divide-y divide-line/70">
+        {menus.map((menu) => {
+          const noMaterial = menu.materialPerPortion === null;
+          const material = noMaterial
+            ? "Belum dicatat"
+            : formatRupiah(menu.materialPerPortion!);
+          const main = noMaterial
+            ? "Belum lengkap"
+            : money(withKitchen ? menu.fullPerPortion : menu.materialPerPortion);
+          const mainClass = noMaterial
+            ? "text-sm font-semibold text-[#8a6107]"
+            : "font-display font-bold text-ink";
+          return (
+            <li
+              key={menu.id}
+              className={`grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 px-4 py-3 text-sm sm:px-5 ${menuGrid(withKitchen)}`}
+            >
+              <span className="font-semibold break-words text-ink">
+                {menu.name}
+              </span>
+              <span className={`text-right md:hidden ${mainClass}`}>{main}</span>
+              <span className="col-span-2 text-xs text-muted-foreground md:hidden">
+                {formatNumber(menu.produced)} porsi
+                {withKitchen
+                  ? ` · bahan ${noMaterial ? "belum dicatat" : material} · dapur ${money(menu.kitchenPerPortion)}`
+                  : ""}
+              </span>
+              <span className="hidden text-right text-ink md:block">
+                {formatNumber(menu.produced)}
+              </span>
+              {withKitchen ? (
+                <>
+                  <span
+                    className={`hidden text-right md:block ${noMaterial ? "text-[#8a6107]" : "text-ink"}`}
+                  >
+                    {material}
+                  </span>
+                  <span className="hidden text-right text-ink md:block">
+                    {money(menu.kitchenPerPortion)}
+                  </span>
+                </>
+              ) : null}
+              <span className={`hidden text-right md:block ${mainClass}`}>
+                {main}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }
 
@@ -180,49 +309,72 @@ function DayReport({
   isToday: boolean;
   open: boolean;
 }) {
-  const unpriced = day.materials.filter((item) => item.unpriced);
+  const withKitchen = day.kitchenCost !== null;
+  const main = money(withKitchen ? day.fullPerPortion : day.materialPerPortion);
   return (
     <details open={open} className="group">
-      <summary className="flex cursor-pointer list-none items-start gap-3 px-4 py-3.5 transition hover:bg-[#fffaf3] sm:px-5 [&::-webkit-details-marker]:hidden">
-        <div className="min-w-0 flex-1 space-y-1">
-          <p className="flex flex-wrap items-center gap-1.5 text-sm font-semibold text-ink">
+      <summary
+        className={`grid cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto_1rem] items-center gap-x-3 gap-y-0.5 px-4 py-3.5 text-sm transition hover:bg-[#fffaf3] sm:px-5 [&::-webkit-details-marker]:hidden ${dayGrid(withKitchen)}`}
+      >
+        <div className="min-w-0 space-y-0.5">
+          <p className="flex flex-wrap items-center gap-1.5 font-semibold text-ink">
             {formatDate(`${day.day}T12:00:00+07:00`, {
               weekday: "long",
               day: "numeric",
-              month: "long",
+              month: "short",
               year: "numeric",
             })}
             {isToday ? <Badge tone="neutral">Hari ini</Badge> : null}
           </p>
           {day.produced > 0 ? (
             <p className="text-xs leading-relaxed text-muted-foreground">
-              Jadi {formatNumber(day.produced)} porsi
+              {day.menus
+                .map((menu) => `${menu.name} ${formatNumber(menu.produced)}`)
+                .join(", ")}
               {day.rejected > 0
-                ? `, gagal ${formatNumber(day.rejected)} porsi`
+                ? `, gagal ${formatNumber(day.rejected)}`
                 : ""}
             </p>
           ) : (
             <p className="text-xs text-berry">Semua catatan dibatalkan</p>
           )}
-          {day.materials.length > 0 ? (
-            <p className="text-xs leading-relaxed text-muted-foreground">
-              {day.materials
-                .map((item) => `${item.name} ${formatPackQty(item.qtyUsed, item)}`)
-                .join(", ")}
-            </p>
-          ) : null}
         </div>
         {day.produced > 0 ? (
-          <div className="shrink-0 text-right">
-            <p className="font-display font-bold text-ink">
+          <>
+            <p className="text-right md:hidden">
+              <span className="block font-display font-bold text-ink">
+                {main}
+              </span>
+              <span className="block text-xs text-muted-foreground">
+                per porsi
+              </span>
+            </p>
+            <span className="hidden text-right text-ink md:block">
+              {formatNumber(day.produced)}
+            </span>
+            <span className="hidden text-right text-ink md:block">
               {formatRupiah(day.materialCost)}
-            </p>
-            <p className="text-xs text-muted-foreground">
-              {perPortion(day.materialPerPortion)}
-            </p>
-          </div>
+            </span>
+            {day.kitchenCost === null ? null : (
+              <span className="hidden text-right text-ink md:block">
+                {formatRupiah(day.kitchenCost)}
+              </span>
+            )}
+            <span className="hidden text-right font-display font-bold text-ink md:block">
+              {main}
+            </span>
+          </>
         ) : null}
-        <ChevronDown className="mt-0.5 size-4 shrink-0 text-muted-foreground transition group-open:rotate-180" />
+        <ChevronDown className="col-start-3 row-start-1 size-4 text-muted-foreground transition group-open:rotate-180 md:col-start-auto md:-col-end-1" />
+        {day.produced > 0 ? (
+          <p className="col-span-3 text-xs text-muted-foreground md:hidden">
+            {formatNumber(day.produced)} porsi · bahan{" "}
+            {formatRupiah(day.materialCost)}
+            {day.kitchenCost === null
+              ? ""
+              : ` · dapur ${formatRupiah(day.kitchenCost)}`}
+          </p>
+        ) : null}
       </summary>
 
       <div className="space-y-3 border-t border-line/70 bg-[#fffaf3] px-4 py-4 sm:px-5">
@@ -232,11 +384,10 @@ function DayReport({
             belum masuk hitungan modal. Daftarkan menunya di Atur adonan.
           </Warning>
         ) : null}
-        {unpriced.length > 0 ? (
+        {day.unpricedNames.length > 0 ? (
           <Warning>
-            Belum ada harga saat dicatat:{" "}
-            {unpriced.map((item) => item.name).join(", ")}. Modal sebenarnya
-            lebih besar.
+            Belum ada harga saat dicatat: {day.unpricedNames.join(", ")}. Modal
+            sebenarnya lebih besar.
           </Warning>
         ) : null}
 
